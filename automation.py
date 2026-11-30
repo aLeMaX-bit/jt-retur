@@ -1,0 +1,830 @@
+"""Otomatisasi halaman Registrasi Retur JMS J&T dengan Playwright (Chrome terpasang)."""
+import json
+import os
+import re
+import socket
+import time
+import threading
+import queue
+from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
+
+URL = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManageAdd"
+
+# Selector awal berbasis teks label. Jika ada yang gagal, ubah lewat selectors.json
+# di folder data (tanpa perlu build ulang). Tombol "Periksa Halaman" membantu kalibrasi.
+SEL = {
+    "waybill": "xpath=//label[contains(.,'No. Waybill')]/following::input[1]",
+    "search": "button:has-text('Cari')",
+    "clear": "button:has-text('Kosongkan')",
+    "alamat": "xpath=//label[contains(.,'Alamat Retur')]/following::*[self::input or self::textarea][1]",
+    "reason": "xpath=(//label[contains(.,'Alasan Retur')])[1]/following::input[1]",
+    # Di halaman ada DUA label "Alasan Retur": dropdown (pertama) dan kotak teks (kedua)
+    "remark": "xpath=(//label[contains(.,'Alasan Retur')])[2]/following::textarea[1]",
+    "remark_fallback": "textarea:not([readonly]):not([disabled])",
+    "attach_click": "text=点击管理附件",
+    "attach_area": "xpath=//label[contains(.,'Lampiran')]/following::*[1]",
+    "attach_form_img": "xpath=//label[contains(.,'Lampiran')]/parent::*//img",
+    "dialog": ".el-dialog:visible, [role='dialog']:visible",
+    "attach_add_list": [".el-upload--picture-card", ".el-icon-plus", ".el-upload", "[class*='upload']"],
+    "attach_thumb": "img, .el-upload-list__item",
+    "attach_confirm": "button:has-text('Konfirmasi'), button:has-text('Confirm'), button:has-text('确定')",
+    "save_new": "button:has-text('Simpan dan Tambah Baru')",
+    "success_text": "text=Permintaan Berhasil",
+    "ok_text": "text=Operasi berhasil",
+}
+if os.path.exists(SELECTORS_PATH):
+    try:
+        SEL.update(json.load(open(SELECTORS_PATH, encoding="utf-8")))
+    except Exception:
+        pass
+
+# Popup yang boleh ditutup otomatis: (teks tombol)
+POPUPS = ["Konfirmasi", "Mengerti"]
+
+
+class StopRun(Exception):
+    pass
+
+
+class PhotoMissing(Exception):
+    pass
+
+
+class Worker(threading.Thread):
+    """Playwright sync harus dipakai di satu thread; semua perintah lewat antrean."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.q = queue.Queue()
+        self.pw = self.ctx = self.page = None
+        self.popups_closed = 0
+        self._handled = None
+        self.notify = None  # fungsi(teks) untuk memberi tahu aplikasi bila popup ditutup
+        self.start()
+
+    def run(self):
+        while True:
+            fn = self.q.get()
+            if fn is None:
+                break
+            try:
+                fn()
+            except Exception as e:  # noqa
+                print("worker error:", e)
+
+    def submit(self, fn):
+        self.q.put(fn)
+
+    # ---- browser ----
+    def open_site(self):
+        from playwright.sync_api import sync_playwright
+        if self.ctx:
+            try:
+                self.ctx.pages  # masih hidup?
+                self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+                self.page.goto(URL)
+                return "Browser sudah terbuka, halaman dimuat ulang."
+            except Exception:
+                self.ctx = None
+        os.makedirs(PROFILE_DIR, exist_ok=True)
+        self.pw = sync_playwright().start()
+        try:
+            try:
+                self.ctx = self.pw.chromium.launch_persistent_context(
+                    PROFILE_DIR, channel="chrome", headless=False, no_viewport=True,
+                    chromium_sandbox=True)
+            except Exception as e1:
+                if "existing browser session" in str(e1) or "already in use" in str(e1):
+                    raise
+                self.ctx = self.pw.chromium.launch_persistent_context(
+                    PROFILE_DIR, channel="chrome", headless=False, no_viewport=True)
+        except Exception as e:
+            msg = str(e)
+            if "existing browser session" in msg or "already in use" in msg:
+                raise RuntimeError("Profil Chrome aplikasi masih dipakai. Tutup semua jendela "
+                                   "Chrome aplikasi (atau akhiri proses chrome.exe) lalu coba lagi.")
+            raise RuntimeError("Chrome tidak dapat dibuka: " + msg.splitlines()[0])
+        self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
+        self.page.goto(URL)
+        return "Website dibuka. Silakan login manual, lalu buka halaman Registrasi Retur."
+
+    def close_browser(self):
+        """Tutup Chrome aplikasi (dipakai sebelum update agar profil tidak terkunci)."""
+        try:
+            if self.ctx:
+                self.ctx.close()
+        except Exception:
+            pass
+        try:
+            if self.pw:
+                self.pw.stop()
+        except Exception:
+            pass
+        self.ctx = self.page = self.pw = None
+        self._handled = None
+
+    def diagnose(self):
+        p = self._page()
+        res = {"Judul": p.title(), "URL": p.url}
+        for k in ["waybill", "search", "clear", "reason", "remark", "attach_area", "save_new"]:
+            try:
+                res[k] = "TERDETEKSI" if p.locator(SEL[k]).first.is_visible(timeout=1500) else "TIDAK TERLIHAT"
+            except Exception:
+                res[k] = "TIDAK DITEMUKAN"
+        return res
+
+    def _page(self):
+        if not self.page:
+            raise RuntimeError("Browser belum dibuka.")
+        if self._handled is not self.page:
+            self.install_popup_handler()
+        return self.page
+
+    def install_popup_handler(self):
+        """Pasang penutup popup OTOMATIS pada Playwright: setiap klik/isi yang terhalang popup
+        akan lebih dulu menutup popup itu (Playwright >= 1.42). Bila tidak tersedia, cukup
+        pemeriksaan manual di dismiss_popups()."""
+        p = self.page
+        self._handled = p
+        try:
+            loc = p.locator(".el-message-box:visible, .el-notification:visible, .el-dialog:visible, "
+                            "[role=alertdialog]:visible").filter(has_not_text=self.ATTACH_RE).first
+            p.add_locator_handler(loc, lambda _l: self.dismiss_popups(), no_wait_after=True)
+        except Exception:
+            pass
+
+    # ---- util ----
+    def online(self):
+        try:
+            socket.create_connection(("jms.jntexpress.id", 443), timeout=4).close()
+            return True
+        except OSError:
+            return False
+
+    def wait_online(self, log, max_wait=300):
+        t0 = time.time()
+        while time.time() - t0 < max_wait:
+            if self.online():
+                return True
+            log("Internet terputus, menunggu pemulihan...")
+            time.sleep(5)
+        return False
+
+    # Popup JMS yang menghalangi klik (Penjadwalan, Reminder Over SLA, penilaian DP, pickup, dll).
+    # Jendela Attachment Management (附件管理) TIDAK pernah disentuh. Tidak pernah menekan
+    # Simpan / Detail / memberi rating.
+    JS_POPUP = """() => {
+        const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+            return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; };
+        const skip = /附件|Foto dari paket|Klik untuk Upload/i;
+        let c = Array.from(document.querySelectorAll(
+            '.el-message-box, .el-dialog, .el-notification, [role=dialog], [role=alertdialog]'))
+            .filter(vis).filter(el => !skip.test(el.innerText || ''));
+        c = c.filter(a => !c.some(b => b !== a && b.contains(a)));
+        const norm = b => (b.innerText || b.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        for (const el of c.reverse()) {
+            const text = (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160);
+            const btns = Array.from(el.querySelectorAll('button, .el-button, [role=button]')).filter(vis);
+            const rating = /nilai|penilaian|rating|bintang/i.test(text);
+            if (!rating) {
+                for (const lab of ['mengerti', 'konfirmasi', 'tutup', 'close', 'ok', 'oke', 'ya']) {
+                    const b = btns.find(x => norm(x) === lab);
+                    if (b) { b.click(); return {action: lab, text: text}; }
+                }
+            }
+            const x = el.querySelector('.el-dialog__headerbtn, .el-message-box__headerbtn, .el-notification__closeBtn, [aria-label=Close], [aria-label=close], .el-icon-close');
+            if (x) { x.click(); return {action: 'x', text: text}; }
+            const b2 = rating ? null : btns.find(b => /^(konfirmasi|mengerti|tutup|close|ok)/.test(norm(b)));
+            if (b2) { b2.click(); return {action: norm(b2), text: text}; }
+            return {action: 'none', text: text};
+        }
+        return null;
+    }"""
+
+    def _popup_note(self, r):
+        msg = "Popup ditutup (%s): %s" % (r.get("action"), (r.get("text") or "")[:70])
+        self.popups_closed += 1
+        try:
+            with open(os.path.join(DATA_DIR, "popup_log.txt"), "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+        except Exception:
+            pass
+        if self.notify:
+            try:
+                self.notify(msg)
+            except Exception:
+                pass
+
+    def dismiss_popups(self, max_n=6):
+        """Tutup popup yang menghalangi (Konfirmasi / Mengerti / Tutup / X). Mengembalikan jumlah yang ditutup."""
+        p = self._page()
+        n, last = 0, None
+        for _ in range(max_n):
+            try:
+                r = p.evaluate(self.JS_POPUP)
+            except Exception:
+                break
+            if not r:
+                break
+            if r.get("action") == "none":
+                try:
+                    p.keyboard.press("Escape")
+                except Exception:
+                    pass
+            if last == r.get("text") and n >= 2:  # popup yang sama tidak mau tertutup
+                self._popup_note({"action": "GAGAL ditutup", "text": r.get("text")})
+                break
+            last = r.get("text")
+            n += 1
+            self._popup_note(r)
+            time.sleep(0.35)
+        return n
+
+    def retry(self, fn, tries=3):
+        """Jalankan aksi; bila gagal (mis. klik terhalang popup), tutup popup lalu ulangi."""
+        for k in range(tries):
+            try:
+                return fn()
+            except StopRun:
+                raise
+            except Exception:
+                if k == tries - 1:
+                    raise
+                self.dismiss_popups()
+                time.sleep(0.3)
+
+    ATTACH_RE = re.compile("附件|Foto dari paket|Klik untuk Upload|Attachment")
+
+    def attach_dlg(self):
+        """Jendela Attachment Management saja (bukan popup lain yang kebetulan muncul)."""
+        return self._page().locator(SEL["dialog"]).filter(has_text=self.ATTACH_RE).last
+
+    def attach_count(self):
+        return self._page().locator(SEL["dialog"]).filter(has_text=self.ATTACH_RE).count()
+
+    def mark_toasts(self):
+        try:
+            self._page().evaluate("document.querySelectorAll('.el-message').forEach(e => e.setAttribute('data-old','1'))")
+        except Exception:
+            pass
+
+    def error_toast(self):
+        """Teks toast gagal/peringatan BARU (bukan sukses), atau '' jika tidak ada."""
+        try:
+            loc = self._page().locator(".el-message:not([data-old]):not(.el-message--success)")
+            for i in range(loc.count()):
+                if loc.nth(i).is_visible():
+                    return " ".join(loc.nth(i).inner_text().split())[:120]
+        except Exception:
+            pass
+        return ""
+
+    def has_info(self):
+        try:
+            return bool(self._page().locator(SEL["alamat"]).first.input_value().strip())
+        except Exception:
+            return False
+
+    def form_empty(self):
+        try:
+            return self._page().locator(SEL["waybill"]).first.input_value() == ""
+        except Exception:
+            return False
+
+    def clear_form(self):
+        p = self._page()
+        p.locator(SEL["clear"]).first.click()
+        time.sleep(0.3)
+
+    # ---- satu AWB ----
+    def process_awb(self, item, factor, log):
+        p = self._page()
+        d = lambda s: time.sleep(s * factor)
+        awb = item["awb"]
+        self.dismiss_popups()
+
+        wb = p.locator(SEL["waybill"]).first
+        self.retry(lambda: wb.fill(awb, timeout=4000))
+        self.mark_toasts()  # toast lama tidak boleh dianggap hasil pencarian ini
+        t0 = time.time()
+        self.retry(lambda: p.locator(SEL["search"]).first.click(timeout=4000))
+        found, why = False, ""
+        for i in range(int(12 / 0.2)):
+            time.sleep(0.2)
+            if i % 5 == 4:
+                self.dismiss_popups()
+            if self.has_info():
+                found = True
+                break
+            why = self.error_toast()
+            if why:
+                time.sleep(0.4)  # beri jeda singkat: info bisa saja tetap terisi
+                found = self.has_info()
+                break
+        elapsed = time.time() - t0
+        if not found:
+            self.clear_form()
+            if not self.form_empty():
+                raise StopRun("Formulir tidak bisa dikosongkan, hentikan dan periksa manual.")
+            note = "Informasi paket tidak muncul" + (" (%s)" % why if why else "")
+            return TIDAK_BISA, note, elapsed
+
+        # alasan retur
+        self.retry(lambda: p.locator(SEL["reason"]).first.click(timeout=4000))
+        try:
+            p.locator(".el-select-dropdown:visible .el-select-dropdown__item").first.wait_for(
+                state="visible", timeout=3000)
+        except Exception:
+            d(0.5)
+        opt = p.locator(".el-select-dropdown:visible .el-select-dropdown__item").filter(
+            has_text=item["dropdown"])
+        opt = opt.filter(has_text=item["dropdown"])
+        exact = None
+        for i in range(opt.count()):
+            if opt.nth(i).inner_text().strip() == item["dropdown"]:
+                exact = opt.nth(i)
+                break
+        if exact is None:
+            return PERIKSA, "Pilihan '%s' tidak ditemukan di dropdown" % item["dropdown"], elapsed
+        self.retry(lambda: exact.click(timeout=4000))
+        time.sleep(0.1)
+
+        # keterangan: teks asli dari Excel
+        if not self.fill_remark(item.get("remark") or item["reason"]):
+            return PERIKSA, "Kotak teks Alasan Retur tidak dapat diisi", elapsed
+
+        # lampiran
+        try:
+            ok, note = self.upload(item["photo"], d)
+        except PhotoMissing:
+            # Foto AWB tidak ada: keluar dari jendela lampiran, tekan Kosongkan, lanjut AWB berikutnya
+            self.close_dialog()
+            self.clear_form()
+            if not self.form_empty():
+                raise StopRun("Formulir tidak bisa dikosongkan, hentikan dan periksa manual.")
+            return FOTO_HILANG, "Foto AWB .jpg/.jpeg tidak ditemukan", elapsed
+        if not ok:
+            return PERIKSA, note, elapsed
+
+        # simpan SEKALI saja
+        self.dismiss_popups()
+        self.retry(lambda: p.locator(SEL["save_new"]).first.click(timeout=4000))
+        success = False
+        for i in range(75):
+            time.sleep(0.2)
+            try:
+                if p.locator(SEL["success_text"]).first.is_visible(timeout=200):
+                    success = True
+            except Exception:
+                pass
+            if success and self.form_empty():
+                self.dismiss_popups()
+                return BERHASIL, "", elapsed
+            # popup pickup dsb. dapat muncul setelah simpan
+            if i % 5 == 4:
+                self.dismiss_popups()
+        if self.form_empty() and success:
+            return BERHASIL, "", elapsed
+        return PERIKSA, "Hasil simpan belum jelas (notifikasi/formulir). Tidak disimpan ulang.", elapsed
+
+    def fetch_reason_options(self):
+        """Buka dropdown Alasan Retur di halaman, baca semua pilihan, lalu tutup (tidak memilih apa pun)."""
+        p = self._page()
+        self.dismiss_popups()
+        self.retry(lambda: p.locator(SEL["reason"]).first.click(timeout=4000))
+        item = p.locator(".el-select-dropdown:visible .el-select-dropdown__item")
+        item.first.wait_for(state="visible", timeout=4000)
+        time.sleep(0.4)
+        out = []
+        for i in range(item.count()):
+            tx = item.nth(i).inner_text().strip()
+            if tx and tx not in out:
+                out.append(tx)
+        try:
+            p.keyboard.press("Escape")
+        except Exception:
+            pass
+        return out
+
+    def fill_remark(self, text):
+        """Isi kotak teks alasan (teks asli Excel) lalu pastikan isinya benar-benar masuk."""
+        p = self._page()
+        for key in ("remark", "remark_fallback"):
+            try:
+                box = p.locator(SEL[key]).last if key == "remark_fallback" else p.locator(SEL[key]).first
+                box.wait_for(state="visible", timeout=3000)
+                box.fill("")
+                box.fill(text)
+                if box.input_value().strip() == text.strip():
+                    return True
+            except Exception:
+                continue
+        return False
+
+    def dump_debug(self, tag="upload"):
+        """Simpan screenshot + HTML jendela terbuka ke Folder Data untuk diagnosis."""
+        try:
+            p = self._page()
+            p.screenshot(path=os.path.join(DATA_DIR, "debug_%s.png" % tag))
+            html = ""
+            dl = p.locator(SEL["dialog"])
+            if dl.count():
+                html = dl.last.evaluate("e => e.outerHTML")
+            else:
+                html = p.locator(SEL["attach_area"]).first.evaluate("e => e.parentElement.outerHTML")
+            open(os.path.join(DATA_DIR, "debug_%s.html" % tag), "w", encoding="utf-8").write(html[:60000])
+            try:
+                lamp = p.evaluate("""() => { const l = Array.from(document.querySelectorAll('label, .el-form-item__label'))
+                    .find(e => /lampiran/i.test(e.textContent || '')); const it = l && (l.closest('.el-form-item') || l.parentElement);
+                    return it ? it.outerHTML : ''; }""")
+                open(os.path.join(DATA_DIR, "debug_lampiran.html"), "w", encoding="utf-8").write(lamp[:20000])
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+    JS_SRCS = "els => els.map(e => e.currentSrc || e.src || '')"
+
+    def wait_new(self, get, before, timeout):
+        """True jika muncul gambar (src) yang belum ada di daftar 'before'."""
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            try:
+                if any(s and s not in before for s in get()):
+                    return True
+            except Exception:
+                pass
+            time.sleep(0.4)
+        return False
+
+    JS_FORM_SIG = """e => {
+        const f = e.closest('.el-form-item') || e.parentElement.parentElement;
+        const imgs = Array.from(f.querySelectorAll('img')).map(i => i.currentSrc || i.src);
+        const bgs = Array.from(f.querySelectorAll('[style*="background-image"]')).map(x => x.getAttribute('style'));
+        return JSON.stringify([imgs, bgs, f.innerText]);
+    }"""
+    JS_DLG_COUNT = """e => e.querySelectorAll('img, .el-upload-list__item, [style*="background-image"]').length"""
+
+    def form_sig(self):
+        """Tanda pengenal isi kotak Lampiran di formulir (berubah jika foto baru terpasang)."""
+        try:
+            return self._page().locator("xpath=//label[contains(.,'Lampiran')]").first.evaluate(self.JS_FORM_SIG)
+        except Exception:
+            return ""
+
+    def close_dialog(self):
+        """Tutup jendela Attachment Management (tombol X, cadangan tombol Escape)."""
+        p = self._page()
+        try:
+            self.dismiss_popups()
+            if self.attach_count():
+                btn = self.attach_dlg().locator(".el-dialog__headerbtn, .el-dialog__close, [aria-label='Close']")
+                if btn.count():
+                    btn.first.click(timeout=2000)
+                else:
+                    p.keyboard.press("Escape")
+                time.sleep(0.6)
+                if self.attach_count():
+                    p.keyboard.press("Escape")
+                    time.sleep(0.5)
+        except Exception:
+            pass
+
+    # Hitung gambar DI BAWAH judul "附件上传" (bagian upload). Foto lama ("Foto dari paket
+    # bermasalah", bisa puluhan) ada di ATAS judul itu, jadi tidak mengganggu hitungan.
+    JS_TILE = """() => {
+        const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+            return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && r.bottom > 0 && r.top < innerHeight; };
+        const caps = Array.from(document.querySelectorAll('body *')).filter(x =>
+            x.children.length === 0 && /^\\s*klik untuk upload\\s*$/i.test(x.textContent || '') && vis(x));
+        if (!caps.length) return null;
+        const cap = caps[caps.length - 1];
+        let tile = null;
+        for (let p = cap.parentElement, k = 0; p && k < 4 && !tile; p = p.parentElement, k++) {
+            const c = Array.from(p.querySelectorAll('*')).filter(x => x !== cap && !x.contains(cap) && vis(x) &&
+                (getComputedStyle(x).borderStyle.indexOf('dashed') >= 0 || /plus|upload/i.test(x.className && x.className.toString())));
+            if (c.length) tile = c[0];
+        }
+        const r = (tile || cap).getBoundingClientRect();
+        const cr = cap.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = tile ? r.top + r.height / 2 : cr.top - 30;
+        return {x: x, y: y, tile: !!tile, caps: caps.length};
+    }"""
+    JS_UP_INFO = """e => {
+        const f = Array.from(e.querySelectorAll('input[type=file]')).map(i => 'accept=' + i.accept + ' multiple=' + i.multiple +
+            ' disabled=' + i.disabled + ' parent=' + (i.parentElement ? (i.parentElement.className || i.parentElement.tagName) : ''));
+        const m = Array.from(document.querySelectorAll('.el-message, .el-loading-mask')).map(x => (x.className + ':' + (x.innerText || '').trim()).slice(0, 80));
+        return 'inputs=[' + f.join(' | ') + '] overlay=[' + m.join(' | ') + ']';
+    }"""
+    JS_LAMPIRAN = """() => {
+        const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+            return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none'; };
+        const labs = Array.from(document.querySelectorAll('label, .el-form-item__label, span, div')).filter(e =>
+            e.children.length === 0 && /^\\s*\\*?\\s*lampiran\\s*:?\\s*$/i.test(e.textContent || '') && vis(e));
+        if (!labs.length) return null;
+        const lab = labs[0];
+        const item = lab.closest('.el-form-item') || lab.parentElement;
+        const all = Array.from(item.querySelectorAll('*')).filter(x => x !== lab && !x.contains(lab) && vis(x));
+        const box = all.find(x => getComputedStyle(x).borderStyle.indexOf('dashed') >= 0) ||
+                    all.find(x => /upload|attach|folder|file|lampiran/i.test((x.className && x.className.toString()) || '')) ||
+                    all.find(x => ['IMG', 'svg', 'I'].includes(x.tagName));
+        const target = box || item.querySelector('.el-form-item__content') || item;
+        target.scrollIntoView({block: 'center'});
+        const r = target.getBoundingClientRect();
+        return {x: r.left + r.width / 2, y: r.top + Math.min(r.height / 2, 45), found: !!box};
+    }"""
+    JS_DLG_SRCS = """e => {
+        const out = [];
+        e.querySelectorAll('img').forEach(i => { if (i.currentSrc || i.src) out.push(i.currentSrc || i.src); });
+        e.querySelectorAll('[style*="background-image"]').forEach(x => out.push(x.style.backgroundImage));
+        e.querySelectorAll('.el-upload-list__item').forEach((x, k) => out.push('item:' + k + ':' + (x.className || '')));
+        return out;
+    }"""
+    JS_UP_COUNT = """e => {
+        const h = Array.from(e.querySelectorAll('*')).find(x => x.children.length === 0 && /附件上传/.test(x.textContent || ''));
+        if (!h) return -1;
+        return Array.from(e.querySelectorAll('img')).filter(i => (h.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0).length;
+    }"""
+    # Jendela lampiran bisa sangat panjang: gulir semua wadah yang bisa digulir ke bawah.
+    JS_SCROLL_BOTTOM = """e => {
+        const go = x => { if (x.scrollHeight > x.clientHeight + 5) x.scrollTop = x.scrollHeight; };
+        Array.from(e.querySelectorAll('*')).forEach(go);
+        let a = e;
+        while (a) { go(a); a = a.parentElement; }
+    }"""
+
+    # Status pemuatan jendela: jumlah gambar, gambar yang belum selesai dimuat, dan apakah
+    # ada lapisan loading yang terlihat. Gambar "lazy" dipaksa dimuat sekarang.
+    JS_DLG_STATE = """e => {
+        const imgs = Array.from(e.querySelectorAll('img'));
+        imgs.forEach(i => { if (i.loading === 'lazy') i.loading = 'eager'; });
+        const pending = imgs.filter(i => !i.complete).length;
+        const mask = Array.from(e.querySelectorAll('.el-loading-mask')).some(m => m.offsetParent !== null);
+        return [imgs.length, pending, mask];
+    }"""
+    # Gambar di bawah judul "附件上传" yang belum selesai dimuat (thumbnail foto baru).
+    JS_UP_PENDING = """e => {
+        const h = Array.from(e.querySelectorAll('*')).find(x => x.children.length === 0 && /附件上传/.test(x.textContent || ''));
+        if (!h) return 0;
+        return Array.from(e.querySelectorAll('img')).filter(i => (h.compareDocumentPosition(i) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && !i.complete).length;
+    }"""
+
+    def wait_dialog_ready(self, dlg, timeout=25):
+        """Tunggu semua foto di jendela lampiran selesai dimuat (stabil >= 1 detik).
+        Mengunggah saat foto masih loading membuat J&T menolak ('Upload Gagal')."""
+        t0, ok = time.time(), 0
+        while time.time() - t0 < timeout:
+            self.dismiss_popups()
+            try:
+                n, pending, mask = dlg.evaluate(self.JS_DLG_STATE)
+            except Exception:
+                n, pending, mask = 0, 1, False
+            ok = ok + 1 if (pending == 0 and not mask) else 0
+            if ok >= 5:
+                return True
+            time.sleep(0.2)
+        return False
+
+    def upload(self, photo, d):
+        p = self._page()
+        if not photo or not os.path.isfile(photo):
+            raise PhotoMissing()
+        try:
+            sig_before = self.form_sig()
+            # 1) buka Attachment Management (附件管理). Teks tombol bisa Mandarin ATAU Indonesia
+            #    ("Klik untuk mengelola lampiran"), jadi dicoba beberapa cara bergantian.
+            opened = False
+            otrace = []
+
+            def open_by_text():
+                rx = re.compile(r"点击管理附件|管理附件|mengelola lampiran|kelola lampiran", re.I)
+                p.get_by_text(rx).first.click(timeout=2500)
+
+            def open_by_sel(key):
+                return lambda: p.locator(SEL[key]).first.click(timeout=2500)
+
+            def open_by_mouse():
+                r = p.evaluate(self.JS_LAMPIRAN)
+                if not r:
+                    raise RuntimeError("kotak Lampiran tidak terlihat")
+                p.mouse.click(r["x"], r["y"])
+
+            openers = [("teks_tombol", open_by_text), ("attach_click", open_by_sel("attach_click")),
+                       ("attach_area", open_by_sel("attach_area")), ("mouse_kotak_lampiran", open_by_mouse)]
+            for _attempt in range(3):
+                self.dismiss_popups()  # popup (mis. Penjadwalan) membuat klik apa pun tidak bisa
+                for name, fn in openers:
+                    try:
+                        fn()
+                        self.attach_dlg().wait_for(state="visible", timeout=3500)
+                        opened = True
+                        otrace.append("buka via %s: OK" % name)
+                        break
+                    except Exception as ex:
+                        otrace.append("buka via %s: gagal (%s)" % (name, str(ex).splitlines()[0][:70]))
+                        self.dismiss_popups()
+                if opened:
+                    break
+            if not opened:
+                try:
+                    with open(os.path.join(DATA_DIR, "upload_trace.txt"), "a", encoding="utf-8") as fh:
+                        fh.write("%s | %s | JENDELA TIDAK TERBUKA\n  %s\n" % (
+                            time.strftime("%H:%M:%S"), os.path.basename(photo), "\n  ".join(otrace)))
+                except Exception:
+                    pass
+                raise RuntimeError("Jendela Attachment Management tidak terbuka (%s)" % otrace[-1])
+            dlg = self.attach_dlg()
+
+            # 2) TUNGGU dulu semua foto lama selesai dimuat, baru ambil acuan.
+            # (Acuan yang diambil saat foto lama masih loading membuat bot mengira foto lama
+            #  yang baru muncul sebagai foto baru, lalu menekan Konfirmasi tanpa mengunggah.)
+            self.wait_dialog_ready(dlg)
+            stable, last = 0, None
+            for _ in range(40):  # jumlah gambar harus stabil minimal 1,5 detik
+                try:
+                    cur = dlg.evaluate(self.JS_DLG_SRCS)
+                except Exception:
+                    cur = None
+                stable = stable + 1 if (cur is not None and last is not None and len(cur) == len(last)) else 0
+                last = cur
+                if stable >= 6:
+                    break
+                time.sleep(0.25)
+            self.wait_dialog_ready(dlg)
+            base_set = set(dlg.evaluate(self.JS_DLG_SRCS) or [])
+            base = 0
+
+            def counter():
+                """Jumlah gambar/thumbnail BARU (alamat gambar belum ada saat acuan diambil)."""
+                return len([s for s in (dlg.evaluate(self.JS_DLG_SRCS) or []) if s not in base_set])
+
+            last_toast = [""]
+
+            def new_thumb(wait_s):
+                """True = thumbnail baru muncul; 'fail' = toast gagal; False = tidak muncul."""
+                for _i in range(int(wait_s / 0.2)):
+                    time.sleep(0.2)
+                    if _i % 5 == 4:
+                        self.dismiss_popups()
+                    try:
+                        if counter() > base:
+                            return True
+                    except Exception:
+                        pass
+                    t = self.error_toast().lower()
+                    if t and ("gagal" in t or "失败" in t or "fail" in t or "error" in t):
+                        last_toast[0] = t
+                        return "fail"
+                return False
+
+            # Tunggu jendela selesai memuat foto-foto lama sebelum mengunggah.
+            self.wait_dialog_ready(dlg)
+
+            # 3) pilih foto. Cara 1: input file tersembunyi (tidak perlu digulir/terlihat).
+            # Cara 2-4: klik tombol upload (digulir dulu ke bawah) lalu isi pemilih file.
+            dlg.evaluate(self.JS_SCROLL_BOTTOM)
+
+            def via_input():
+                fi = dlg.locator("input[type=file]").first
+                fi.wait_for(state="attached", timeout=1500)
+                fi.set_input_files(photo)
+
+            def via_chooser(get_loc):
+                dlg.evaluate(self.JS_SCROLL_BOTTOM)
+                loc = get_loc()
+                try:
+                    loc.scroll_into_view_if_needed(timeout=2000)
+                except Exception:
+                    pass
+                with p.expect_file_chooser(timeout=4000) as fc:
+                    loc.click(timeout=3000)
+                fc.value.set_files(photo)
+
+            trace = []
+
+            def via_ancestor(level):
+                """Klik induk (level ke atas) dari tulisan 'Klik untuk Upload' (kotak '+' biasanya induknya)."""
+                dlg.evaluate(self.JS_SCROLL_BOTTOM)
+                cap = dlg.locator("text=Klik untuk Upload").first
+                loc = cap.locator("xpath=" + "/".join([".."] * level))
+                with p.expect_file_chooser(timeout=4000) as fc:
+                    loc.click(timeout=3000)
+                fc.value.set_files(photo)
+
+            def via_mouse():
+                """Klik mouse ASLI tepat di tengah kotak '+' (dicari di seluruh halaman yang terlihat)."""
+                last = None
+                for _ in range(3):
+                    dlg.evaluate(self.JS_SCROLL_BOTTOM)
+                    time.sleep(0.3)
+                    last = p.evaluate(self.JS_TILE)
+                    if last:
+                        break
+                if not last:
+                    raise RuntimeError("kotak '+' tidak terlihat di halaman")
+                trace.append("   kotak '+' di (%d,%d) tile=%s kandidat=%d" % (last["x"], last["y"], last["tile"], last["caps"]))
+                with p.expect_file_chooser(timeout=5000) as fc:
+                    p.mouse.click(last["x"], last["y"])
+                fc.value.set_files(photo)
+
+            named = [("mouse_asli_kotak_plus", via_mouse),
+                     ("input_file", via_input),
+                     ("klik_tulisan", lambda: via_chooser(lambda: dlg.locator("text=Klik untuk Upload").first)),
+                     ("induk1", lambda: via_ancestor(1)),
+                     ("induk2", lambda: via_ancestor(2)),
+                     ("induk3", lambda: via_ancestor(3)),
+                     ("img_terakhir", lambda: via_chooser(lambda: dlg.locator("img").last))]
+            for sel in (SEL.get("attach_add_list") or []):
+                named.append(("sel:" + sel, lambda s=sel: via_chooser(lambda: dlg.locator(s).first)))
+            appeared = False
+            for _round in range(3):
+                self.mark_toasts()
+                res, performed = False, 0
+                for name, fn in named:
+                    try:
+                        fn()
+                    except Exception as e:
+                        trace.append("r%d %s: tidak bisa (%s)" % (_round + 1, name, str(e).splitlines()[0][:80]))
+                        continue
+                    performed += 1
+                    res = new_thumb(15)
+                    trace.append("r%d %s: file terkirim -> %s %s" % (_round + 1, name, res, ("[toast: %s]" % last_toast[0]) if res == "fail" else ""))
+                    if res is True or res == "fail":
+                        break
+                    if performed >= 2:  # dua cara sudah mengirim file tanpa hasil: jangan menumpuk unggahan
+                        break
+                if res is True:
+                    appeared = True
+                    break
+                if res == "fail":  # 'Upload Gagal': tunggu jendela selesai memuat, lalu coba lagi
+                    self.wait_dialog_ready(dlg)
+                    time.sleep(0.5)
+                    continue
+                break
+            try:
+                trace.append("info: " + dlg.evaluate(self.JS_UP_INFO))
+            except Exception as e:
+                trace.append("info gagal: %s" % str(e).splitlines()[0][:60])
+            try:
+                with open(os.path.join(DATA_DIR, "upload_trace.txt"), "a", encoding="utf-8") as fh:
+                    fh.write("%s | %s | thumbBase=%s now=%s\n  %s\n" % (
+                        time.strftime("%H:%M:%S"), os.path.basename(photo), base, counter(),
+                        "\n  ".join(trace)))
+            except Exception:
+                pass
+            if not appeared:
+                self.dump_debug()
+                raise RuntimeError("thumbnail foto baru tidak muncul (%s)" % ("; ".join(trace[-3:]) or "tidak ada cara yang bisa dijalankan"))
+
+            # 4) Konfirmasi (tombol ada di bawah jendela: gulir dulu).
+            # Tunggu dulu thumbnail foto baru selesai dimuat (jangan menekan saat masih loading).
+            t_load = time.time()
+            while time.time() - t_load < 10:
+                self.dismiss_popups()
+                try:
+                    if dlg.evaluate(self.JS_UP_PENDING) == 0:
+                        break
+                except Exception:
+                    break
+                time.sleep(0.2)
+            d(0.5)
+            dlg.evaluate(self.JS_SCROLL_BOTTOM)
+            btn = dlg.locator(SEL["attach_confirm"]).first
+            try:
+                btn.scroll_into_view_if_needed(timeout=2000)
+            except Exception:
+                pass
+            for _try in range(3):
+                try:
+                    btn.click(timeout=5000)
+                    break
+                except Exception:
+                    if _try == 2:
+                        raise
+                    self.dismiss_popups()
+                    dlg.evaluate(self.JS_SCROLL_BOTTOM)
+
+            # 5) jendela tertutup (ada proses "处理中,请稍候..." beberapa detik)
+            for _i in range(120):
+                time.sleep(0.25)
+                if _i % 4 == 3:
+                    self.dismiss_popups()
+                if self.attach_count() == 0:
+                    break
+            else:
+                raise RuntimeError("Jendela Attachment Management tidak tertutup setelah Konfirmasi")
+
+            # 6) bukti WAJIB: isi kotak Lampiran di formulir berubah (foto terpasang).
+            # Notifikasi 'Operasi berhasil' saja tidak cukup (muncul juga tanpa foto baru).
+            for _i in range(60):
+                time.sleep(0.25)
+                if _i % 4 == 3:
+                    self.dismiss_popups()
+                if self.form_sig() != sig_before:
+                    return True, ""
+            self.dump_debug()
+            return False, "Foto belum terpasang di kotak Lampiran formulir. Lihat debug_upload.png di Folder Data"
+        except Exception as e:
+            self.dump_debug()
+            return False, "Unggah foto gagal: %s. Lihat debug_upload.png di Folder Data" % str(e).splitlines()[0]

@@ -1,0 +1,887 @@
+"""Tampilan desktop J&T Retur by aLeMax (Tkinter): menu, 3 bahasa, tema terang/gelap."""
+import json
+import os
+import threading
+import time
+import traceback
+import webbrowser
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import ttk, filedialog, messagebox
+
+import core
+import i18n
+import uitools
+import updater
+import ui_extra
+from anim import AnimButton
+from i18n import t
+from core import DB, BERHASIL, GAGAL, BELUM
+
+try:
+    import automation
+except Exception as e:  # playwright belum terpasang
+    automation = None
+    AUTO_ERR = str(e)
+
+VERSION = "v0.8.2"
+DEFAULT_REPO = ""  # isi "pemilik/nama-repo" agar pengguna tidak perlu mengetik di Pengaturan Update
+BAD = {core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
+
+SPEEDS = ["auto", "slow", "medium", "fast", "fastest"]
+SPEED_FACTOR = {"fastest": 0.15, "fast": 0.5, "medium": 1.0, "slow": 2.0, "auto": 1.0}
+COLS = ("urut", "awb", "reason", "status", "note")
+COL_KEYS = ("col_no", "col_awb", "col_reason", "col_status", "col_note")
+COL_WIDTHS = (50, 130, 220, 190, 360)
+
+STATUS_KEYS = {core.BERHASIL: "st_ok", GAGAL: "st_fail", core.DUPLIKAT: "st_dup", BELUM: "st_todo",
+               core.PERIKSA: "st_check", core.ALASAN_KOSONG: "st_reason_empty", core.ALASAN_ASING: "st_reason_unknown",
+               core.FOTO_HILANG: "st_photo_missing", core.TIDAK_BISA: "st_cannot"}
+NOTE_KEYS = {"Foto AWB .jpg/.jpeg tidak ditemukan": "note_photo_missing", "AWB ganda di Excel": "note_dup",
+             "Sudah berhasil sebelumnya, dilewati": "note_done"}
+ABOUT_FIELDS = ["developer", "position", "email", "phone", "website", "address", "notes"]
+ABOUT_PATH = os.path.join(core.DATA_DIR, "about.json")
+
+
+def tr_status(s):
+    return t(STATUS_KEYS[s]) if s in STATUS_KEYS else s
+
+
+def tr_note(n):
+    if not n:
+        return ""
+    if n in NOTE_KEYS:
+        return t(NOTE_KEYS[n])
+    pre = "Informasi paket tidak muncul"
+    if n.startswith(pre):
+        return t("note_no_info") + n[len(pre):]
+    return n
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.db = DB()
+        self.cfg = self.load_cfg()
+        self.excel = self.cfg.get("excel", "")
+        self.folder = self.cfg.get("folder", "")
+        i18n.set_lang(self.cfg.get("lang", "id"))
+        self.theme = self.cfg.get("theme", "light") if self.cfg.get("theme") in uitools.PALETTES else "light"
+        d = self.cfg.get("speed_default", "fastest")
+        self.speed_default = d if d in SPEEDS else "fastest"
+        self.speed_key = self.speed_default
+        self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
+        self.update_auto = bool(self.cfg.get("update_auto", True))
+        self.update_info = None
+        self.items = []
+        self.sel = uitools.CellSelection()
+        self.menus = []
+        self.last_status = t("ready")
+        self.worker = automation.Worker() if automation else None
+        if self.worker:
+            self.worker.notify = self.log  # beri tahu di status bila popup website ditutup otomatis
+        self.pause = threading.Event()
+        self.stop = threading.Event()
+        self.running = False
+        self.geometry("1020x660")
+        self.minsize(840, 500)
+        self.build_all()
+        if self.update_auto and updater.valid_repo(self.update_repo):
+            self.after(4000, lambda: self.check_update(manual=False))
+
+    # ---------- konfigurasi ----------
+    def load_cfg(self):
+        try:
+            return json.load(open(core.CONFIG_PATH, encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def save_cfg(self):
+        self.cfg.update({"excel": self.excel, "folder": self.folder, "lang": i18n.LANG,
+                         "theme": self.theme, "speed_default": self.speed_default,
+                         "update_repo": self.update_repo, "update_auto": self.update_auto})
+        try:
+            json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
+        except Exception:
+            pass
+
+    def load_about(self):
+        try:
+            return json.load(open(ABOUT_PATH, encoding="utf-8"))
+        except Exception:
+            return {}
+
+    # ---------- tema & font ----------
+    def apply_font(self):
+        self.font_family = "Microsoft YaHei UI" if i18n.LANG == "zh" else "Segoe UI"
+        for n in ("TkDefaultFont", "TkTextFont", "TkMenuFont", "TkHeadingFont", "TkCaptionFont"):
+            try:
+                tkfont.nametofont(n).configure(family=self.font_family, size=10)
+            except Exception:
+                pass
+
+    def apply_theme(self):
+        p = uitools.PALETTES[self.theme]
+        try:
+            st = ttk.Style(self)
+            try:
+                st.theme_use("clam")
+            except tk.TclError:
+                pass
+            st.configure(".", background=p["bg"], foreground=p["fg"], fieldbackground=p["field"],
+                         bordercolor=p["border"], lightcolor=p["bg"], darkcolor=p["bg"], troughcolor=p["btn"])
+            st.configure("TButton", background=p["btn"], foreground=p["fg"], padding=(10, 5), borderwidth=1)
+            st.map("TButton", background=[("active", p["btn_active"])], foreground=[("disabled", p["sub"])])
+            st.configure("Accent.TButton", background=p["accent"], foreground="#ffffff", padding=(12, 5))
+            st.map("Accent.TButton", background=[("active", p["accent"])])
+            st.configure("TCombobox", fieldbackground=p["field"], background=p["btn"], foreground=p["fg"],
+                         arrowcolor=p["fg"])
+            st.map("TCombobox", fieldbackground=[("readonly", p["field"])], foreground=[("readonly", p["fg"])],
+                   selectbackground=[("readonly", p["field"])], selectforeground=[("readonly", p["fg"])])
+            st.configure("Treeview", background=p["field"], fieldbackground=p["field"], foreground=p["fg"],
+                         rowheight=24, borderwidth=0)
+            st.map("Treeview", background=[("selected", p["sel"])], foreground=[("selected", p["sel_fg"])])
+            st.configure("Treeview.Heading", background=p["head"], foreground=p["fg"], relief="flat", padding=4)
+            st.map("Treeview.Heading", background=[("active", p["btn_active"])])
+            st.configure("TProgressbar", background=p["accent"], troughcolor=p["btn"], bordercolor=p["border"])
+            st.configure("TEntry", fieldbackground=p["field"], foreground=p["fg"])
+            st.configure("TRadiobutton", background=p["bg"], foreground=p["fg"])
+            st.map("TRadiobutton", background=[("active", p["bg"])])
+            st.configure("Hint.TLabel", foreground=p["sub"])
+            st.configure("Title.TLabel", font=(self.font_family, 16, "bold"))
+            st.configure("Star.TButton", padding=(6, 2), font=(self.font_family, 12))
+        except Exception:
+            pass
+        try:
+            self.configure(bg=p["bg"])
+            self.option_add("*TCombobox*Listbox.background", p["field"])
+            self.option_add("*TCombobox*Listbox.foreground", p["fg"])
+            self.option_add("*TCombobox*Listbox.selectBackground", p["sel"])
+            self.option_add("*TCombobox*Listbox.selectForeground", p["sel_fg"])
+        except Exception:
+            pass
+        for m in self.menus:
+            try:
+                m.configure(bg=p["field"], fg=p["fg"], activebackground=p["sel"], activeforeground=p["sel_fg"])
+            except Exception:
+                pass
+
+    # ---------- susunan tampilan ----------
+    def build_all(self):
+        """Bangun ulang seluruh tampilan (dipakai saat awal, ganti bahasa, ganti tema)."""
+        for w in list(self.winfo_children()):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        self.menus = []
+        self.title("%s %s" % (core.APP_NAME, VERSION))
+        self.apply_font()
+        self.build_menu()
+        self.build_body()
+        self.apply_theme()
+        self.refresh_labels()
+        self.refresh_table()
+        self.status.config(text=self.last_status)
+
+    def mk_menu(self, parent):
+        m = tk.Menu(parent, tearoff=0)
+        self.menus.append(m)
+        return m
+
+    def build_menu(self):
+        bar = self.mk_menu(self)
+        # Berkas
+        f = self.mk_menu(bar)
+        f.add_command(label=t("pick_excel"), command=self.pick_excel)
+        f.add_command(label=t("pick_folder"), command=self.pick_folder)
+        f.add_separator()
+        f.add_command(label=t("export"), command=self.export)
+        f.add_command(label=t("open_data"), command=self.open_data)
+        f.add_separator()
+        f.add_command(label=t("exit"), command=self.destroy)
+        bar.add_cascade(label=t("m_file"), menu=f)
+        # Edit
+        e = self.mk_menu(bar)
+        e.add_command(label=t("copy"), accelerator="Ctrl+C", command=lambda: self.copy_text("sel"))
+        e.add_command(label=t("copy_row"), command=lambda: self.copy_text("rows"))
+        e.add_command(label=t("copy_col"), command=lambda: self.copy_text("cols"))
+        e.add_command(label=t("copy_all"), command=lambda: self.copy_text("all"))
+        e.add_separator()
+        e.add_command(label=t("select_all"), accelerator="Ctrl+A", command=self.select_all)
+        e.add_command(label=t("clear_sel"), command=self.clear_selection)
+        bar.add_cascade(label=t("m_edit"), menu=e)
+        # Proses
+        pr = self.mk_menu(bar)
+        pr.add_command(label=t("validate"), command=self.do_validate)
+        pr.add_command(label=t("open_site"), command=self.open_site)
+        pr.add_command(label=t("check_page"), command=self.check_page)
+        pr.add_separator()
+        pr.add_command(label=t("start"), command=self.start)
+        pr.add_command(label=t("pause"), command=self.do_pause)
+        pr.add_command(label=t("resume"), command=self.do_resume)
+        bar.add_cascade(label=t("m_process"), menu=pr)
+        # Pengaturan
+        s = self.mk_menu(bar)
+        lm = self.mk_menu(s)
+        self.v_lang = tk.StringVar(value=i18n.LANG)
+        for code, name in i18n.LANGS:
+            lm.add_radiobutton(label=name, variable=self.v_lang, value=code, command=self.change_lang)
+        s.add_cascade(label=t("language"), menu=lm)
+        tm = self.mk_menu(s)
+        self.v_theme = tk.StringVar(value=self.theme)
+        tm.add_radiobutton(label=t("theme_light"), variable=self.v_theme, value="light", command=self.change_theme)
+        tm.add_radiobutton(label=t("theme_dark"), variable=self.v_theme, value="dark", command=self.change_theme)
+        s.add_cascade(label=t("theme"), menu=tm)
+        s.add_command(label=t("rs_menu"), command=lambda: ui_extra.reasons_dialog(self))
+        s.add_command(label=t("speed_menu"), command=self.speed_dialog)
+        s.add_command(label=t("update_settings"), command=self.update_settings_dialog)
+        bar.add_cascade(label=t("m_settings"), menu=s)
+        # Bantuan
+        h = self.mk_menu(bar)
+        self.help_menu = h
+        h.add_command(label=t("update_menu_new") if self.update_info else t("check_update"),
+                      command=lambda: self.check_update(manual=True))
+        h.add_command(label=t("about"), command=self.about_dialog)
+        bar.add_cascade(label=t("m_help"), menu=h)
+        self.config(menu=bar)
+
+    def build_body(self):
+        top = ttk.Frame(self, padding=(10, 10, 10, 4))
+        top.pack(fill="x")
+
+        pal = uitools.PALETTES[self.theme]
+
+        def btn(text, cmd, style=None):
+            b = AnimButton(top, text, cmd, pal, "accent" if style else "normal", font=(self.font_family, 10))
+            b.pack(side="left", padx=(0, 6))
+            return b
+
+        def sep():
+            ttk.Separator(top, orient="vertical").pack(side="left", fill="y", padx=(2, 8))
+
+        btn(t("pick_excel"), self.pick_excel)
+        btn(t("pick_folder_short"), self.pick_folder)
+        btn(t("validate"), self.do_validate)
+        sep()
+        btn(t("open_site"), self.open_site)
+        sep()
+        btn(t("start"), self.start, "Accent.TButton")
+        btn(t("pause"), self.do_pause)
+        btn(t("resume"), self.do_resume)
+        sep()
+        btn(t("rp_make"), self.export)
+
+        info = ttk.Frame(self, padding=(10, 2))
+        info.pack(fill="x")
+        self.speed_cb = ttk.Combobox(info, state="readonly", width=16, values=self.speed_labels())
+        self.speed_cb.current(SPEEDS.index(self.speed_key))
+        self.speed_cb.bind("<<ComboboxSelected>>", self.on_speed_pick)
+        self.speed_cb.pack(side="right")
+        ttk.Label(info, text=t("speed")).pack(side="right", padx=(0, 6))
+        self.lbl_path = ttk.Label(info, text="")
+        self.lbl_path.pack(side="left")
+
+        self.lbl_sum = ttk.Label(self, text="", padding=(10, 6))
+        self.lbl_sum.pack(fill="x")
+        self.bar = ttk.Progressbar(self)
+        self.bar.pack(fill="x", padx=10)
+
+        self.status = ttk.Label(self, text="", relief="sunken", anchor="w", padding=(6, 2))
+        self.status.pack(side="bottom", fill="x")
+        self.lbl_sel = ttk.Label(self, text="", style="Hint.TLabel", anchor="w", padding=(10, 2))
+        self.lbl_sel.pack(side="bottom", fill="x")
+
+        frame = ttk.Frame(self, padding=(10, 8, 10, 0))
+        frame.pack(fill="both", expand=True)
+        self.tv = ttk.Treeview(frame, columns=COLS, show="headings", selectmode="extended")
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=self.tv.yview)
+        self.tv.configure(yscrollcommand=vsb.set)
+        for c, w in zip(COLS, COL_WIDTHS):
+            self.tv.column(c, width=w, anchor="w")
+        self.paint_headings()
+        self.tv.pack(side="left", fill="both", expand=True)
+        vsb.pack(side="right", fill="y")
+
+        self.tv.bind("<Button-1>", self.on_press)
+        self.tv.bind("<B1-Motion>", self.on_drag)
+        self.tv.bind("<Button-3>", self.on_right_click)
+        for seq in ("<Control-c>", "<Control-C>"):
+            self.tv.bind(seq, lambda e: (self.copy_text("sel"), "break")[1])
+        for seq in ("<Control-a>", "<Control-A>"):
+            self.tv.bind(seq, lambda e: (self.select_all(), "break")[1])
+
+        self.ctx = self.mk_menu(self)
+        self.ctx.add_command(label=t("copy"), command=lambda: self.copy_text("sel"))
+        self.ctx.add_command(label=t("copy_row"), command=lambda: self.copy_text("rows"))
+        self.ctx.add_command(label=t("copy_col"), command=lambda: self.copy_text("cols"))
+        self.ctx.add_command(label=t("copy_all"), command=lambda: self.copy_text("all"))
+        self.ctx.add_separator()
+        self.ctx.add_command(label=t("select_all"), command=self.select_all)
+
+    # ---------- util UI ----------
+    def log(self, msg):
+        self.last_status = msg
+        self.after(0, lambda: self.status.config(text=msg))
+
+    def refresh_labels(self):
+        self.lbl_path.config(text=t("path_label", os.path.basename(self.excel) or "-", self.folder or "-"))
+
+    def row_values(self, it):
+        return (str(it["urut"]), it["awb"], it["reason"], tr_status(it["status"]), tr_note(it["note"]))
+
+    def refresh_table(self):
+        self.tv.delete(*self.tv.get_children())
+        ok = bad = ready = 0
+        for it in self.items:
+            self.tv.insert("", "end", iid="r%d" % it["urut"], values=self.row_values(it))
+            ok += it["status"] == BERHASIL
+            bad += it["status"] in BAD or it["status"] == core.PERIKSA
+            ready += it["status"] == BELUM
+        self.lbl_sum.config(text=t("summary", len(self.items), ready, bad, ok))
+        self.paint_selection()
+
+    def update_item(self, it, status, note):
+        it["status"], it["note"] = status, note
+        self.db.set(it["awb"], it["urut"], it["reason"], status, note)
+        self.after(0, self.refresh_table)
+
+    # ---------- pilihan sel & salin ----------
+    def paint_headings(self, c1=None, c2=None):
+        for i, (c, k) in enumerate(zip(COLS, COL_KEYS)):
+            mark = "▸ " if (c1 is not None and c1 <= i <= c2) else ""
+            self.tv.heading(c, text=mark + t(k))
+
+    def paint_selection(self):
+        kids = self.tv.get_children()
+        rc = self.sel.rect(len(kids), len(COLS))
+        try:
+            self.tv.selection_remove(self.tv.selection())
+        except Exception:
+            pass
+        if rc is None:
+            self.paint_headings()
+            self.lbl_sel.config(text="")
+            return
+        r1, r2, c1, c2 = rc
+        self.tv.selection_set(list(kids[r1:r2 + 1]))
+        self.paint_headings(c1, c2)
+        self.lbl_sel.config(text=t("sel_hint", r2 - r1 + 1, c2 - c1 + 1))
+
+    def _col_at(self, x):
+        try:
+            return int(str(self.tv.identify_column(x)).lstrip("#")) - 1
+        except Exception:
+            return None
+
+    def _row_at(self, y):
+        iid = self.tv.identify_row(y)
+        return self.tv.index(iid) if iid else None
+
+    def on_press(self, e):
+        region = self.tv.identify_region(e.x, e.y)
+        if region == "separator":
+            return None  # biarkan pelebaran kolom bekerja
+        self.tv.focus_set()
+        shift = bool(e.state & 0x0001)
+        n = len(self.tv.get_children())
+        col = self._col_at(e.x)
+        if region == "heading":
+            if n and col is not None and 0 <= col < len(COLS):
+                if shift:
+                    self.sel.extend_cols(col, n)
+                else:
+                    self.sel.set_cols(col, n)
+        else:
+            row = self._row_at(e.y)
+            if row is not None and col is not None and 0 <= col < len(COLS):
+                if shift:
+                    self.sel.extend(row, col)
+                else:
+                    self.sel.start(row, col)
+            elif row is None:
+                self.sel.clear()
+        self.paint_selection()
+        return "break"
+
+    def on_drag(self, e):
+        row, col = self._row_at(e.y), self._col_at(e.x)
+        if row is not None and col is not None and 0 <= col < len(COLS):
+            self.sel.extend(row, col)
+            self.paint_selection()
+        return "break"
+
+    def on_right_click(self, e):
+        self.on_press(e)
+        try:
+            self.ctx.tk_popup(e.x_root, e.y_root)
+        finally:
+            self.ctx.grab_release()
+
+    def select_all(self):
+        n = len(self.tv.get_children())
+        if n:
+            self.sel.select_all(n, len(COLS))
+            self.paint_selection()
+
+    def clear_selection(self):
+        self.sel.clear()
+        self.paint_selection()
+
+    def copy_text(self, mode="sel"):
+        n = len(self.items)
+        rc = self.sel.rect(n, len(COLS))
+        header = None
+        if mode == "all":
+            rc, header = ((0, n - 1, 0, len(COLS) - 1) if n else None), [t(k) for k in COL_KEYS]
+        elif rc is not None and mode == "rows":
+            rc = (rc[0], rc[1], 0, len(COLS) - 1)
+        elif rc is not None and mode == "cols":
+            rc = (0, n - 1, rc[2], rc[3])
+        if rc is None:
+            self.log(t("copy_none"))
+            return
+        r1, r2, c1, c2 = rc
+        rows = [self.row_values(it) for it in self.items[r1:r2 + 1]]
+        self.clipboard_clear()
+        self.clipboard_append(uitools.make_text(rows, c1, c2, header))
+        self.update()  # agar isi papan klip tetap ada
+        self.log(t("copied", r2 - r1 + 1, c2 - c1 + 1))
+
+    # ---------- bahasa, tema, kecepatan ----------
+    def change_lang(self):
+        i18n.set_lang(self.v_lang.get())
+        self.last_status = t("ready")
+        self.save_cfg()
+        self.build_all()
+
+    def change_theme(self):
+        self.theme = self.v_theme.get()
+        self.save_cfg()
+        self.build_all()
+
+    def speed_labels(self):
+        return [("★ " if k == self.speed_default else "") + t("sp_" + k) for k in SPEEDS]
+
+    def on_speed_pick(self, _e=None):
+        i = self.speed_cb.current()
+        if 0 <= i < len(SPEEDS):
+            self.speed_key = SPEEDS[i]
+
+    def sync_speed_cb(self):
+        try:
+            self.speed_cb.configure(values=self.speed_labels())
+            self.speed_cb.current(SPEEDS.index(self.speed_key))
+        except Exception:
+            pass
+
+    def make_dialog(self, title):
+        dlg = tk.Toplevel(self)
+        dlg.title(title)
+        dlg.configure(bg=uitools.PALETTES[self.theme]["bg"])
+        dlg.transient(self)
+        dlg.resizable(False, False)
+        return dlg
+
+    def center(self, dlg):
+        try:
+            dlg.update_idletasks()
+            x = self.winfo_rootx() + max(0, (self.winfo_width() - dlg.winfo_width()) // 2)
+            y = self.winfo_rooty() + max(0, (self.winfo_height() - dlg.winfo_height()) // 3)
+            dlg.geometry("+%d+%d" % (x, y))
+        except Exception:
+            pass
+
+    def speed_dialog(self):
+        dlg = self.make_dialog(t("speed_title"))
+        body = ttk.Frame(dlg, padding=16)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=t("speed_hint"), wraplength=380, justify="left").pack(anchor="w", pady=(0, 10))
+        cur = tk.StringVar(value=self.speed_key)
+        stars = {}
+
+        def draw():
+            for k, b in stars.items():
+                b.config(text="★" if k == self.speed_default else "☆")
+
+        def pick(k):
+            self.speed_key = k
+            self.sync_speed_cb()
+
+        def make_default(k):
+            self.speed_default = k
+            self.save_cfg()
+            draw()
+            self.sync_speed_cb()
+
+        for k in SPEEDS:
+            row = ttk.Frame(body)
+            row.pack(fill="x", pady=2)
+            ttk.Radiobutton(row, text=t("sp_" + k), variable=cur, value=k, command=lambda k=k: pick(k)).pack(side="left")
+            b = ttk.Button(row, width=3, style="Star.TButton", command=lambda k=k: make_default(k))
+            b.pack(side="right")
+            stars[k] = b
+        draw()
+        ttk.Label(body, text=t("star_note"), style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
+        ttk.Button(body, text=t("close"), command=dlg.destroy).pack(anchor="e", pady=(12, 0))
+        self.center(dlg)
+
+    # ---------- Tentang Aplikasi ----------
+    def about_dialog(self):
+        info = self.load_about()
+        dlg = self.make_dialog(t("about_title"))
+        body = ttk.Frame(dlg, padding=18)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=core.APP_NAME, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(body, text="%s %s" % (t("version"), VERSION), style="Hint.TLabel").pack(anchor="w", pady=(0, 10))
+        grid = ttk.Frame(body)
+        grid.pack(fill="x")
+        r = 0
+        for key in ABOUT_FIELDS:
+            val = str(info.get(key, "")).strip()
+            if not val:
+                continue
+            ttk.Label(grid, text=t(key) + ":", style="Hint.TLabel").grid(row=r, column=0, sticky="nw", padx=(0, 10), pady=2)
+            ttk.Label(grid, text=val, wraplength=340, justify="left").grid(row=r, column=1, sticky="w", pady=2)
+            r += 1
+        if r == 0:
+            ttk.Label(body, text=t("about_empty"), wraplength=420, justify="left").pack(anchor="w", pady=4)
+        ttk.Label(body, text="%s: %s" % (t("data_folder"), core.DATA_DIR), style="Hint.TLabel",
+                  wraplength=420, justify="left").pack(anchor="w", pady=(12, 0))
+        bt = ttk.Frame(body)
+        bt.pack(fill="x", pady=(14, 0))
+        ttk.Button(bt, text=t("close"), command=dlg.destroy).pack(side="right")
+        ttk.Button(bt, text=t("about_edit"),
+                   command=lambda: (dlg.destroy(), self.about_edit_dialog())).pack(side="right", padx=6)
+        self.center(dlg)
+
+    def about_edit_dialog(self):
+        info = self.load_about()
+        dlg = self.make_dialog(t("about_edit"))
+        body = ttk.Frame(dlg, padding=18)
+        body.pack(fill="both", expand=True)
+        vars_ = {}
+        p = uitools.PALETTES[self.theme]
+        r = 0
+        for key in ABOUT_FIELDS:
+            ttk.Label(body, text=t(key) + ":").grid(row=r, column=0, sticky="nw", padx=(0, 10), pady=4)
+            if key == "notes":
+                w = tk.Text(body, width=44, height=4, wrap="word", bg=p["field"], fg=p["fg"],
+                            insertbackground=p["fg"], relief="flat", highlightthickness=1,
+                            highlightbackground=p["border"], font=(self.font_family, 10))
+                w.insert("1.0", str(info.get(key, "")))
+                vars_[key] = w
+            else:
+                v = tk.StringVar(value=str(info.get(key, "")))
+                w = ttk.Entry(body, textvariable=v, width=46)
+                vars_[key] = v
+            w.grid(row=r, column=1, sticky="w", pady=4)
+            r += 1
+
+        def save():
+            data = {}
+            for key, w in vars_.items():
+                data[key] = w.get("1.0", "end").strip() if key == "notes" else w.get().strip()
+            try:
+                json.dump(data, open(ABOUT_PATH, "w", encoding="utf-8"), ensure_ascii=False, indent=2)
+            except Exception as ex:
+                self.on_error(t("err_title"), ex)
+                return
+            dlg.destroy()
+            self.log(t("saved_about"))
+            self.about_dialog()
+
+        bt = ttk.Frame(body)
+        bt.grid(row=r, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        ttk.Button(bt, text=t("cancel"), command=dlg.destroy).pack(side="right")
+        ttk.Button(bt, text=t("save"), style="Accent.TButton", command=save).pack(side="right", padx=6)
+        self.center(dlg)
+
+    # ---------- update aplikasi ----------
+    def check_update(self, manual=True):
+        if not updater.valid_repo(self.update_repo):
+            if manual:
+                messagebox.showinfo(t("check_update"), t("up_no_repo"))
+            return
+        if manual:
+            self.log(t("up_checking"))
+
+        def job():
+            try:
+                info = updater.fetch_latest(self.update_repo)
+                err = None
+            except Exception as ex:
+                info, err = None, str(ex)
+            self.after(0, lambda: self.after_check(info, err, manual))
+        threading.Thread(target=job, daemon=True).start()
+
+    def after_check(self, info, err, manual):
+        if err:
+            if manual:
+                messagebox.showerror(t("check_update"), t("up_fail", err))
+            return
+        newer = updater.is_newer(info["tag"], VERSION)
+        self.update_info = info if newer else None
+        try:
+            self.help_menu.entryconfig(0, label=t("update_menu_new") if newer else t("check_update"))
+        except Exception:
+            pass
+        if not newer:
+            if manual:
+                messagebox.showinfo(t("check_update"), t("up_to_date", VERSION))
+            return
+        self.log(t("up_avail_status", info["tag"]))
+        if manual:
+            self.update_dialog(info)
+
+    def update_dialog(self, info):
+        dlg = self.make_dialog(t("check_update"))
+        body = ttk.Frame(dlg, padding=18)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=t("up_new", info["tag"], VERSION), style="Title.TLabel", wraplength=460,
+                  justify="left").pack(anchor="w")
+        notes = (info.get("notes") or "").strip()
+        if notes:
+            ttk.Label(body, text=t("up_notes"), style="Hint.TLabel").pack(anchor="w", pady=(10, 2))
+            ttk.Label(body, text=notes[:900], wraplength=460, justify="left").pack(anchor="w")
+        pb = ttk.Progressbar(body, maximum=100)
+        lbl = ttk.Label(body, text="", style="Hint.TLabel")
+        bt = ttk.Frame(body)
+        bt.pack(fill="x", pady=(16, 0))
+        state = {"busy": False}
+
+        def go():
+            if self.running:
+                return messagebox.showwarning(t("check_update"), t("up_busy"))
+            if not updater.is_frozen():
+                messagebox.showinfo(t("check_update"), t("up_dev_mode"))
+                return webbrowser.open(info.get("page") or "https://github.com/" + self.update_repo)
+            if not info.get("asset_url"):
+                return messagebox.showwarning(t("check_update"), t("up_no_asset"))
+            state["busy"] = True
+            b_ok.config(state="disabled")
+            pb.pack(fill="x", pady=(12, 0), before=bt)
+            lbl.pack(anchor="w", before=bt)
+            dest = os.path.join(core.DATA_DIR, "update", "JT_Retur_baru.exe")
+
+            def prog(done, total):
+                pct = int(done * 100 / total) if total else 0
+                self.after(0, lambda: (pb.config(value=pct), lbl.config(text=t("up_downloading", pct))))
+
+            def work():
+                try:
+                    updater.download(info["asset_url"], dest, prog, info.get("sha256", ""))
+                    self.after(0, lambda: finish(dest, None))
+                except Exception as ex:
+                    msg = str(ex)
+                    self.after(0, lambda: finish(None, msg))
+            threading.Thread(target=work, daemon=True).start()
+
+        def finish(path, err):
+            state["busy"] = False
+            if err:
+                b_ok.config(state="normal")
+                return messagebox.showerror(t("check_update"), t("up_dl_fail", err))
+            if messagebox.askyesno(t("check_update"), t("up_done_confirm")):
+                try:
+                    if self.worker:  # tutup Chrome aplikasi dulu agar profil tidak terkunci
+                        ev = threading.Event()
+
+                        def _close():
+                            try:
+                                self.worker.close_browser()
+                            finally:
+                                ev.set()
+                        self.worker.submit(_close)
+                        ev.wait(8)
+                    updater.install_and_restart(path, core.DATA_DIR)
+                except Exception as ex:
+                    return self.on_error(t("err_title"), ex)
+                self.destroy()
+            else:
+                b_ok.config(state="normal")
+
+        ok_label = t("up_install") if updater.is_frozen() else t("up_open_page")
+        b_ok = ttk.Button(bt, text=ok_label, style="Accent.TButton", command=go)
+        b_ok.pack(side="right")
+        ttk.Button(bt, text=t("up_later"), command=dlg.destroy).pack(side="right", padx=6)
+        self.center(dlg)
+
+    def update_settings_dialog(self):
+        dlg = self.make_dialog(t("update_settings"))
+        body = ttk.Frame(dlg, padding=18)
+        body.pack(fill="both", expand=True)
+        ttk.Label(body, text=t("update_repo")).pack(anchor="w")
+        v_repo = tk.StringVar(value=self.update_repo)
+        ttk.Entry(body, textvariable=v_repo, width=46).pack(anchor="w", pady=(4, 2))
+        ttk.Label(body, text=t("update_repo_hint"), style="Hint.TLabel", wraplength=400, justify="left").pack(anchor="w")
+        v_auto = tk.BooleanVar(value=self.update_auto)
+        ttk.Checkbutton(body, text=t("update_auto"), variable=v_auto).pack(anchor="w", pady=(10, 0))
+
+        def save():
+            repo = v_repo.get().strip()
+            if repo and not updater.valid_repo(repo):
+                return messagebox.showwarning(t("update_settings"), t("up_bad_repo"))
+            self.update_repo, self.update_auto = repo, bool(v_auto.get())
+            self.save_cfg()
+            dlg.destroy()
+            self.log(t("up_saved"))
+
+        bt = ttk.Frame(body)
+        bt.pack(fill="x", pady=(14, 0))
+        ttk.Button(bt, text=t("cancel"), command=dlg.destroy).pack(side="right")
+        ttk.Button(bt, text=t("save"), style="Accent.TButton", command=save).pack(side="right", padx=6)
+        self.center(dlg)
+
+    # ---------- tombol ----------
+    def open_data(self):
+        try:
+            os.startfile(core.DATA_DIR)
+        except Exception as ex:
+            self.on_error(t("err_title"), ex)
+
+    def pick_excel(self):
+        p = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xlsm")])
+        if p:
+            self.excel = p
+            self.save_cfg()
+            self.refresh_labels()
+
+    def pick_folder(self):
+        p = filedialog.askdirectory(initialdir=self.folder or None)
+        if p:
+            self.folder = p
+            self.save_cfg()
+            self.refresh_labels()
+
+    def do_validate(self):
+        if not self.excel:
+            return messagebox.showwarning(t("excel_title"), t("warn_pick_excel"))
+        if not os.path.isfile(self.excel):
+            return messagebox.showwarning(t("excel_title"), t("err_excel_missing", self.excel))
+        try:
+            rows = core.read_excel(self.excel)
+        except Exception as e:
+            return messagebox.showerror(t("excel_title"), t("err_excel_read", e))
+        if not rows:
+            return messagebox.showwarning(t("excel_title"), t("warn_no_rows"))
+        try:
+            self.items = core.validate(rows, self.folder, self.db)
+            self.sel.clear()
+            self.refresh_table()
+        except Exception as e:
+            self.on_error(t("validate_fail"), e)
+            return
+        n_ok = sum(1 for i in self.items if i["status"] == BELUM)
+        n_bad = sum(1 for i in self.items if i["status"] in BAD)
+        self.log(t("validate_done", len(self.items), n_ok, n_bad))
+
+    def on_error(self, title, exc):
+        """Tampilkan kesalahan dan simpan rinciannya di error.log (folder data)."""
+        detail = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
+        try:
+            with open(os.path.join(core.DATA_DIR, "error.log"), "a", encoding="utf-8") as f:
+                f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + str(title) + "\n" + detail + "\n")
+        except Exception:
+            pass
+        messagebox.showerror(title, t("err_detail", type(exc).__name__, exc))
+
+    def report_callback_exception(self, exc, val, tb):
+        # Semua kesalahan tombol juga terlihat, tidak diam-diam.
+        if val is not None:
+            val.__traceback__ = tb
+            self.on_error(t("err_title"), val)
+
+    def need_worker(self):
+        if not self.worker:
+            messagebox.showerror("Playwright", t("pw_missing", AUTO_ERR))
+            return False
+        return True
+
+    def open_site(self):
+        if not self.need_worker():
+            return
+
+        def job():
+            try:
+                self.log(self.worker.open_site())
+            except Exception as e:
+                msg = str(e)
+                self.after(0, lambda m=msg: messagebox.showerror(t("browser_title"), m))
+        self.worker.submit(job)
+
+    def check_page(self):
+        if not self.need_worker():
+            return
+
+        def job():
+            try:
+                r = self.worker.diagnose()
+                txt = "  |  ".join("%s: %s" % kv for kv in r.items())
+                self.log(t("diag") + txt)
+            except Exception as e:
+                self.log(t("diag_fail", e))
+        self.worker.submit(job)
+
+    def do_pause(self):
+        self.pause.set()
+        self.log(t("paused"))
+
+    def do_resume(self):
+        self.pause.clear()
+        self.log(t("resumed"))
+
+    def start(self):
+        if not self.need_worker() or self.running:
+            return
+        if not self.items:
+            self.do_validate()
+        todo = [i for i in self.items if i["status"] == BELUM]
+        if not todo:
+            return messagebox.showinfo(t("process_title"), t("no_todo"))
+        n = min(5, len(todo)) if messagebox.askyesno(t("ask_test_title"), t("ask_test", len(todo))) else len(todo)
+        if not messagebox.askyesno(t("ask_confirm_title"), t("ask_confirm", n)):
+            return
+        self.running = True
+        self.pause.clear()
+        self.bar.config(maximum=n, value=0)
+        self.worker.submit(lambda: self.run_batch(todo[:n]))
+
+    def run_batch(self, todo):
+        factor = SPEED_FACTOR.get(self.speed_key, 1.0)
+        try:
+            for k, it in enumerate(todo, 1):
+                while self.pause.is_set():
+                    time.sleep(0.5)
+                self.log(t("processing", it["awb"], k, len(todo)))
+                if not self.worker.online() and not self.worker.wait_online(self.log):
+                    self.log(t("offline_stop"))
+                    break
+                try:
+                    st, note, el = self.worker.process_awb(it, factor, self.log)
+                    if self.speed_key == "auto":
+                        factor = max(0.4, min(2.0, el / 1.5))
+                except automation.StopRun as e:
+                    self.update_item(it, core.PERIKSA, str(e))
+                    self.log(str(e))
+                    break
+                except Exception as e:
+                    st, note = (core.PERIKSA, "Error: %s" % str(e).splitlines()[0])
+                    self.update_item(it, st, note)
+                    self.log(t("stopped_err", note))
+                    break
+                self.update_item(it, st, note)
+                self.after(0, lambda v=k: self.bar.config(value=v))
+                if st == core.PERIKSA:
+                    self.log(t("needs_check", it["awb"], note))
+                    break
+        finally:
+            self.running = False
+            self.log(t("batch_done"))
+
+    def export(self):
+        ui_extra.report_dialog(self)
+
+
+if __name__ == "__main__":
+    App().mainloop()

@@ -1,0 +1,36 @@
+name: Build EXE dan Rilis
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Pasang dependensi
+        run: pip install -r requirements.txt
+      - name: Build EXE
+        run: python -m PyInstaller --onefile --noconsole --name "JT Retur by aLeMax" app.py
+      - name: Buat Release dan lampirkan EXE
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "dist/JT Retur by aLeMax.exe" \
+            --title "J&T Retur by aLeMax ${GITHUB_REF_NAME}" --generate-notes
+      - name: Simpan EXE (uji manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: JT-Retur-EXE
+          path: dist/*.exe

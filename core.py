@@ -1,0 +1,176 @@
+"""Logika inti J&T Retur by aLeMax: Excel, foto POD, database SQLite, laporan."""
+import os
+import re
+import sqlite3
+import threading
+import datetime as dt
+from openpyxl import load_workbook, Workbook
+
+APP_NAME = "J&T Retur by aLeMax"
+DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "JTReturByAleMax")
+PROFILE_DIR = os.path.join(DATA_DIR, "chrome-profile")
+DB_PATH = os.path.join(DATA_DIR, "retur.db")
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
+SELECTORS_PATH = os.path.join(DATA_DIR, "selectors.json")
+os.makedirs(DATA_DIR, exist_ok=True)
+
+# Status
+BERHASIL = "BERHASIL"
+GAGAL = "GAGAL"
+DUPLIKAT = "DUPLIKAT"
+BELUM = "BELUM DIPROSES"
+PERIKSA = "PERLU PEMERIKSAAN"
+ALASAN_KOSONG = "ALASAN KOSONG"
+ALASAN_ASING = "ALASAN TIDAK DIKENALI"
+FOTO_HILANG = "FOTO TIDAK DITEMUKAN"
+TIDAK_BISA = "TIDAK DAPAT REGISTRASI RETUR"
+
+import reasons
+
+DD_TIDAK_DIHUBUNGI = reasons.DD_TIDAK_DIHUBUNGI
+DD_MENOLAK_PAKET = reasons.DD_MENOLAK_PAKET
+
+
+def map_reason(text, cfg=None):
+    """Return (dropdown, status_masalah_atau_None, remark, warn) memakai reasons.json."""
+    r = reasons.resolve(text, cfg or reasons.load())
+    prob = {"empty": ALASAN_KOSONG, "unknown": ALASAN_ASING,
+            "empty_stop": PERIKSA, "unknown_stop": PERIKSA}.get(r["problem"])
+    return r["dropdown"], prob, r["remark"], r["warn"], r["problem"]
+
+
+def read_excel(path):
+    """Baca kolom A (AWB) dan B (alasan), mulai baris 2. File asli tidak diubah.
+    Memakai lembar aktif; jika lembar itu tidak berisi AWB, coba lembar lain."""
+    wb = load_workbook(path, read_only=True, data_only=True)
+    sheets = [wb.active] + [s for s in wb.worksheets if s.title != wb.active.title]
+    rows = []
+    for ws in sheets:
+        rows, seen = [], set()
+        for r in ws.iter_rows(min_row=2, max_col=2, values_only=True):
+            awb = str(r[0]).strip() if r[0] is not None else ""
+            reason = str(r[1]).strip() if len(r) > 1 and r[1] is not None else ""
+            if not awb:
+                continue
+            rows.append({"awb": awb, "reason": reason, "dup": awb in seen})
+            seen.add(awb)
+        if rows:
+            break
+    wb.close()
+    return rows
+
+
+def find_photo(folder, awb):
+    """Nama foto harus sama persis dengan AWB. Utamakan .jpg, lalu .jpeg."""
+    if not folder or not os.path.isdir(folder):
+        return None
+    files = {f.lower(): f for f in os.listdir(folder)}
+    for ext in (".jpg", ".jpeg"):
+        k = (awb + ext).lower()
+        if k in files:
+            return os.path.join(folder, files[k])
+    return None
+
+
+class DB:
+    def __init__(self, path=DB_PATH):
+        self.lock = threading.RLock()
+        self.c = sqlite3.connect(path, timeout=30, check_same_thread=False)
+        self.c.execute("""CREATE TABLE IF NOT EXISTS awb(
+            awb TEXT PRIMARY KEY, urut INTEGER, reason TEXT, status TEXT,
+            note TEXT, updated TEXT)""")
+        self.c.commit()
+
+    def get(self, awb):
+        with self.lock:
+            return self.c.execute("SELECT status, note FROM awb WHERE awb=?", (awb,)).fetchone()
+
+    def set(self, awb, urut, reason, status, note=""):
+        with self.lock:
+            self.c.execute("""INSERT INTO awb(awb,urut,reason,status,note,updated) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(awb) DO UPDATE SET urut=excluded.urut, reason=excluded.reason,
+                status=excluded.status, note=excluded.note, updated=excluded.updated""",
+                           (awb, urut, reason, status, note, dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            self.c.commit()
+
+    def all(self):
+        with self.lock:
+            return self.c.execute("SELECT urut, awb, reason, status, note, updated FROM awb ORDER BY urut").fetchall()
+
+
+def validate(rows, folder, db):
+    """Hasilkan daftar item siap tampil: awb, reason, dropdown, photo, status, note."""
+    items = []
+    rcfg = reasons.load()
+    for i, r in enumerate(rows, 1):
+        dd, err, remark, warn, prob = map_reason(r["reason"], rcfg)
+        photo = find_photo(folder, r["awb"])
+        prev = db.get(r["awb"])
+        status, note = BELUM, ""
+        if prev and prev[0] == BERHASIL:
+            status, note = BERHASIL, "Sudah berhasil sebelumnya, dilewati"
+        elif r["dup"]:
+            status, note = DUPLIKAT, "AWB ganda di Excel"
+        elif err:
+            status = err
+            note = ("Alasan Excel kosong" if prob.startswith("empty") else "Alasan di Excel: '%s' tidak dikenali" % r["reason"])
+            if prob.endswith("_stop"):
+                note += " (pengaturan: berhenti dan tanya)"
+        elif not photo:
+            status, note = FOTO_HILANG, "Foto AWB .jpg/.jpeg tidak ditemukan"
+        elif warn:
+            note = warn
+        items.append({"urut": i, "awb": r["awb"], "reason": r["reason"], "dropdown": dd, "remark": remark,
+                      "photo": photo, "status": status, "note": note})
+        if not r["dup"] and not (prev and prev[0] == BERHASIL):
+            db.set(r["awb"], i, r["reason"], status, note)
+    return items
+
+
+def report_dates(db):
+    """Daftar (tanggal, jumlah AWB) dari kolom 'updated', terbaru dulu."""
+    with db.lock:
+        return db.c.execute("SELECT substr(updated,1,10) d, COUNT(*) FROM awb "
+                            "GROUP BY d ORDER BY d DESC").fetchall()
+
+
+def select_rows(db, dates=None, awbs=None, hide_belum=False):
+    """dates: None = semua, atau koleksi 'YYYY-MM-DD'. awbs: None atau koleksi AWB (Excel terpilih)."""
+    out = []
+    ds = set(dates) if dates else None
+    aw = set(awbs) if awbs is not None else None
+    for r in db.all():
+        if ds is not None and (r[5] or "")[:10] not in ds:
+            continue
+        if aw is not None and r[1] not in aw:
+            continue
+        if hide_belum and r[3] == BELUM:
+            continue
+        out.append(r)
+    return out
+
+
+def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
+    rows = select_rows(db, dates, awbs, hide_belum)
+    wb = Workbook()
+    s = wb.active
+    s.title = "Ringkasan"
+    cnt = lambda *st: sum(1 for r in rows if r[3] in st)
+    bermasalah = cnt(PERIKSA, ALASAN_KOSONG, ALASAN_ASING, FOTO_HILANG, TIDAK_BISA)
+    for line in [("Total AWB", len(rows)), ("Berhasil", cnt(BERHASIL)), ("Gagal", cnt(GAGAL)),
+                 ("Duplikat", cnt(DUPLIKAT)), ("Bermasalah", bermasalah), ("Belum diproses", cnt(BELUM))]:
+        s.append(line)
+    d = wb.create_sheet("Detail AWB")
+    d.append(["No", "AWB", "Alasan Excel", "Status", "Keterangan", "Waktu proses"])
+    for n, r in enumerate(rows, 1):
+        d.append([n] + list(r[1:]))
+    if dates and len(dates) == 1:
+        tag = sorted(dates)[0]
+    elif dates:
+        ds = sorted(dates)
+        tag = "%s_sd_%s" % (ds[0], ds[-1])
+    else:
+        tag = dt.date.today().strftime("%Y-%m-%d")
+    path = os.path.join(out_dir, "LAPORAN_RETUR_%s.xlsx" % tag)
+    wb.save(path)
+    return path
