@@ -24,7 +24,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.8.2"
+VERSION = "v0.8.3"
 DEFAULT_REPO = ""  # isi "pemilik/nama-repo" agar pengguna tidak perlu mengetik di Pengaturan Update
 BAD = {core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
