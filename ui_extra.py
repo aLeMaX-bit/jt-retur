@@ -24,7 +24,7 @@ def _tree(parent, cols, widths, height=8):
 
 
 def _btn(app, parent, text, cmd, kind="normal"):
-    b = AnimButton(parent, text, cmd, uitools.PALETTES[app.theme], kind, font=(app.font_family, 10))
+    b = AnimButton(parent, text, cmd, app.pal(), kind, font=(app.font_family, 10))
     b.pack(side="left", padx=(0, 6))
     return b
 
@@ -33,7 +33,7 @@ def reasons_dialog(app):
     cfg = reasons.load()
     dlg = tk.Toplevel(app)
     dlg.title(t("rs_title"))
-    dlg.configure(bg=uitools.PALETTES[app.theme]["bg"])
+    dlg.configure(bg=app.pal()["bg"])
     dlg.transient(app)
     dlg.geometry("900x720")
     excel_items = []   # alasan unik dari Excel
@@ -293,7 +293,7 @@ def reasons_dialog(app):
 
     bot = ttk.Frame(dlg)
     bot.pack(fill="x", padx=12, pady=10)
-    b = AnimButton(bot, t("rs_close"), dlg.destroy, uitools.PALETTES[app.theme], "accent", font=(app.font_family, 10))
+    b = AnimButton(bot, t("rs_close"), dlg.destroy, app.pal(), "accent", font=(app.font_family, 10))
     b.pack(side="right")
 
     fill_x()
@@ -377,7 +377,7 @@ def report_dialog(app):
 
     row = ttk.Frame(pad)
     row.pack(fill="x")
-    pal = uitools.PALETTES[app.theme]
+    pal = app.pal()
     AnimButton(row, t("rp_make"), make, pal, "accent", font=(app.font_family, 10)).pack(side="left")
     AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(app.font_family, 10)).pack(side="left", padx=8)
     preview()

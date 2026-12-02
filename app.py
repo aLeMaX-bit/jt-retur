@@ -14,7 +14,7 @@ import i18n
 import uitools
 import updater
 import ui_extra
-from anim import AnimButton
+from anim import AnimButton, TabButton
 from i18n import t
 from core import DB, BERHASIL, GAGAL, BELUM
 
@@ -24,8 +24,8 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.8.3"
-DEFAULT_REPO = ""  # isi "pemilik/nama-repo" agar pengguna tidak perlu mengetik di Pengaturan Update
+VERSION = "v0.9.0"
+DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
 SPEEDS = ["auto", "slow", "medium", "fast", "fastest"]
@@ -69,6 +69,7 @@ class App(tk.Tk):
         self.theme = self.cfg.get("theme", "light") if self.cfg.get("theme") in uitools.PALETTES else "light"
         d = self.cfg.get("speed_default", "fastest")
         self.speed_default = d if d in SPEEDS else "fastest"
+        self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
         self.speed_key = self.speed_default
         self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
         self.update_auto = bool(self.cfg.get("update_auto", True))
@@ -99,7 +100,8 @@ class App(tk.Tk):
     def save_cfg(self):
         self.cfg.update({"excel": self.excel, "folder": self.folder, "lang": i18n.LANG,
                          "theme": self.theme, "speed_default": self.speed_default,
-                         "update_repo": self.update_repo, "update_auto": self.update_auto})
+                         "update_repo": self.update_repo, "update_auto": self.update_auto,
+                         "tab": self.tab})
         try:
             json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception:
@@ -120,8 +122,12 @@ class App(tk.Tk):
             except Exception:
                 pass
 
+    def pal(self, tab=None):
+        """Palet warna tab yang sedang aktif (merah / hijau / abu)."""
+        return uitools.tab_palette(self.theme, tab or self.tab)
+
     def apply_theme(self):
-        p = uitools.PALETTES[self.theme]
+        p = self.pal()
         try:
             st = ttk.Style(self)
             try:
@@ -148,6 +154,7 @@ class App(tk.Tk):
             st.configure("TRadiobutton", background=p["bg"], foreground=p["fg"])
             st.map("TRadiobutton", background=[("active", p["bg"])])
             st.configure("Hint.TLabel", foreground=p["sub"])
+            st.configure("Bar.TFrame", background=uitools.PALETTES[self.theme]["bg"])
             st.configure("Title.TLabel", font=(self.font_family, 16, "bold"))
             st.configure("Star.TButton", padding=(6, 2), font=(self.font_family, 12))
         except Exception:
@@ -178,8 +185,8 @@ class App(tk.Tk):
         self.title("%s %s" % (core.APP_NAME, VERSION))
         self.apply_font()
         self.build_menu()
-        self.build_body()
-        self.apply_theme()
+        self.build_tabs()
+        self.show_tab(self.tab)
         self.refresh_labels()
         self.refresh_table()
         self.status.config(text=self.last_status)
@@ -246,11 +253,63 @@ class App(tk.Tk):
         bar.add_cascade(label=t("m_help"), menu=h)
         self.config(menu=bar)
 
-    def build_body(self):
-        top = ttk.Frame(self, padding=(10, 10, 10, 4))
+    # ---------- tab ----------
+    def tab_name(self, key):
+        return t("tab_" + key)
+
+    def banner(self, parent, key):
+        """Pita judul berwarna di atas tiap tab, supaya admin tahu fitur mana yang sedang dipakai."""
+        p = self.pal(key)
+        lb = tk.Label(parent, text="  " + self.tab_name(key).upper(), anchor="w", bg=p["accent"],
+                      fg="#ffffff", font=(self.font_family, 11, "bold"), pady=5)
+        lb.pack(fill="x")
+        return lb
+
+    def build_tabs(self):
+        self.tabbar = ttk.Frame(self, style="Bar.TFrame", padding=(10, 8, 10, 0))
+        self.tabbar.pack(fill="x")
+        self.tab_btns = {}
+        for key in uitools.TABS:
+            b = TabButton(self.tabbar, self.tab_name(key), lambda k=key: self.show_tab(k), self.pal(key),
+                          key == self.tab, font=(self.font_family, 10, "bold"))
+            b.pack(side="left", padx=(0, 4))
+            self.tab_btns[key] = b
+        self.holder = ttk.Frame(self)
+        self.holder.pack(fill="both", expand=True)
+        self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
+        self.banner(self.pages["retur"], "retur")
+        self.build_body(self.pages["retur"])
+        self.build_soon("pod")
+        self.build_soon("print")
+
+    def build_soon(self, key):
+        page = self.pages[key]
+        self.banner(page, key)
+        box = ttk.Frame(page, padding=40)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text=t("tab_soon_title"), style="Title.TLabel").pack(anchor="w")
+        ttk.Label(box, text=t("tab_%s_soon" % key), wraplength=640, justify="left",
+                  style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
+
+    def show_tab(self, key):
+        if key not in uitools.TABS:
+            key = "retur"
+        self.tab = key
+        for k, page in self.pages.items():
+            page.pack_forget()
+        self.pages[key].pack(fill="both", expand=True)
+        for k, b in self.tab_btns.items():
+            b.active = (k == key)
+            b.configure(bg=b._bg(False), fg=b._fg())
+        self.title("%s %s  -  %s" % (core.APP_NAME, VERSION, self.tab_name(key)))
+        self.apply_theme()
+        self.save_cfg()
+
+    def build_body(self, parent):
+        top = ttk.Frame(parent, padding=(10, 10, 10, 4))
         top.pack(fill="x")
 
-        pal = uitools.PALETTES[self.theme]
+        pal = self.pal("retur")
 
         def btn(text, cmd, style=None):
             b = AnimButton(top, text, cmd, pal, "accent" if style else "normal", font=(self.font_family, 10))
@@ -272,7 +331,7 @@ class App(tk.Tk):
         sep()
         btn(t("rp_make"), self.export)
 
-        info = ttk.Frame(self, padding=(10, 2))
+        info = ttk.Frame(parent, padding=(10, 2))
         info.pack(fill="x")
         self.speed_cb = ttk.Combobox(info, state="readonly", width=16, values=self.speed_labels())
         self.speed_cb.current(SPEEDS.index(self.speed_key))
@@ -282,17 +341,17 @@ class App(tk.Tk):
         self.lbl_path = ttk.Label(info, text="")
         self.lbl_path.pack(side="left")
 
-        self.lbl_sum = ttk.Label(self, text="", padding=(10, 6))
+        self.lbl_sum = ttk.Label(parent, text="", padding=(10, 6))
         self.lbl_sum.pack(fill="x")
-        self.bar = ttk.Progressbar(self)
+        self.bar = ttk.Progressbar(parent)
         self.bar.pack(fill="x", padx=10)
 
-        self.status = ttk.Label(self, text="", relief="sunken", anchor="w", padding=(6, 2))
+        self.status = ttk.Label(parent, text="", relief="sunken", anchor="w", padding=(6, 2))
         self.status.pack(side="bottom", fill="x")
-        self.lbl_sel = ttk.Label(self, text="", style="Hint.TLabel", anchor="w", padding=(10, 2))
+        self.lbl_sel = ttk.Label(parent, text="", style="Hint.TLabel", anchor="w", padding=(10, 2))
         self.lbl_sel.pack(side="bottom", fill="x")
 
-        frame = ttk.Frame(self, padding=(10, 8, 10, 0))
+        frame = ttk.Frame(parent, padding=(10, 8, 10, 0))
         frame.pack(fill="both", expand=True)
         self.tv = ttk.Treeview(frame, columns=COLS, show="headings", selectmode="extended")
         vsb = ttk.Scrollbar(frame, orient="vertical", command=self.tv.yview)
@@ -478,7 +537,7 @@ class App(tk.Tk):
     def make_dialog(self, title):
         dlg = tk.Toplevel(self)
         dlg.title(title)
-        dlg.configure(bg=uitools.PALETTES[self.theme]["bg"])
+        dlg.configure(bg=self.pal()["bg"])
         dlg.transient(self)
         dlg.resizable(False, False)
         return dlg
@@ -561,7 +620,7 @@ class App(tk.Tk):
         body = ttk.Frame(dlg, padding=18)
         body.pack(fill="both", expand=True)
         vars_ = {}
-        p = uitools.PALETTES[self.theme]
+        p = self.pal()
         r = 0
         for key in ABOUT_FIELDS:
             ttk.Label(body, text=t(key) + ":").grid(row=r, column=0, sticky="nw", padx=(0, 10), pady=4)

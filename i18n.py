@@ -259,3 +259,21 @@ for _k, _i, _e, _z in [
     ("rp_make", "Buat Laporan...", "Create Report...", "生成报告..."),
 ]:
     _add(_k, _i, _e, _z)
+
+# ---- v0.9.0: Dadju (3 tab)
+for _k, _i, _e, _z in [
+    ("tab_retur", "Registrasi Retur", "Return Registration", "退件登记"),
+    ("tab_pod", "Download POD", "Download POD", "下载 POD"),
+    ("tab_print", "Print Resi", "Print Waybill", "打印运单"),
+    ("tab_soon_title", "Fitur sedang disiapkan", "Feature in preparation", "功能准备中"),
+    ("tab_pod_soon", "Tab ini akan mengunduh foto POD dari grup WhatsApp Web ke folder POD, dengan nama <AWB>.jpg.\n"
+                     "Cara kerja manual admin akan dipelajari dulu, lalu fitur ini dibuat.",
+     "This tab will download POD photos from a WhatsApp Web group into the POD folder as <AWB>.jpg.\n"
+     "The admin's manual workflow will be studied first, then the feature will be built.",
+     "此标签将从 WhatsApp Web 群组下载 POD 照片到 POD 文件夹，文件名为 <AWB>.jpg。\n先了解管理员的手动流程，再开发此功能。"),
+    ("tab_print_soon", "Tab ini akan mencetak resi (waybill).\n"
+                       "Cara kerja manual admin akan dipelajari dulu, lalu fitur ini dibuat.",
+     "This tab will print waybills.\nThe admin's manual workflow will be studied first, then the feature will be built.",
+     "此标签将打印运单。\n先了解管理员的手动流程，再开发此功能。"),
+]:
+    _add(_k, _i, _e, _z)

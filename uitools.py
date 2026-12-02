@@ -11,6 +11,36 @@ PALETTES = {
 }
 
 
+TABS = ("retur", "pod", "print")
+
+# Warna per tab (isi seluruh tab ikut berwarna): merah = Registrasi Retur, hijau = Download POD, abu = Print Resi
+TAB_COLORS = {
+    "light": {
+        "retur": dict(bg="#fff4f4", btn="#ffe3e3", btn_active="#ffc9c9", head="#ffd6d6", sel="#ffb3b3",
+                      sel_fg="#5b0a0a", accent="#d71920", accent_hi="#ef4444", border="#f3b9b9", glow="#ff5a5f"),
+        "pod": dict(bg="#f1fbf3", btn="#dcf5e2", btn_active="#bfeccb", head="#cdf0d7", sel="#a8e6bb",
+                    sel_fg="#0a3d1c", accent="#128c4a", accent_hi="#25d366", border="#b5e3c4", glow="#25d366"),
+        "print": dict(bg="#f3f4f6", btn="#e5e7eb", btn_active="#d1d5db", head="#dfe2e7", sel="#c8ccd4",
+                      sel_fg="#1f2937", accent="#6b7280", accent_hi="#9ca3af", border="#cdd1d8", glow="#9ca3af"),
+    },
+    "dark": {
+        "retur": dict(bg="#241416", btn="#3a1d20", btn_active="#552629", head="#3a1d20", sel="#7f1d1d",
+                      sel_fg="#ffffff", accent="#ef4444", accent_hi="#f87171", border="#5a2a2e", glow="#ff6b6b"),
+        "pod": dict(bg="#10241a", btn="#183a28", btn_active="#21553a", head="#183a28", sel="#14633a",
+                    sel_fg="#ffffff", accent="#25d366", accent_hi="#4ade80", border="#25563a", glow="#4ade80"),
+        "print": dict(bg="#1c1f24", btn="#2b3038", btn_active="#3a414c", head="#2b3038", sel="#4b5563",
+                      sel_fg="#ffffff", accent="#9ca3af", accent_hi="#d1d5db", border="#454c57", glow="#d1d5db"),
+    },
+}
+
+
+def tab_palette(theme, tab):
+    """Palet tema (terang/gelap) yang warnanya diganti sesuai tab aktif."""
+    p = dict(PALETTES.get(theme, PALETTES["light"]))
+    p.update(TAB_COLORS.get(theme, TAB_COLORS["light"]).get(tab, {}))
+    return p
+
+
 def lerp_hex(c1, c2, f):
     """Campur dua warna '#rrggbb'; f=0 -> c1, f=1 -> c2."""
     f = max(0.0, min(1.0, f))

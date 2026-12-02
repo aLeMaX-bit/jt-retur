@@ -74,3 +74,25 @@ class AnimButton(tk.Label):
     def set_enabled(self, on):
         self.enabled = on
         self.configure(fg=self._fg() if on else self.p["sub"], cursor="hand2" if on else "arrow")
+
+
+class TabButton(tk.Label):
+    """Tombol tab berwarna: tab aktif penuh warna, tab lain pucat dengan huruf berwarna."""
+
+    def __init__(self, parent, text, command, palette, active, font=None):
+        self.p = palette
+        self.command = command
+        self.active = active
+        super().__init__(parent, text=text, padx=22, pady=9, cursor="hand2", bd=0, font=font,
+                         bg=self._bg(False), fg=self._fg())
+        self.bind("<Enter>", lambda e: self.configure(bg=self._bg(True)))
+        self.bind("<Leave>", lambda e: self.configure(bg=self._bg(False)))
+        self.bind("<ButtonRelease-1>", lambda e: self.command() if self.command else None)
+
+    def _bg(self, hover):
+        if self.active:
+            return self.p["accent_hi"] if hover else self.p["accent"]
+        return self.p["btn_active"] if hover else self.p["btn"]
+
+    def _fg(self):
+        return "#ffffff" if self.active else self.p["accent"]

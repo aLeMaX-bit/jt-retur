@@ -1,17 +1,12 @@
-# J&T Retur by aLeMax
+# Dadju
 
-Aplikasi desktop Windows untuk otomatisasi Registrasi Retur di JMS J&T Express.
-Login ke JMS tetap manual; data disimpan lokal.
+Aplikasi desktop Windows (satu .exe) dengan tiga tab:
+- **Registrasi Retur** (merah): otomatisasi Registrasi Retur di JMS J&T Express.
+- **Download POD** (hijau): sedang disiapkan.
+- **Print Resi** (abu-abu): sedang disiapkan.
 
-## Memakai aplikasi
-Unduh `JT Retur by aLeMax.exe` dari halaman **Releases** di repo ini, lalu jalankan.
-Aplikasi mengecek versi baru otomatis (Pengaturan > Pengaturan Update, isi `pemilik/nama-repo`).
+Unduh `Dadju.exe` dari halaman **Releases**. Aplikasi mengecek versi baru otomatis.
 
-## Menerbitkan versi baru (tanpa build.bat)
-1. Naikkan `VERSION` di `app.py` (mis. `v0.8.3`), commit dan push.
-2. Buat tag dan push: `git tag v0.8.3` lalu `git push origin v0.8.3`
-   (atau di GitHub: Releases > Draft a new release > buat tag baru).
-3. GitHub Actions membangun EXE di Windows dan otomatis membuat Release berisi EXE.
-4. Aplikasi pengguna menampilkan "Versi baru tersedia" dan memasangnya sendiri.
-
-Tag harus sama dengan `VERSION` di `app.py` dan lebih besar dari versi sebelumnya.
+## Menerbitkan versi baru
+1. Naikkan `VERSION` di `app.py`, commit.
+2. Buat Release baru dengan tag yang sama (mis. `v0.9.0`). GitHub Actions membangun EXE dan menempelkannya di Release.
