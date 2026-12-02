@@ -1,12 +1,9 @@
-# Dadju
+# Dadju v0.10.0
 
-Aplikasi desktop Windows (satu .exe) dengan tiga tab:
-- **Registrasi Retur** (merah): otomatisasi Registrasi Retur di JMS J&T Express.
-- **Download POD** (hijau): sedang disiapkan.
-- **Print Resi** (abu-abu): sedang disiapkan.
+Satu aplikasi Windows dengan 3 tab:
+- Registrasi Retur (merah): otomatisasi JMS J&T (pilih Alasan Retur, unggah foto POD, Simpan dan Tambah Baru).
+- Download POD (hijau): unduh foto POD dari grup WhatsApp Web, nama file `<RESI>.jpg`.
+- Print Resi (abu-abu): cetak resi satu per satu di Management Retur (ada mode Uji Coba).
 
-Unduh `Dadju.exe` dari halaman **Releases**. Aplikasi mengecek versi baru otomatis.
-
-## Menerbitkan versi baru
-1. Naikkan `VERSION` di `app.py`, commit.
-2. Buat Release baru dengan tag yang sama (mis. `v0.9.0`). GitHub Actions membangun EXE dan menempelkannya di Release.
+Standar resi: JY/JX/JD/JO/JZ/JJ + 10 angka, atau 13 + 8 angka. Excel resi: kolom A mulai A2.
+Build otomatis lewat GitHub Actions saat tag `v*` dibuat (release.yml).

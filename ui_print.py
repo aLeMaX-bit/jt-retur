@@ -1,0 +1,229 @@
+"""Tab Print Resi (abu-abu): tampilan dan penghubung ke bot cetak (printbot)."""
+import os
+import time
+import threading
+import tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+
+import resi as R
+import printbot as PB
+from anim import AnimButton
+from i18n import t
+
+COLS = ("urut", "resi", "status", "note")
+COL_KEYS = ("pod_col_no", "pod_col_resi", "pod_col_status", "pod_col_note")
+PACES = [("pod_pace_fast", 0.6), ("pod_pace_normal", 1.0), ("pod_pace_slow", 2.0)]
+
+
+class PrintTab:
+    """Keadaan disimpan di app.print_state agar tidak hilang saat tampilan dibangun ulang."""
+
+    def __init__(self, app, page):
+        self.app, self.page = app, page
+        self.st = app.print_state
+        self.build()
+        self.refresh_all()
+
+    def btn(self, parent, text, cmd, kind="normal"):
+        b = AnimButton(parent, text, cmd, self.app.pal("print"), kind, font=(self.app.font_family, 10))
+        b.pack(side="left", padx=(0, 6), pady=2)
+        return b
+
+    def build(self):
+        pg = self.page
+        ttk.Label(pg, text=t("prt_hint"), style="Hint.TLabel", wraplength=900, justify="left",
+                  padding=(10, 8, 10, 2)).pack(fill="x")
+        r1 = ttk.Frame(pg, padding=(10, 4, 10, 0))
+        r1.pack(fill="x")
+        self.btn(r1, t("pod_pick_excel"), self.pick_excel)
+        self.btn(r1, t("pod_check_excel"), self.load_plan)
+        self.btn(r1, t("prt_open_page"), self.open_page)
+        r2 = ttk.Frame(pg, padding=(10, 0, 10, 0))
+        r2.pack(fill="x")
+        self.btn(r2, t("prt_test"), lambda: self.start(True))
+        self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
+        self.btn(r2, t("pod_stop"), self.stop)
+        self.btn(r2, t("pod_export"), self.export)
+        info = ttk.Frame(pg, padding=(10, 4, 10, 0))
+        info.pack(fill="x")
+        self.cb = ttk.Combobox(info, state="readonly", width=16, values=[t(k) for k, _ in PACES])
+        self.cb.current(self.pace_index())
+        self.cb.bind("<<ComboboxSelected>>", self.on_pace)
+        self.cb.pack(side="right")
+        ttk.Label(info, text=t("pod_pace")).pack(side="right", padx=(0, 6))
+        self.lbl_path = ttk.Label(info, text="")
+        self.lbl_path.pack(side="left")
+        self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
+        self.lbl_sum.pack(fill="x")
+        self.status = ttk.Label(pg, text=self.st.get("last", ""), relief="sunken", anchor="w", padding=(6, 2))
+        self.status.pack(side="bottom", fill="x")
+        fr = ttk.Frame(pg, padding=(10, 4, 10, 4))
+        fr.pack(fill="both", expand=True)
+        self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
+        sb = ttk.Scrollbar(fr, orient="vertical", command=self.tv.yview)
+        self.tv.configure(yscrollcommand=sb.set)
+        for c, k, w in zip(COLS, COL_KEYS, (50, 170, 210, 460)):
+            self.tv.heading(c, text=t(k))
+            self.tv.column(c, width=w, anchor="w")
+        self.tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+    # ------------------------------------------------------------------ data
+    def pace_index(self):
+        j = self.st["jeda"]
+        return min(range(len(PACES)), key=lambda i: abs(PACES[i][1] - j))
+
+    def on_pace(self, _e=None):
+        i = self.cb.current()
+        if 0 <= i < len(PACES):
+            self.st["jeda"] = PACES[i][1]
+            self.app.save_cfg()
+
+    def log(self, msg):
+        self.st["last"] = msg
+
+        def _set():
+            try:
+                self.status.config(text=msg)
+            except Exception:
+                pass
+        self.app.after(0, _set)
+
+    def refresh_all(self):
+        self.lbl_path.config(text=t("prt_path", os.path.basename(self.st["excel"]) or "-"))
+        self.refresh_table()
+
+    def refresh_table(self):
+        self.tv.delete(*self.tv.get_children())
+        for it in self.st["items"]:
+            self.tv.insert("", "end", iid="r%d" % it["urut"], values=(it["urut"], it["resi"], it["status"], it["note"]))
+        self.refresh_summary()
+
+    def refresh_summary(self):
+        items = self.st["items"]
+        c = lambda *ss: sum(1 for x in items if x["status"] in ss)
+        self.lbl_sum.config(text=t("prt_summary", len(items), c(PB.PR_OK), c(PB.PR_TEST),
+                                   c(PB.PR_NOTFOUND, PB.PR_CHECK, PB.PR_CLODOP), c(PB.PR_BAD, PB.PR_DUP),
+                                   c(PB.PR_TODO)))
+
+    def update_item(self, it):
+        try:
+            iid = "r%d" % it["urut"]
+            if self.tv.exists(iid):
+                self.tv.item(iid, values=(it["urut"], it["resi"], it["status"], it["note"]))
+                self.tv.see(iid)
+        except Exception:
+            pass
+        self.refresh_summary()
+
+    # ------------------------------------------------------------------ aksi
+    def pick_excel(self):
+        f = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xlsm")])
+        if f:
+            self.st["excel"] = f
+            self.app.save_cfg()
+            self.refresh_all()
+
+    def load_plan(self):
+        if not self.st["excel"]:
+            messagebox.showinfo("Print Resi", t("pod_need_excel"))
+            return False
+        try:
+            rows = R.read_pod_excel(self.st["excel"])
+        except Exception as e:
+            messagebox.showerror("Print Resi", t("pod_excel_fail", e))
+            return False
+        if not rows:
+            messagebox.showinfo("Print Resi", t("pod_excel_empty"))
+            return False
+        PB.init_db(self.app.db)
+        self.st["items"] = PB.build_plan(rows, PB.db_printed(self.app.db))
+        self.log(t("prt_excel_ok", len(self.st["items"])))
+        self.refresh_table()
+        return True
+
+    def running(self):
+        return bool(self.st.get("busy"))
+
+    def open_page(self):
+        w = self.app.worker
+        if not w:
+            return
+
+        def job():
+            try:
+                w.open_print_page()
+                self.log(t("prt_page_ok"))
+            except Exception as e:
+                self.log("ERROR: %s" % str(e)[:200])
+        w.submit(job)
+        self.log(t("prt_opening"))
+
+    def start(self, test):
+        if self.running():
+            messagebox.showinfo("Print Resi", t("pod_running"))
+            return
+        if not self.app.worker:
+            return
+        if not self.load_plan():
+            return
+        todo = [x for x in self.st["items"] if x["status"] in (PB.PR_TODO, PB.PR_TEST)]
+        if not todo:
+            messagebox.showinfo("Print Resi", t("pod_nothing"))
+            return
+        if test:
+            todo = todo[:3]
+        if not messagebox.askyesno("Print Resi", t("prt_confirm_test" if test else "prt_confirm", len(todo))):
+            return
+        stop = self.st["stop"]
+        stop.clear()
+        app, w, factor = self.app, self.app.worker, self.st["jeda"]
+
+        def finish():
+            self.st["busy"] = False
+            app.after(0, lambda: (self.refresh_all(), self.log(t("prt_done"))))
+
+        def job():
+            try:
+                for it in todo:
+                    if stop.is_set():
+                        break
+                    if not w.online() and not w.wait_online(self.log):
+                        break
+                    self.log(t("prt_working", it["resi"]))
+                    try:
+                        st, note = w.print_one(it["resi"], test, factor, self.log, stop)
+                    except PB.PrintStop as e:
+                        self.log("STOP: %s" % e)
+                        app.after(0, lambda m=str(e): messagebox.showwarning("Print Resi", m))
+                        break
+                    except Exception as e:
+                        st, note = PB.PR_CHECK, str(e).splitlines()[0][:150]
+                    it["status"], it["note"] = st, note
+                    if st != PB.PR_TEST:  # uji coba tidak dicatat sebagai tercetak
+                        PB.db_set(app.db, it["resi"], it["urut"], st, note)
+                    app.after(0, lambda x=it: self.update_item(x))
+                    time.sleep(0.8 * factor)
+            except Exception as e:
+                self.log("ERROR: %s" % str(e)[:300])
+            finally:
+                finish()
+        self.st["busy"] = True
+        w.submit(job)
+
+    def stop(self):
+        self.st["stop"].set()
+
+    def export(self):
+        if not self.st["items"]:
+            messagebox.showinfo("Print Resi", t("pod_excel_empty"))
+            return
+        out = filedialog.askdirectory(title=t("export_title"))
+        if not out:
+            return
+        try:
+            p = PB.export_report(self.st["items"], out)
+        except Exception as e:
+            self.app.on_error(t("report_title"), e)
+            return
+        messagebox.showinfo(t("report_title"), t("pod_report_ok", p))
