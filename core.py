@@ -24,8 +24,10 @@ ALASAN_KOSONG = "ALASAN KOSONG"
 ALASAN_ASING = "ALASAN TIDAK DIKENALI"
 FOTO_HILANG = "FOTO TIDAK DITEMUKAN"
 TIDAK_BISA = "TIDAK DAPAT REGISTRASI RETUR"
+RESI_BURUK = "RESI TIDAK VALID"
 
 import reasons
+import resi as resi_std
 
 DD_TIDAK_DIHUBUNGI = reasons.DD_TIDAK_DIHUBUNGI
 DD_MENOLAK_PAKET = reasons.DD_MENOLAK_PAKET
@@ -103,6 +105,9 @@ def validate(rows, folder, db):
     items = []
     rcfg = reasons.load()
     for i, r in enumerate(rows, 1):
+        valid = resi_std.is_valid(r["awb"])
+        if valid:
+            r["awb"] = resi_std.normalize(r["awb"])
         dd, err, remark, warn, prob = map_reason(r["reason"], rcfg)
         photo = find_photo(folder, r["awb"])
         prev = db.get(r["awb"])
@@ -111,6 +116,8 @@ def validate(rows, folder, db):
             status, note = BERHASIL, "Sudah berhasil sebelumnya, dilewati"
         elif r["dup"]:
             status, note = DUPLIKAT, "AWB ganda di Excel"
+        elif not valid:
+            status, note = RESI_BURUK, "Format resi tidak sesuai standar J&T"
         elif err:
             status = err
             note = ("Alasan Excel kosong" if prob.startswith("empty") else "Alasan di Excel: '%s' tidak dikenali" % r["reason"])
@@ -156,7 +163,7 @@ def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
     s = wb.active
     s.title = "Ringkasan"
     cnt = lambda *st: sum(1 for r in rows if r[3] in st)
-    bermasalah = cnt(PERIKSA, ALASAN_KOSONG, ALASAN_ASING, FOTO_HILANG, TIDAK_BISA)
+    bermasalah = cnt(PERIKSA, ALASAN_KOSONG, ALASAN_ASING, FOTO_HILANG, TIDAK_BISA, RESI_BURUK)
     for line in [("Total AWB", len(rows)), ("Berhasil", cnt(BERHASIL)), ("Gagal", cnt(GAGAL)),
                  ("Duplikat", cnt(DUPLIKAT)), ("Bermasalah", bermasalah), ("Belum diproses", cnt(BELUM))]:
         s.append(line)

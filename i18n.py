@@ -277,3 +277,93 @@ for _k, _i, _e, _z in [
      "此标签将打印运单。\n先了解管理员的手动流程，再开发此功能。"),
 ]:
     _add(_k, _i, _e, _z)
+
+# ---- v0.10.0: tab Download POD + standar resi
+for _k, _i, _e, _z in [
+    ("st_bad_resi", "RESI TIDAK VALID", "INVALID WAYBILL", "运单号无效"),
+    ("note_bad_resi", "Format resi tidak sesuai standar J&T", "Waybill format does not match the J&T standard", "运单号格式不符合 J&T 标准"),
+    ("pod_hint", "Langkah: 1) Klik 'Buka Chrome WhatsApp' lalu login dan buka grup POD.  2) Pilih Excel resi (kolom A mulai A2) dan folder simpan.  "
+                 "3) Klik 'Cek Excel', lalu 'Periksa WhatsApp', lalu 'Mulai'.",
+     "Steps: 1) Click 'Open WhatsApp Chrome', log in and open the POD group.  2) Choose the waybill Excel (column A from A2) and the save folder.  "
+     "3) Click 'Check Excel', then 'Check WhatsApp', then 'Start'.",
+     "步骤：1) 点击“打开 WhatsApp Chrome”，登录并打开 POD 群。  2) 选择运单 Excel（A 列，从 A2 开始）和保存文件夹。  3) 依次点击“检查 Excel”“检查 WhatsApp”“开始”。"),
+    ("pod_pick_excel", "Pilih Excel Resi", "Choose Waybill Excel", "选择运单 Excel"),
+    ("pod_pick_folder", "Pilih Folder Simpan", "Choose Save Folder", "选择保存文件夹"),
+    ("pod_check_excel", "Cek Excel", "Check Excel", "检查 Excel"),
+    ("pod_open_chrome", "Buka Chrome WhatsApp", "Open WhatsApp Chrome", "打开 WhatsApp Chrome"),
+    ("pod_check_wa", "Periksa WhatsApp", "Check WhatsApp", "检查 WhatsApp"),
+    ("pod_start", "Mulai Unduh", "Start Download", "开始下载"),
+    ("pod_stop", "Berhenti", "Stop", "停止"),
+    ("pod_export", "Ekspor Laporan", "Export Report", "导出报告"),
+    ("pod_diag", "Simpan Diagnosa", "Save Diagnostics", "保存诊断"),
+    ("pod_reset_group", "Reset Grup", "Reset Group", "重置群组"),
+    ("pod_group_label", "Grup terkunci: %s", "Locked group: %s", "已锁定群组：%s"),
+    ("pod_group_none", "Grup belum dikunci (dikunci otomatis saat unduhan pertama)", "Group not locked yet (locks on first download)",
+     "群组尚未锁定（首次下载时自动锁定）"),
+    ("pod_pace", "Jeda antar resi:", "Pause between waybills:", "运单间隔："),
+    ("pod_pace_fast", "Cepat (1,5 dtk)", "Fast (1.5 s)", "快 (1.5 秒)"),
+    ("pod_pace_normal", "Normal (3 dtk)", "Normal (3 s)", "正常 (3 秒)"),
+    ("pod_pace_slow", "Pelan (6 dtk)", "Slow (6 s)", "慢 (6 秒)"),
+    ("pod_path", "Excel: %s   |   Folder: %s", "Excel: %s   |   Folder: %s", "Excel：%s   |   文件夹：%s"),
+    ("pod_summary", "Total: %d | Diunduh: %d | Sudah ada: %d | Tidak ditemukan: %d | Gagal: %d | Tidak valid: %d | Belum: %d",
+     "Total: %d | Downloaded: %d | Existing: %d | Not found: %d | Failed: %d | Invalid: %d | Pending: %d",
+     "总计：%d | 已下载：%d | 已存在：%d | 未找到：%d | 失败：%d | 无效：%d | 待处理：%d"),
+    ("pod_col_no", "No", "No", "序号"),
+    ("pod_col_resi", "Resi", "Waybill", "运单号"),
+    ("pod_col_status", "Status", "Status", "状态"),
+    ("pod_col_note", "Keterangan", "Note", "备注"),
+    ("pst_todo", "BELUM DIPROSES", "NOT PROCESSED", "未处理"),
+    ("pst_ok", "DIUNDUH", "DOWNLOADED", "已下载"),
+    ("pst_exist", "SUDAH ADA", "ALREADY EXISTS", "已存在"),
+    ("pst_notfound", "PESAN TIDAK DITEMUKAN", "MESSAGE NOT FOUND", "未找到消息"),
+    ("pst_fail", "GAGAL UNDUH", "DOWNLOAD FAILED", "下载失败"),
+    ("pst_bad", "RESI TIDAK VALID", "INVALID WAYBILL", "运单号无效"),
+    ("pst_dup", "DUPLIKAT", "DUPLICATE", "重复"),
+    ("pod_need_excel", "Pilih Excel resi dulu.", "Choose the waybill Excel first.", "请先选择运单 Excel。"),
+    ("pod_need_folder", "Pilih folder simpan dulu.", "Choose the save folder first.", "请先选择保存文件夹。"),
+    ("pod_excel_empty", "Tidak ada resi di Excel (dibaca dari A2 ke bawah).", "No waybills in the Excel (read from A2 down).",
+     "Excel 中没有运单号（从 A2 向下读取）。"),
+    ("pod_excel_fail", "Gagal membaca Excel:\n%s", "Could not read the Excel:\n%s", "读取 Excel 失败：\n%s"),
+    ("pod_excel_ok", "Excel dibaca: %d resi (valid %d, tidak valid %d, duplikat %d, sudah ada %d).",
+     "Excel read: %d waybills (valid %d, invalid %d, duplicate %d, existing %d).",
+     "已读取 Excel：%d 个运单（有效 %d，无效 %d，重复 %d，已存在 %d）。"),
+    ("pod_running", "Proses Download POD masih berjalan.", "A POD download is still running.", "POD 下载仍在运行。"),
+    ("pod_nothing", "Tidak ada resi yang perlu diunduh.", "No waybills left to download.", "没有需要下载的运单。"),
+    ("pod_confirm", "Mulai mengunduh %d resi dari grup WhatsApp?\nPastikan grup POD sudah terbuka di Chrome WhatsApp.",
+     "Start downloading %d waybills from the WhatsApp group?\nMake sure the POD group is open in WhatsApp Chrome.",
+     "开始从 WhatsApp 群下载 %d 个运单？\n请确认 POD 群已在 WhatsApp Chrome 中打开。"),
+    ("pod_done", "Download POD selesai.", "POD download finished.", "POD 下载完成。"),
+    ("pod_chrome_opening", "Membuka Chrome WhatsApp...", "Opening WhatsApp Chrome...", "正在打开 WhatsApp Chrome..."),
+    ("pod_chrome_ready", "Chrome WhatsApp siap. Login (scan QR) lalu buka grup POD.",
+     "WhatsApp Chrome is ready. Log in (scan QR) and open the POD group.", "WhatsApp Chrome 已就绪。请登录（扫码）并打开 POD 群。"),
+    ("pod_check_title", "Hasil periksa WhatsApp", "WhatsApp check result", "WhatsApp 检查结果"),
+    ("pod_check_fail", "Pemeriksaan gagal:\n%s", "Check failed:\n%s", "检查失败：\n%s"),
+    ("pod_diag_ok", "Diagnosa disimpan:\n%s\n\nKirim isi file itu ke Claude (hanya struktur halaman, bukan isi chat).",
+     "Diagnostics saved:\n%s\n\nSend that file to Claude (page structure only, no chat content).",
+     "诊断已保存：\n%s\n\n请把该文件发给 Claude（仅含页面结构，不含聊天内容）。"),
+    ("pod_group_reset", "Kunci grup dihapus.", "Group lock cleared.", "群组锁定已清除。"),
+    ("pod_report_ok", "Laporan tersimpan:\n%s", "Report saved:\n%s", "报告已保存：\n%s"),
+]:
+    _add(_k, _i, _e, _z)
+
+_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A mulai A2).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak), lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
+     "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A from A2).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
+     "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列从 A2 起）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
+_add("prt_open_page", "Buka Halaman Management Retur", "Open Management Retur", "打开退件管理页")
+_add("prt_test", "Uji Coba (tanpa cetak)", "Test Run (no print)", "试运行（不打印）")
+_add("prt_start", "Mulai Cetak", "Start Printing", "开始打印")
+_add("prt_path", "Excel: %s", "Excel: %s", "Excel：%s")
+_add("prt_summary", "Total: %d | Tercetak: %d | Uji coba OK: %d | Bermasalah: %d | Tidak valid/ganda: %d | Belum: %d",
+     "Total: %d | Printed: %d | Test OK: %d | Problems: %d | Invalid/dup: %d | Pending: %d",
+     "总计：%d | 已打印：%d | 试运行成功：%d | 有问题：%d | 无效/重复：%d | 待处理：%d")
+_add("prt_excel_ok", "Excel dibaca: %d resi.", "Excel read: %d waybills.", "已读取 Excel：%d 个运单。")
+_add("prt_opening", "Membuka halaman Management Retur...", "Opening Management Retur...", "正在打开退件管理页...")
+_add("prt_page_ok", "Halaman Management Retur siap.", "Management Retur page ready.", "退件管理页已就绪。")
+_add("prt_working", "Memproses %s ...", "Processing %s ...", "正在处理 %s ...")
+_add("prt_confirm", "Cetak %d resi satu per satu?\nPastikan printer menyala dan plug-in cetak sudah terpasang.",
+     "Print %d waybills one by one?\nMake sure the printer is on and the print plug-in is installed.",
+     "逐个打印 %d 个运单？\n请确认打印机已开启且已安装打印插件。")
+_add("prt_confirm_test", "Uji coba untuk %d resi pertama? Aplikasi berhenti di pratinjau dan TIDAK menekan Print.",
+     "Test run for the first %d waybills? The app stops at the preview and does NOT press Print.",
+     "对前 %d 个运单试运行？程序停在预览处，不会点击打印。")
+_add("prt_done", "Print Resi selesai.", "Print Resi finished.", "运单打印完成。")

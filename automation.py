@@ -12,6 +12,8 @@ URL = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManageAdd"
 
 # Selector awal berbasis teks label. Jika ada yang gagal, ubah lewat selectors.json
 # di folder data (tanpa perlu build ulang). Tombol "Periksa Halaman" membantu kalibrasi.
+FILL_REMARK = False  # True = isi kotak keterangan (tampilan JMS lama)
+
 SEL = {
     "waybill": "xpath=//label[contains(.,'No. Waybill')]/following::input[1]",
     "search": "button:has-text('Cari')",
@@ -50,7 +52,10 @@ class PhotoMissing(Exception):
     pass
 
 
-class Worker(threading.Thread):
+from printbot import PrintMixin
+
+
+class Worker(PrintMixin, threading.Thread):
     """Playwright sync harus dipakai di satu thread; semua perintah lewat antrean."""
 
     def __init__(self):
@@ -59,6 +64,7 @@ class Worker(threading.Thread):
         self.pw = self.ctx = self.page = None
         self.popups_closed = 0
         self._handled = None
+        self.print_page = None
         self.notify = None  # fungsi(teks) untuk memberi tahu aplikasi bila popup ditutup
         self.start()
 
@@ -122,6 +128,8 @@ class Worker(threading.Thread):
             pass
         self.ctx = self.page = self.pw = None
         self._handled = None
+        self.print_page = None
+        self._hpages = []
 
     def diagnose(self):
         p = self._page()
@@ -217,6 +225,8 @@ class Worker(threading.Thread):
 
     def dismiss_popups(self, max_n=6):
         """Tutup popup yang menghalangi (Konfirmasi / Mengerti / Tutup / X). Mengembalikan jumlah yang ditutup."""
+        if getattr(self, "hold_popups", False):  # pratinjau cetak sedang terbuka: jangan ditutup
+            return 0
         p = self._page()
         n, last = 0, None
         for _ in range(max_n):
@@ -350,7 +360,8 @@ class Worker(threading.Thread):
         time.sleep(0.1)
 
         # keterangan: teks asli dari Excel
-        if not self.fill_remark(item.get("remark") or item["reason"]):
+        # Tampilan JMS baru (Des 2026): kolom keterangan kedua sudah tidak ada -> hanya memilih dropdown.
+        if FILL_REMARK and not self.fill_remark(item.get("remark") or item["reason"]):
             return PERIKSA, "Kotak teks Alasan Retur tidak dapat diisi", elapsed
 
         # lampiran

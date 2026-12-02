@@ -14,6 +14,8 @@ import i18n
 import uitools
 import updater
 import ui_extra
+import ui_pod
+import ui_print
 from anim import AnimButton, TabButton
 from i18n import t
 from core import DB, BERHASIL, GAGAL, BELUM
@@ -24,9 +26,9 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.9.0"
+VERSION = "v0.10.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
-BAD = {core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
+BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
 SPEEDS = ["auto", "slow", "medium", "fast", "fastest"]
 SPEED_FACTOR = {"fastest": 0.15, "fast": 0.5, "medium": 1.0, "slow": 2.0, "auto": 1.0}
@@ -36,8 +38,8 @@ COL_WIDTHS = (50, 130, 220, 190, 360)
 
 STATUS_KEYS = {core.BERHASIL: "st_ok", GAGAL: "st_fail", core.DUPLIKAT: "st_dup", BELUM: "st_todo",
                core.PERIKSA: "st_check", core.ALASAN_KOSONG: "st_reason_empty", core.ALASAN_ASING: "st_reason_unknown",
-               core.FOTO_HILANG: "st_photo_missing", core.TIDAK_BISA: "st_cannot"}
-NOTE_KEYS = {"Foto AWB .jpg/.jpeg tidak ditemukan": "note_photo_missing", "AWB ganda di Excel": "note_dup",
+               core.FOTO_HILANG: "st_photo_missing", core.TIDAK_BISA: "st_cannot", core.RESI_BURUK: "st_bad_resi"}
+NOTE_KEYS = {"Format resi tidak sesuai standar J&T": "note_bad_resi", "Foto AWB .jpg/.jpeg tidak ditemukan": "note_photo_missing", "AWB ganda di Excel": "note_dup",
              "Sudah berhasil sebelumnya, dilewati": "note_done"}
 ABOUT_FIELDS = ["developer", "position", "email", "phone", "website", "address", "notes"]
 ABOUT_PATH = os.path.join(core.DATA_DIR, "about.json")
@@ -69,6 +71,12 @@ class App(tk.Tk):
         self.theme = self.cfg.get("theme", "light") if self.cfg.get("theme") in uitools.PALETTES else "light"
         d = self.cfg.get("speed_default", "fastest")
         self.speed_default = d if d in SPEEDS else "fastest"
+        self.pod_group = self.cfg.get("pod_group", "")
+        self.pod_state = {"items": [], "thread": None, "stop": threading.Event(), "last": "",
+                          "excel": self.cfg.get("pod_excel", ""), "folder": self.cfg.get("pod_folder", ""),
+                          "jeda": float(self.cfg.get("pod_jeda", 3.0))}
+        self.print_state = {"items": [], "busy": False, "stop": threading.Event(), "last": "",
+                            "excel": self.cfg.get("print_excel", ""), "jeda": float(self.cfg.get("print_jeda", 1.0))}
         self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
         self.speed_key = self.speed_default
         self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
@@ -101,7 +109,9 @@ class App(tk.Tk):
         self.cfg.update({"excel": self.excel, "folder": self.folder, "lang": i18n.LANG,
                          "theme": self.theme, "speed_default": self.speed_default,
                          "update_repo": self.update_repo, "update_auto": self.update_auto,
-                         "tab": self.tab})
+                         "tab": self.tab, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
+                         "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
+                         "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"]})
         try:
             json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception:
@@ -279,8 +289,10 @@ class App(tk.Tk):
         self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
         self.banner(self.pages["retur"], "retur")
         self.build_body(self.pages["retur"])
-        self.build_soon("pod")
-        self.build_soon("print")
+        self.banner(self.pages["pod"], "pod")
+        self.pod_tab = ui_pod.PodTab(self, self.pages["pod"])
+        self.banner(self.pages["print"], "print")
+        self.print_tab = ui_print.PrintTab(self, self.pages["print"])
 
     def build_soon(self, key):
         page = self.pages[key]
