@@ -25,7 +25,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: | if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then gh release upload "${GITHUB_REF_NAME}" "dist/Dadju.exe" --clobber else gh release create "${GITHUB_REF_NAME}" "dist/Dadju.exe" \ --title "Dadju ${GITHUB_REF_NAME}" --generate-notes fi       - name: Simpan EXE (uji manual)
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "dist/Dadju.exe" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "dist/Dadju.exe" \
+              --title "Dadju ${GITHUB_REF_NAME}" --generate-notes
+          fi
+      - name: Simpan EXE (uji manual)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
