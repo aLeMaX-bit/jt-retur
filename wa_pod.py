@@ -424,12 +424,14 @@ class PodBot:
 
     # ---- unduh --------------------------------------------------------------
     def wait_media(self, msg, resi="", secs=12):
-        """Cek apakah foto di grup masih buram (thumbnail). Bila buram: klik ikon unduh di pesan itu
-        (bila ada), tunggu sampai jelas. Return info foto (tetap dikembalikan walau masih buram,
-        karena penampil foto bisa memuatnya), atau None bila pesan bukan foto."""
+        """Cek foto di pesan. Dari trace nyata: foto yang terdeteksi 'buram' (thumbnail data:) tetap bisa
+        diunduh langsung lewat menu Unduh, jadi JANGAN menunggu lama. Menunggu hanya sebentar (1,5 dtk),
+        atau sampai 6 dtk bila ada ikon unduh yang baru saja diklik."""
         clicked = False
         info = None
-        for i in range(int(secs / 0.5)):
+        limit = None
+        i = 0
+        while True:
             info = msg.evaluate(JS_MEDIA)
             if info is None:
                 return None
@@ -437,20 +439,23 @@ class PodBot:
                 trace("%s foto: %s buram=%s jenis=%s ukuran=%sx%s ikon_unduh=%s" % (
                     resi, "JELAS" if info["loaded"] else "BURAM", info["blur"], info["kind"],
                     info["w"], info["h"], info["dl"]))
+                limit = 12 if info["dl"] else 3  # jumlah putaran 0,5 dtk
             if info["loaded"]:
                 if i > 0:
                     trace("%s foto menjadi jelas setelah %.1f dtk" % (resi, i * 0.5))
                 return info
-            if not clicked and i >= 4:  # 2 dtk masih buram: minta WhatsApp mengunduhnya
+            if info["dl"] and not clicked and i >= 1:  # minta WhatsApp mengunduhnya
                 clicked = True
-                if info["dl"]:
-                    try:
-                        msg.locator('[data-icon="media-download"], [data-icon^="download"]').first.click(timeout=3000)
-                        trace("%s klik ikon unduh pada pesan" % resi)
-                    except Exception as e:
-                        trace("%s klik ikon unduh gagal: %s" % (resi, str(e)[:60]))
+                try:
+                    msg.locator('[data-icon="media-download"], [data-icon^="download"]').first.click(timeout=3000)
+                    trace("%s klik ikon unduh pada pesan" % resi)
+                except Exception as e:
+                    trace("%s klik ikon unduh gagal: %s" % (resi, str(e)[:60]))
+            i += 1
+            if i >= limit:
+                break
             self.sleep(0.5)
-        trace("%s foto masih buram setelah %d dtk, lanjut lewat penampil foto" % (resi, secs))
+        trace("%s foto belum jelas setelah %.1f dtk, langsung coba unduh" % (resi, i * 0.5))
         return info
 
     def _save_download(self, trigger, tmp):
