@@ -82,6 +82,24 @@ class Worker(PrintMixin, threading.Thread):
         self.q.put(fn)
 
     # ---- browser ----
+    def _stop_pw(self):
+        """Hentikan Playwright lama. WAJIB sebelum memulai yang baru di thread ini; bila tidak, muncul galat
+        'Playwright Sync API inside the asyncio loop'."""
+        try:
+            if self.ctx:
+                self.ctx.close()
+        except Exception:
+            pass
+        try:
+            if self.pw:
+                self.pw.stop()
+        except Exception:
+            pass
+        self.ctx = self.page = self.pw = None
+        self._handled = None
+        self.print_page = None
+        self._hpages = []
+
     def open_site(self):
         from playwright.sync_api import sync_playwright
         if self.ctx:
@@ -91,7 +109,9 @@ class Worker(PrintMixin, threading.Thread):
                 self.page.goto(URL)
                 return "Browser sudah terbuka, halaman dimuat ulang."
             except Exception:
-                self.ctx = None
+                self._stop_pw()  # Chrome ditutup manual: bersihkan sisa Playwright sebelum membuka lagi
+        elif self.pw:
+            self._stop_pw()
         os.makedirs(PROFILE_DIR, exist_ok=True)
         self.pw = sync_playwright().start()
         try:
@@ -106,6 +126,7 @@ class Worker(PrintMixin, threading.Thread):
                     PROFILE_DIR, channel="chrome", headless=False, no_viewport=True)
         except Exception as e:
             msg = str(e)
+            self._stop_pw()  # jangan tinggalkan Playwright setengah jalan (penyebab galat asyncio)
             if "existing browser session" in msg or "already in use" in msg:
                 raise RuntimeError("Profil Chrome aplikasi masih dipakai. Tutup semua jendela "
                                    "Chrome aplikasi (atau akhiri proses chrome.exe) lalu coba lagi.")

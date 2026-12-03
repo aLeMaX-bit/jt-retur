@@ -17,6 +17,8 @@ PR_BAD, PR_DUP, PR_STOP = "RESI TIDAK VALID", "DUPLIKAT", "DIHENTIKAN"
 SEL_WB = ("xpath=//label[contains(.,'No. Waybill')]/following::input[1]",
           "input[placeholder*='Waybill' i]", "input[placeholder*='waybill' i]")
 CLODOP_RE = re.compile(r"clodop|plug-?in|catatan|unduh", re.I)
+FORM_ASK_RE = re.compile(r"apakah anda ingin mencetak formulir pengembalian", re.I)   # [Batal] [Cetak]
+FORM_NOTE_RE = re.compile(r"harus mencetak formulir pengembalian", re.I)              # [OK]
 PRINT_BTN_RE = re.compile(r"^\s*(print|cetak|打印)\s*$", re.I)
 DIAG = os.path.join(DATA_DIR, "print_diagnosa.txt")
 
@@ -222,14 +224,44 @@ class PrintMixin:
         pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
         self.retry(lambda: pb.click(timeout=4000))
         self.hold_popups = True  # dialog/pratinjau setelah ini adalah bagian prosedur, bukan popup pengganggu
-        # tunggu: dialog Catatan (plug-in) ATAU tombol Print pada pratinjau
+        # Urutan yang terlihat di popup_log (29 Nov): Catatan "Apakah Anda ingin mencetak formulir
+        # pengembalian?" [Batal][Cetak] -> Catatan "...harus mencetak formulir pengembalian!" [OK]
+        # -> (plug-in CLodop bila belum ada) -> pratinjau dengan tombol Print.
         t0 = time.time()
-        while time.time() - t0 < 20:
+        asked = False
+        while time.time() - t0 < 25:
             time.sleep(0.3)
             if stop.is_set():
                 raise PrintStop("Dihentikan.")
-            new = [x for x in self._vis_dialog_text(p) if x not in before]
-            if any(CLODOP_RE.search(x) and re.search(r"clodop|plug-?in|unduh|download", x, re.I) for x in new):
+            texts = self._vis_dialog_text(p)
+            new = [x for x in texts if x not in before]
+            ask = [x for x in new if FORM_ASK_RE.search(x)]
+            if ask and not asked:
+                asked = True
+                if test:  # uji coba: jangan mencetak -> Batal
+                    try:
+                        p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
+                            has_text=re.compile(r"^\s*Batal\s*$")).first.click(timeout=2000)
+                    except Exception:
+                        self._close_preview(p)
+                    return PR_TEST, "Dialog 'mencetak formulir pengembalian?' muncul; uji coba memilih Batal"
+                try:
+                    p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
+                        has_text=re.compile(r"^\s*Cetak\s*$")).first.click(timeout=3000)
+                except Exception:
+                    self.print_diag(p, resi, "tombol Cetak pada dialog formulir tidak bisa diklik")
+                    return PR_CHECK, "Tombol Cetak pada dialog formulir pengembalian tidak bisa diklik"
+                time.sleep(0.5)
+                continue
+            if any(FORM_NOTE_RE.search(x) for x in new):
+                try:
+                    p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
+                        has_text=re.compile(r"^\s*(OK|Oke|Ok)\s*$")).first.click(timeout=2000)
+                except Exception:
+                    pass
+                time.sleep(0.5)
+                continue
+            if any(re.search(r"clodop|plug-?in|unduh|download", x, re.I) for x in new):
                 self.print_diag(p, resi, "dialog Catatan / plug-in cetak")
                 try:  # tutup dengan Batal (BUKAN Unduh)
                     p.locator(".el-dialog:visible button:has-text('Batal'), .el-message-box:visible "
@@ -238,7 +270,8 @@ class PrintMixin:
                     self._close_preview(p)
                 raise PrintStop("Plug-in cetak (CLodop) belum terpasang. Pasang dulu secara manual lewat "
                                 "tombol Print AWB di website, lalu jalankan lagi.")
-            if self._print_button(p) is not None:
+            # tombol Print pratinjau (bukan tombol Cetak milik dialog formulir)
+            if not any(FORM_ASK_RE.search(x) for x in texts) and self._print_button(p) is not None:
                 break
         btn = self._print_button(p)
         if btn is None:

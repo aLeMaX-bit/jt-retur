@@ -117,7 +117,16 @@ JS_MEDIA = """el => {
   }
   if (!best || area < 120 * 120) return null;
   best.setAttribute('data-wa-media', '1');
-  return { loaded: best.src.startsWith('blob:'), w: best.naturalWidth };
+  // buram = ada filter blur pada gambar/pembungkusnya
+  let blur = false;
+  for (let n = best; n && n !== el; n = n.parentElement) {
+    if (/blur/i.test(getComputedStyle(n).filter || '')) { blur = true; break; }
+  }
+  const src = best.src || '';
+  const kind = src.startsWith('blob:') ? 'blob' : (src.startsWith('data:') ? 'data' : 'other');
+  const dl = !!el.querySelector('[data-icon="media-download"], [data-icon^="download"]');
+  return { loaded: kind === 'blob' && !blur, kind: kind, blur: blur, dl: dl,
+           w: best.naturalWidth, h: best.naturalHeight, area: Math.round(area) };
 }"""
 
 JS_DL_ITEM = """() => {
@@ -414,15 +423,35 @@ class PodBot:
         return "timeout", 0
 
     # ---- unduh --------------------------------------------------------------
-    def wait_media(self, msg, secs=12):
-        for _ in range(int(secs / 0.5)):
+    def wait_media(self, msg, resi="", secs=12):
+        """Cek apakah foto di grup masih buram (thumbnail). Bila buram: klik ikon unduh di pesan itu
+        (bila ada), tunggu sampai jelas. Return info foto (tetap dikembalikan walau masih buram,
+        karena penampil foto bisa memuatnya), atau None bila pesan bukan foto."""
+        clicked = False
+        info = None
+        for i in range(int(secs / 0.5)):
             info = msg.evaluate(JS_MEDIA)
             if info is None:
                 return None
+            if i == 0:
+                trace("%s foto: %s buram=%s jenis=%s ukuran=%sx%s ikon_unduh=%s" % (
+                    resi, "JELAS" if info["loaded"] else "BURAM", info["blur"], info["kind"],
+                    info["w"], info["h"], info["dl"]))
             if info["loaded"]:
+                if i > 0:
+                    trace("%s foto menjadi jelas setelah %.1f dtk" % (resi, i * 0.5))
                 return info
+            if not clicked and i >= 4:  # 2 dtk masih buram: minta WhatsApp mengunduhnya
+                clicked = True
+                if info["dl"]:
+                    try:
+                        msg.locator('[data-icon="media-download"], [data-icon^="download"]').first.click(timeout=3000)
+                        trace("%s klik ikon unduh pada pesan" % resi)
+                    except Exception as e:
+                        trace("%s klik ikon unduh gagal: %s" % (resi, str(e)[:60]))
             self.sleep(0.5)
-        return None
+        trace("%s foto masih buram setelah %d dtk, lanjut lewat penampil foto" % (resi, secs))
+        return info
 
     def _save_download(self, trigger, tmp):
         with self.page.expect_download(timeout=15000) as d:
@@ -547,8 +576,8 @@ class PodBot:
                 caption = R.find_all(msg.inner_text(timeout=3000))
                 if resi not in caption:
                     continue
-                if not self.wait_media(msg):
-                    trace("%s foto belum termuat" % resi)
+                if not self.wait_media(msg, resi):
+                    trace("%s pesan bukan foto" % resi)
                     continue
                 if self.fetch_image(msg, tmp, resi):
                     names = self.save_for_caption(tmp, resi, caption)
