@@ -26,7 +26,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.10.2"
+VERSION = "v0.11.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -88,7 +88,9 @@ class App(tk.Tk):
         self.last_status = t("ready")
         self.worker = automation.Worker() if automation else None
         if self.worker:
-            self.worker.notify = self.log  # beri tahu di status bila popup website ditutup otomatis
+            self.worker.notify = self.log
+            _o = self.cfg.get("print_btn_off")
+            self.worker.print_btn_off = tuple(_o) if _o else None  # beri tahu di status bila popup website ditutup otomatis
         self.pause = threading.Event()
         self.stop = threading.Event()
         self.running = False

@@ -346,7 +346,7 @@ for _k, _i, _e, _z in [
 ]:
     _add(_k, _i, _e, _z)
 
-_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A mulai A2).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak), lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
+_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A mulai A2).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak). Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
      "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A from A2).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
      "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列从 A2 起）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
 _add("prt_open_page", "Buka Halaman Management Retur", "Open Management Retur", "打开退件管理页")
@@ -367,3 +367,9 @@ _add("prt_confirm_test", "Uji coba untuk %d resi pertama? Aplikasi berhenti di p
      "Test run for the first %d waybills? The app stops at the preview and does NOT press Print.",
      "对前 %d 个运单试运行？程序停在预览处，不会点击打印。")
 _add("prt_done", "Print Resi selesai.", "Print Resi finished.", "运单打印完成。")
+_add("prt_calib", "Kalibrasi Tombol Print", "Calibrate Print Button", "校准打印按钮")
+_add("prt_calib_ask", "Buka pratinjau dulu: klik Print AWB di JMS sampai jendela 'Preview for Print' terbuka.\nLalu klik OK di sini, arahkan mouse ke tombol Print di toolbar pratinjau dan DIAMKAN 8 detik.",
+     "Open the preview first: click Print AWB in JMS until 'Preview for Print' opens.\nThen click OK here, point the mouse at the Print button in the preview toolbar and HOLD STILL for 8 seconds.",
+     "请先打开预览：在 JMS 点“Print AWB”直到出现“Preview for Print”窗口。\n然后点此处“确定”，把鼠标指向预览工具栏的 Print 按钮并保持不动 8 秒。")
+_add("prt_calib_ok", "Tersimpan: tombol Print di pratinjau. Tutup pratinjau dengan tombol Close.", "Saved: Print button position in the preview. Close the preview with its Close button.", "已保存：预览中的 Print 按钮位置。请用 Close 关闭预览。")
+

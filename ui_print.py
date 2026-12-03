@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import resi as R
 import printbot as PB
+import printwin
 from anim import AnimButton
 from i18n import t
 
@@ -40,6 +41,7 @@ class PrintTab:
         self.btn(r1, t("prt_open_page"), self.open_page)
         r2 = ttk.Frame(pg, padding=(10, 0, 10, 0))
         r2.pack(fill="x")
+        self.btn(r2, t("prt_calib"), self.calibrate)
         self.btn(r2, t("prt_test"), lambda: self.start(True))
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
         self.btn(r2, t("pod_stop"), self.stop)
@@ -178,6 +180,8 @@ class PrintTab:
         stop = self.st["stop"]
         stop.clear()
         app, w, factor = self.app, self.app.worker, self.st["jeda"]
+        off = app.cfg.get("print_btn_off")
+        w.print_btn_off = tuple(off) if off else None
 
         def finish():
             self.st["busy"] = False
@@ -213,6 +217,26 @@ class PrintTab:
 
     def stop(self):
         self.st["stop"].set()
+
+    def calibrate(self):
+        if not messagebox.askokcancel("Print Resi", t("prt_calib_ask")):
+            return
+        app = self.app
+
+        def work():
+            try:
+                dx, dy = printwin.calibrate(8)
+                app.cfg["print_btn_off"] = [int(dx), int(dy)]
+                if app.worker:
+                    app.worker.print_btn_off = (int(dx), int(dy))
+                app.save_cfg()
+                self.log(t("prt_calib_ok"))
+                app.after(0, lambda: messagebox.showinfo("Print Resi", t("prt_calib_ok")))
+            except Exception as e:
+                m = str(e)
+                self.log("ERROR: %s" % m[:200])
+                app.after(0, lambda m=m: messagebox.showerror("Print Resi", m))
+        threading.Thread(target=work, daemon=True).start()
 
     def export(self):
         if not self.st["items"]:

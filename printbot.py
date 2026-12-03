@@ -7,6 +7,7 @@ import re
 import time
 import datetime as dt
 
+import printwin
 from core import DATA_DIR
 
 URL_PRINT = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManage?title=Management%20Retur&moduleCode="
@@ -17,8 +18,6 @@ PR_BAD, PR_DUP, PR_STOP = "RESI TIDAK VALID", "DUPLIKAT", "DIHENTIKAN"
 SEL_WB = ("xpath=//label[contains(.,'No. Waybill')]/following::input[1]",
           "input[placeholder*='Waybill' i]", "input[placeholder*='waybill' i]")
 CLODOP_RE = re.compile(r"clodop|plug-?in|catatan|unduh", re.I)
-FORM_ASK_RE = re.compile(r"apakah anda ingin mencetak formulir pengembalian", re.I)   # [Batal] [Cetak]
-FORM_NOTE_RE = re.compile(r"harus mencetak formulir pengembalian", re.I)              # [OK]
 PRINT_BTN_RE = re.compile(r"^\s*(print|cetak|打印)\s*$", re.I)
 DIAG = os.path.join(DATA_DIR, "print_diagnosa.txt")
 
@@ -220,47 +219,31 @@ class PrintMixin:
         if not checked:
             return PR_CHECK, "Kotak centang baris gagal dicentang"
         before = set(self._vis_dialog_text(p))
-        # Print AWB
+        # Print AWB -> jendela Windows 'Preview for Print' (CLodop), bukan bagian halaman web
+        old = printwin.find_preview()
+        if old:  # sisa pratinjau lama: tutup dulu
+            printwin.close_window(old)
+            time.sleep(0.8)
+        try:  # notifikasi 'Berhasil Cetak' lama harus hilang dulu agar tidak salah baca
+            for _ in range(20):
+                if not p.locator("text=Berhasil Cetak").first.is_visible(timeout=150):
+                    break
+                time.sleep(0.4)
+        except Exception:
+            pass
         pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
         self.retry(lambda: pb.click(timeout=4000))
-        self.hold_popups = True  # dialog/pratinjau setelah ini adalah bagian prosedur, bukan popup pengganggu
-        # Urutan yang terlihat di popup_log (29 Nov): Catatan "Apakah Anda ingin mencetak formulir
-        # pengembalian?" [Batal][Cetak] -> Catatan "...harus mencetak formulir pengembalian!" [OK]
-        # -> (plug-in CLodop bila belum ada) -> pratinjau dengan tombol Print.
+        self.hold_popups = True
         t0 = time.time()
-        asked = False
+        prev = None
         while time.time() - t0 < 25:
             time.sleep(0.3)
             if stop.is_set():
                 raise PrintStop("Dihentikan.")
-            texts = self._vis_dialog_text(p)
-            new = [x for x in texts if x not in before]
-            ask = [x for x in new if FORM_ASK_RE.search(x)]
-            if ask and not asked:
-                asked = True
-                if test:  # uji coba: jangan mencetak -> Batal
-                    try:
-                        p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
-                            has_text=re.compile(r"^\s*Batal\s*$")).first.click(timeout=2000)
-                    except Exception:
-                        self._close_preview(p)
-                    return PR_TEST, "Dialog 'mencetak formulir pengembalian?' muncul; uji coba memilih Batal"
-                try:
-                    p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
-                        has_text=re.compile(r"^\s*Cetak\s*$")).first.click(timeout=3000)
-                except Exception:
-                    self.print_diag(p, resi, "tombol Cetak pada dialog formulir tidak bisa diklik")
-                    return PR_CHECK, "Tombol Cetak pada dialog formulir pengembalian tidak bisa diklik"
-                time.sleep(0.5)
-                continue
-            if any(FORM_NOTE_RE.search(x) for x in new):
-                try:
-                    p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
-                        has_text=re.compile(r"^\s*(OK|Oke|Ok)\s*$")).first.click(timeout=2000)
-                except Exception:
-                    pass
-                time.sleep(0.5)
-                continue
+            prev = printwin.find_preview()
+            if prev:
+                break
+            new = [x for x in self._vis_dialog_text(p) if x not in before]
             if any(re.search(r"clodop|plug-?in|unduh|download", x, re.I) for x in new):
                 self.print_diag(p, resi, "dialog Catatan / plug-in cetak")
                 try:  # tutup dengan Batal (BUKAN Unduh)
@@ -270,36 +253,50 @@ class PrintMixin:
                     self._close_preview(p)
                 raise PrintStop("Plug-in cetak (CLodop) belum terpasang. Pasang dulu secara manual lewat "
                                 "tombol Print AWB di website, lalu jalankan lagi.")
-            # tombol Print pratinjau (bukan tombol Cetak milik dialog formulir)
-            if not any(FORM_ASK_RE.search(x) for x in texts) and self._print_button(p) is not None:
-                break
-        btn = self._print_button(p)
-        if btn is None:
-            self.print_diag(p, resi, "pratinjau tidak dikenali")
-            self._close_preview(p)
-            return PR_CHECK, "Pratinjau cetak tidak terdeteksi (lihat print_diagnosa.txt)"
-        if test:
-            self._close_preview(p)
-            return PR_TEST, "Pratinjau muncul, tombol Print tidak ditekan (uji coba)"
-        d(0.4)
-        self.retry(lambda: btn.click(timeout=4000), tries=2)
-        # tekan OK bila muncul konfirmasi; sukses bila dialog hilang
-        t0 = time.time()
-        ok_clicked = False
-        while time.time() - t0 < 15:
-            time.sleep(0.3)
+        if not prev:
+            self.print_diag(p, resi, "jendela Preview for Print tidak muncul")
+            return PR_CHECK, "Jendela 'Preview for Print' tidak muncul dalam 25 detik"
+        time.sleep(0.8)
+        off = getattr(self, "print_btn_off", None)
+        if test:  # uji coba: hanya mencari tombol Print, tidak menekannya
+            printwin.dump_children(prev, DIAG)
+            pt = printwin.find_print_button(prev)
+            printwin.close_window(prev)
+            time.sleep(0.6)
+            if pt:
+                return PR_TEST, "Pratinjau muncul. Tombol Print ditemukan otomatis (tidak ditekan)."
+            if off:
+                return PR_TEST, "Pratinjau muncul. Tombol Print memakai posisi kalibrasi (tidak ditekan)."
+            return PR_TEST, "Pratinjau muncul, tetapi tombol Print TIDAK ditemukan otomatis. Klik 'Kalibrasi Tombol Print'."
+        how = printwin.click_print_button(prev, off)
+        if how is None:
+            printwin.dump_children(prev, DIAG)
+            printwin.close_window(prev)
+            raise PrintStop("Tombol Print di pratinjau tidak ditemukan otomatis. Klik 'Kalibrasi Tombol Print' "
+                            "lalu coba lagi.")
+        dlg = printwin.wait_for(printwin.find_print_dialog, 10)
+        if not dlg:
+            printwin.dump_children(prev, DIAG)
+            printwin.close_window(prev)
+            return PR_CHECK, "Kotak 'Print' Windows tidak muncul setelah menekan Print (%s)" % how
+        time.sleep(0.4)
+        printwin.confirm_print_dialog(dlg)
+        printwin.wait_for(lambda: not printwin.find_print_dialog(), 10)
+        time.sleep(0.8)
+        cur = printwin.find_preview()
+        if cur:
+            printwin.close_window(cur)
+        printwin.wait_for(lambda: not printwin.find_preview(), 6)
+        # bukti keberhasilan: notifikasi 'Berhasil Cetak' di JMS
+        ok = False
+        for _ in range(40):
             try:
-                okb = p.locator(".el-message-box:visible button, .el-dialog:visible button").filter(
-                    has_text=re.compile(r"^\s*(OK|Oke|Ok)\s*$"))
-                if okb.count():
-                    okb.first.click(timeout=2000)
-                    ok_clicked = True
-                    time.sleep(0.5)
+                if p.locator("text=Berhasil Cetak").first.is_visible(timeout=150):
+                    ok = True
+                    break
             except Exception:
                 pass
-            if self._print_button(p) is None and not [x for x in self._vis_dialog_text(p) if x not in before]:
-                break
-        if self._print_button(p) is not None:
-            self.print_diag(p, resi, "pratinjau masih terbuka setelah Print")
-            return PR_CHECK, "Pratinjau masih terbuka setelah Print, periksa printer/hasil cetak"
-        return PR_OK, "" if ok_clicked else "Dikirim ke printer (tanpa dialog OK)"
+            time.sleep(0.3)
+        if ok:
+            return PR_OK, ""
+        return PR_CHECK, "Notifikasi 'Berhasil Cetak' tidak muncul; periksa printer/hasil cetak"
