@@ -372,4 +372,11 @@ _add("prt_calib_ask", "Buka pratinjau dulu: klik Print AWB di JMS sampai jendela
      "Open the preview first: click Print AWB in JMS until 'Preview for Print' opens.\nThen click OK here, point the mouse at the Print button in the preview toolbar and HOLD STILL for 8 seconds.",
      "请先打开预览：在 JMS 点“Print AWB”直到出现“Preview for Print”窗口。\n然后点此处“确定”，把鼠标指向预览工具栏的 Print 按钮并保持不动 8 秒。")
 _add("prt_calib_ok", "Tersimpan: tombol Print di pratinjau. Tutup pratinjau dengan tombol Close.", "Saved: Print button position in the preview. Close the preview with its Close button.", "已保存：预览中的 Print 按钮位置。请用 Close 关闭预览。")
+_add("pod_foto_diag", "Simpan Diagnosa Foto", "Save Photo Diagnostics", "保存照片诊断")
+_add("pod_foto_ask", "Buka grup POD dan cari satu resi sampai fotonya terlihat di layar.\n\nSaat ini foto di grup sudah JELAS?\n\nYa = foto sudah jelas\nTidak = foto masih buram / loading\nBatal = tidak jadi",
+     "Open the POD group and search one waybill until its photo is on screen.\n\nIs the photo CLEAR right now?\n\nYes = clear\nNo = still blurry / loading\nCancel = abort",
+     "请打开 POD 群组并搜索一个运单，让照片显示在屏幕上。\n\n现在照片是否已经清晰？\n\n是 = 已清晰\n否 = 仍模糊/加载中\n取消 = 放弃")
+_add("pod_foto_ok", "Diagnosa foto disimpan (%s)\nCatatan ke-%s.\n\nLakukan sekali saat foto MASIH BURAM dan sekali saat SUDAH JELAS, lalu kirim file itu ke Claude (hanya struktur, bukan isi chat).",
+     "Photo diagnostics saved (%s)\nEntry #%s.\n\nDo it once while the photo is STILL BLURRY and once when it is CLEAR, then send the file to Claude (structure only, no chat content).",
+     "照片诊断已保存（%s）\n第 %s 条。\n\n请在照片仍模糊时和已清晰时各做一次，然后把文件发给 Claude（仅含结构，不含聊天内容）。")
 

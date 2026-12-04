@@ -54,6 +54,7 @@ class PodTab:
         self.btn(r2, t("pod_stop"), self.stop)
         self.btn(r2, t("pod_export"), self.export)
         self.btn(r2, t("pod_diag"), self.diag)
+        self.btn(r2, t("pod_foto_diag"), self.foto_diag)
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
         info.pack(fill="x")
         self.cb = ttk.Combobox(info, state="readonly", width=16, values=[t(k) for k, _ in PACES])
@@ -208,6 +209,23 @@ class PodTab:
             try:
                 path = wa_pod.diag_job(self.log)
                 self.app.after(0, lambda: messagebox.showinfo("Download POD", t("pod_diag_ok", path)))
+            except Exception as e:
+                msg = str(e)
+                self.app.after(0, lambda m=msg: messagebox.showerror("Download POD", t("pod_check_fail", m)))
+        self.bg(work)
+
+    def foto_diag(self):
+        ans = messagebox.askyesnocancel("Download POD", t("pod_foto_ask"))
+        if ans is None:
+            return
+        label = "jelas" if ans else "loading"
+
+        def work():
+            try:
+                path, n, data = wa_pod.foto_diag_job(self.log, label)
+                if isinstance(data, dict) and data.get("error"):
+                    raise RuntimeError(data["error"])
+                self.app.after(0, lambda: messagebox.showinfo("Download POD", t("pod_foto_ok", path, n)))
             except Exception as e:
                 msg = str(e)
                 self.app.after(0, lambda m=msg: messagebox.showerror("Download POD", t("pod_check_fail", m)))

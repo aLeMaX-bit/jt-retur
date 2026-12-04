@@ -671,6 +671,80 @@ def check_job(log):
     return res
 
 
+JS_FOTO_DIAG = r"""() => {
+  const mask = v => (v || '').replace(/[A-Za-z]/g, 'x').replace(/[0-9]/g, '9').slice(0, 40);
+  const main = document.querySelector('#main');
+  if (!main) return {error: 'tidak ada #main (grup belum dibuka)'};
+  const vh = window.innerHeight, out = [];
+  const msgs = Array.from(main.querySelectorAll('div[data-id]'));
+  for (const m of msgs) {
+    const r = m.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > vh) continue;                 // hanya yang terlihat di layar
+    const imgs = Array.from(m.querySelectorAll('img')).filter(i => i.offsetWidth * i.offsetHeight >= 120 * 120);
+    if (!imgs.length) continue;
+    const nodes = []; let n = 0;
+    const walk = (el, depth) => {
+      if (n > 70 || depth > 9) return;
+      n++;
+      const cs = getComputedStyle(el), o = {t: el.tagName.toLowerCase(), d: depth};
+      for (const a of ['data-icon','data-testid','role','aria-busy','aria-hidden','aria-valuenow','data-visualcompletion','loading','decoding'])
+        if (el.hasAttribute(a)) o[a] = el.getAttribute(a);
+      if (el.hasAttribute('aria-label')) o['aria-label'] = mask(el.getAttribute('aria-label'));
+      if (el.className && typeof el.className === 'string') o.cls = el.className.slice(0, 80);
+      if (cs.filter && cs.filter !== 'none') o.filter = cs.filter;
+      if (cs.opacity !== '1') o.opacity = cs.opacity;
+      if (cs.visibility !== 'visible') o.visibility = cs.visibility;
+      if (cs.backgroundImage && cs.backgroundImage !== 'none') o.bg = cs.backgroundImage.slice(0, 12);
+      if (el.tagName === 'IMG') {
+        const s = el.src || '';
+        o.src = s.startsWith('blob:') ? 'blob' : s.startsWith('data:') ? 'data' : s ? 'other' : 'kosong';
+        o.natural = el.naturalWidth + 'x' + el.naturalHeight; o.shown = el.offsetWidth + 'x' + el.offsetHeight;
+        o.complete = el.complete;
+      }
+      if (el.tagName === 'CANVAS') o.canvas = el.width + 'x' + el.height;
+      nodes.push(o);
+      for (const c of el.children) walk(c, depth + 1);
+    };
+    walk(m, 0);
+    out.push({top: Math.round(r.top), height: Math.round(r.height), imgs: imgs.length, nodes: nodes});
+    if (out.length >= 6) break;
+  }
+  return {viewport: vh, messages: out};
+}"""
+
+FOTO_DIAG = Path(core.DATA_DIR) / "pod_foto_diagnosa.json"
+
+
+def foto_diag_page(page, label):
+    """Tambahkan satu catatan keadaan elemen foto (tanpa isi chat). label: 'jelas' / 'loading'."""
+    import time as _t
+    data = page.evaluate(JS_FOTO_DIAG)
+    entry = {"waktu": _t.strftime("%Y-%m-%d %H:%M:%S"), "keadaan_menurut_admin": label, "data": data}
+    try:
+        old = json.loads(FOTO_DIAG.read_text(encoding="utf-8"))
+        if not isinstance(old, list):
+            old = []
+    except Exception:
+        old = []
+    old.append(entry)
+    FOTO_DIAG.write_text(json.dumps(old[-20:], indent=1, ensure_ascii=False), encoding="utf-8")
+    return len(old[-20:]), data
+
+
+def foto_diag_job(log, label):
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser, page = attach(p, log)
+        try:
+            n, data = foto_diag_page(page, label)
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass
+    return str(FOTO_DIAG), n, data
+
+
 def diag_job(log):
     """Tulis pod_diagnosa.json (struktur halaman tanpa isi chat)."""
     from playwright.sync_api import sync_playwright
