@@ -105,3 +105,16 @@ def make_text(rows, c1, c2, header=None):
     for r in rows:
         lines.append("\t".join(clean(v) for v in r[c1:c2 + 1]))
     return "\n".join(lines)
+
+
+def front(app):
+    """Bawa jendela Dadju ke depan agar kotak konfirmasi tidak tersembunyi di belakang Chrome."""
+    try:
+        app.deiconify()
+        app.lift()
+        app.attributes("-topmost", True)
+        app.update()
+        app.attributes("-topmost", False)
+        app.focus_force()
+    except Exception:
+        pass

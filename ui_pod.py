@@ -6,6 +6,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import core
 import resi as R
+import uitools
 import wa_pod
 from anim import AnimButton
 from i18n import t
@@ -190,7 +191,9 @@ class PodTab:
                 if ok:
                     self.log(t("pod_chrome_ready"))
             except Exception as e:
-                self.log("ERROR: %s" % e)
+                msg = str(e)
+                self.log("ERROR: %s" % msg[:200])
+                self.app.after(0, lambda m=msg: messagebox.showerror("Download POD", m[:600]))
         self.bg(work)
 
     def check_wa(self):
@@ -250,7 +253,8 @@ class PodTab:
         if not todo:
             messagebox.showinfo("Download POD", t("pod_nothing"))
             return
-        if not messagebox.askyesno("Download POD", t("pod_confirm", len(todo))):
+        uitools.front(self.app)
+        if not messagebox.askyesno("Download POD", t("pod_confirm", len(todo)), parent=self.app):
             return
         stop = self.st["stop"]
         stop.clear()
@@ -266,7 +270,9 @@ class PodTab:
             try:
                 wa_pod.run_job(cfg, self.st["items"], on_item, self.log, stop)
             except Exception as e:
-                self.log("ERROR: %s" % str(e)[:300])
+                m = str(e).strip() or type(e).__name__
+                self.log("ERROR: %s" % m[:300])
+                app.after(0, lambda m=m: messagebox.showerror("Download POD", m[:600]))
             finally:
                 app.after(0, lambda: (self.refresh_all(), self.log(t("pod_done"))))
         self.st["thread"] = self.bg(work)

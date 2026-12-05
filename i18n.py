@@ -349,6 +349,16 @@ for _k, _i, _e, _z in [
 _add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A mulai A2).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak). Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
      "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A from A2).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
      "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列从 A2 起）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
+_add("prt_open_site", "Buka Website J&T", "Open J&T Website", "打开 J&T 网站")
+_add("prt_site_login", "Chrome J&T dibuka. Login dulu secara manual, lalu klik 'Buka Halaman Management Retur'.",
+     "J&T Chrome opened. Log in manually, then click 'Open Management Retur'.",
+     "已打开 J&T Chrome。请先手动登录，再点“打开退件管理页”。")
+_add("prt_no_worker", "Mesin browser (Playwright) tidak tersedia di aplikasi ini. Pasang ulang versi terbaru dari GitHub.",
+     "Browser engine (Playwright) is not available in this app. Reinstall the latest version.",
+     "此应用无法使用浏览器引擎 (Playwright)，请重新安装最新版本。")
+_add("prt_fail_stop", "Proses dihentikan karena gagal berturut-turut.\n\n%s\n\nFile print_diagnosa.txt/png ada di Folder Data (menu Berkas).",
+     "Stopped after repeated failures.\n\n%s\n\nSee print_diagnosa.txt/png in the Data Folder (File menu).",
+     "连续失败，已停止。\n\n%s\n\n详情见数据文件夹中的 print_diagnosa.txt/png。")
 _add("prt_open_page", "Buka Halaman Management Retur", "Open Management Retur", "打开退件管理页")
 _add("prt_test", "Uji Coba (tanpa cetak)", "Test Run (no print)", "试运行（不打印）")
 _add("prt_start", "Mulai Cetak", "Start Printing", "开始打印")

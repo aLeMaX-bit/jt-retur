@@ -26,6 +26,10 @@ class PrintStop(Exception):
     pass
 
 
+class StepFail(Exception):
+    pass
+
+
 def init_db(db):
     with db.lock:
         db.c.execute("""CREATE TABLE IF NOT EXISTS prt(
@@ -81,9 +85,18 @@ def export_report(items, out_dir):
 class PrintMixin:
     """Metode tambahan untuk automation.Worker."""
 
+    def browser_alive(self):
+        if not self.ctx:
+            return False
+        try:
+            self.ctx.pages
+            return True
+        except Exception:
+            return False
+
     def open_print_page(self):
         """Pakai tab Management Retur yang sudah terbuka; bila belum ada, buka tab baru."""
-        if not self.ctx:
+        if not self.browser_alive():
             raise RuntimeError("Browser belum dibuka. Klik 'Buka Website J&T' di tab Registrasi Retur, lalu login.")
         pg = None
         for p in self.ctx.pages:
@@ -164,33 +177,115 @@ class PrintMixin:
     def print_one(self, resi, test, factor, log, stop):
         p = getattr(self, "print_page", None)
         if p is None:
-            p = self.open_print_page()
+            try:
+                p = self.open_print_page()
+            except RuntimeError as e:
+                raise PrintStop(str(e))
         return self._with_page(p, lambda: self._print_one(p, resi, test, factor, log, stop))
+
+    def _row_checked(self, row):
+        try:
+            return row.first.locator(".el-checkbox.is-checked").count() > 0
+        except Exception:
+            return False
+
+    def _find_waybill(self, p):
+        """Kolom isian No. Waybill (bisa berupa kolom tag): input pertama sesudah label yang terlihat dan dapat diisi."""
+        cands = p.locator("xpath=//label[contains(.,'No. Waybill')]/following::input[position()<=3]")
+        try:
+            n = cands.count()
+        except Exception:
+            n = 0
+        for i in range(n):
+            c = cands.nth(i)
+            try:
+                if c.is_visible(timeout=300) and c.is_editable(timeout=300):
+                    return c
+            except Exception:
+                continue
+        loc = p.locator("input[placeholder*='waybill' i]").first
+        try:
+            if loc.is_visible(timeout=800):
+                return loc
+        except Exception:
+            pass
+        return None
+
+    def _set_waybill(self, p, resi):
+        """Isi No. Waybill seperti manusia (klik, ketik) lalu pastikan resi benar-benar masuk (tag/isi kolom)."""
+        inp = self._find_waybill(p)
+        if inp is None:
+            self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan")
+            raise PrintStop("Kolom No. Waybill tidak ditemukan. Pastikan tab Management Retur terbuka.")
+        cont = inp.locator("xpath=ancestor::*[contains(@class,'el-select') or contains(@class,'el-input') "
+                           "or contains(@class,'el-form-item')][1]")
+        try:
+            if cont.count() == 0:
+                cont = inp.locator("xpath=..")
+        except Exception:
+            cont = inp.locator("xpath=..")
+
+        def has():
+            try:
+                return resi in (cont.inner_text(timeout=600) or "") or resi in (inp.input_value(timeout=600) or "")
+            except Exception:
+                return False
+        for _ in range(8):  # buang tag resi sebelumnya
+            try:
+                x = cont.locator(".el-tag__close")
+                if x.count() == 0:
+                    break
+                x.first.click(timeout=1500)
+                time.sleep(0.2)
+            except Exception:
+                break
+        inp.click(timeout=4000)
+        try:
+            inp.press("Control+a")
+            inp.press("Delete")
+        except Exception:
+            pass
+        p.keyboard.type(resi, delay=25)
+        time.sleep(0.4)
+        if not has():
+            self.print_diag(p, resi, "resi tidak masuk ke kolom No. Waybill")
+            raise StepFail("Resi tidak masuk ke kolom No. Waybill")
+        try:  # bila masih berupa teks biasa, Enter mengubahnya jadi tag
+            if resi in (inp.input_value(timeout=600) or ""):
+                p.keyboard.press("Enter")
+                time.sleep(0.4)
+        except Exception:
+            pass
+        if not has():
+            self.print_diag(p, resi, "resi hilang dari kolom setelah Enter")
+            raise StepFail("Resi tidak tertahan di kolom No. Waybill")
 
     def _print_one(self, p, resi, test, factor, log, stop):
         self.hold_popups = False
+        self._step = "persiapan"
         try:
             return self._print_one2(p, resi, test, factor, log, stop)
+        except (PrintStop, StepFail) as e:
+            if isinstance(e, StepFail):
+                return PR_CHECK, "Gagal di langkah '%s': %s" % (self._step, e)
+            raise
+        except Exception as e:
+            msg = str(e).splitlines()[0][:150]
+            if "has been closed" in msg or "closed" in msg and "Target" in msg:
+                raise PrintStop("Chrome atau halaman J&T tertutup. Klik 'Buka Website J&T' lalu coba lagi.")
+            self.print_diag(p, resi, "galat di langkah '%s': %s" % (self._step, msg))
+            return PR_CHECK, "Gagal di langkah '%s': %s" % (self._step, msg)
         finally:
             self.hold_popups = False
 
     def _print_one2(self, p, resi, test, factor, log, stop):
         d = lambda s: time.sleep(s * factor)
         self.dismiss_popups()
-        wb = None
-        for s in SEL_WB:
-            loc = p.locator(s).first
-            try:
-                if loc.is_visible(timeout=1500):
-                    wb = loc
-                    break
-            except Exception:
-                continue
-        if wb is None:
-            self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan")
-            raise PrintStop("Kolom No. Waybill tidak ditemukan. Pastikan tab Management Retur terbuka.")
-        self.retry(lambda: wb.fill(resi, timeout=4000))
+        self._step = "mengisi No. Waybill"
+        self._set_waybill(p, resi)
+        self._step = "menekan tombol Cari"
         self.retry(lambda: p.locator("button:has-text('Cari')").first.click(timeout=4000))
+        self._step = "menunggu hasil pencarian"
         row = p.locator(".el-table__body-wrapper tbody tr").filter(has_text=resi)
         found = False
         for i in range(60):
@@ -209,13 +304,18 @@ class PrintMixin:
             return PR_CHECK, "Lebih dari satu baris untuk resi ini, tidak dicetak"
         d(0.4)
         # centang baris
+        self._step = "mencentang baris resi"
         cb = row.first.locator(".el-checkbox").first
         self.retry(lambda: cb.click(timeout=4000))
-        time.sleep(0.2)
-        try:
-            checked = row.first.locator(".el-checkbox.is-checked").count() > 0
-        except Exception:
-            checked = False
+        time.sleep(0.3)
+        checked = self._row_checked(row)
+        if not checked:  # coba sekali lagi pada kotak kecilnya
+            try:
+                row.first.locator(".el-checkbox__inner").first.click(timeout=2000)
+            except Exception:
+                pass
+            time.sleep(0.3)
+            checked = self._row_checked(row)
         if not checked:
             return PR_CHECK, "Kotak centang baris gagal dicentang"
         before = set(self._vis_dialog_text(p))
@@ -231,8 +331,20 @@ class PrintMixin:
                 time.sleep(0.4)
         except Exception:
             pass
+        self._step = "menekan tombol Print AWB"
         pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
+        for _ in range(20):  # tombol abu-abu (nonaktif) sampai baris tercentang
+            try:
+                if pb.is_enabled(timeout=300):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.3)
+        else:
+            self.print_diag(p, resi, "tombol Print AWB tetap nonaktif")
+            return PR_CHECK, "Tombol Print AWB tetap nonaktif walau baris sudah dicentang"
         self.retry(lambda: pb.click(timeout=4000))
+        self._step = "menunggu jendela Preview for Print"
         self.hold_popups = True
         t0 = time.time()
         prev = None

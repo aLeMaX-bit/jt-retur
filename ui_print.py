@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import resi as R
 import printbot as PB
 import printwin
+import uitools
 from anim import AnimButton
 from i18n import t
 
@@ -38,6 +39,7 @@ class PrintTab:
         r1.pack(fill="x")
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
+        self.btn(r1, t("prt_open_site"), self.open_site)
         self.btn(r1, t("prt_open_page"), self.open_page)
         r2 = ttk.Frame(pg, padding=(10, 0, 10, 0))
         r2.pack(fill="x")
@@ -147,8 +149,38 @@ class PrintTab:
     def running(self):
         return bool(self.st.get("busy"))
 
+    def _need_worker(self):
+        if not self.app.worker:
+            messagebox.showerror("Print Resi", t("prt_no_worker"))
+            return None
+        return self.app.worker
+
+    def _err(self, msg):
+        self.log("ERROR: %s" % msg[:200])
+        self.app.after(0, lambda m=msg: messagebox.showerror("Print Resi", m[:600]))
+
+    def open_site(self):
+        """Buka Chrome J&T (bila belum ada). Bila Chrome sudah terbuka, langsung ke Management Retur."""
+        w = self._need_worker()
+        if not w:
+            return
+
+        def job():
+            try:
+                if w.browser_alive():
+                    w.open_print_page()
+                    self.log(t("prt_page_ok"))
+                else:
+                    w.open_site()
+                    self.log(t("prt_site_login"))
+                    self.app.after(0, lambda: messagebox.showinfo("Print Resi", t("prt_site_login")))
+            except Exception as e:
+                self._err(str(e) or type(e).__name__)
+        w.submit(job)
+        self.log(t("prt_opening"))
+
     def open_page(self):
-        w = self.app.worker
+        w = self._need_worker()
         if not w:
             return
 
@@ -157,7 +189,7 @@ class PrintTab:
                 w.open_print_page()
                 self.log(t("prt_page_ok"))
             except Exception as e:
-                self.log("ERROR: %s" % str(e)[:200])
+                self._err(str(e) or type(e).__name__)
         w.submit(job)
         self.log(t("prt_opening"))
 
@@ -165,7 +197,7 @@ class PrintTab:
         if self.running():
             messagebox.showinfo("Print Resi", t("pod_running"))
             return
-        if not self.app.worker:
+        if not self._need_worker():
             return
         if not self.load_plan():
             return
@@ -175,7 +207,9 @@ class PrintTab:
             return
         if test:
             todo = todo[:3]
-        if not messagebox.askyesno("Print Resi", t("prt_confirm_test" if test else "prt_confirm", len(todo))):
+        uitools.front(self.app)
+        if not messagebox.askyesno("Print Resi", t("prt_confirm_test" if test else "prt_confirm", len(todo)),
+                                   parent=self.app):
             return
         stop = self.st["stop"]
         stop.clear()
@@ -188,6 +222,7 @@ class PrintTab:
             app.after(0, lambda: (self.refresh_all(), self.log(t("prt_done"))))
 
         def job():
+            fails = 0
             try:
                 for it in todo:
                     if stop.is_set():
@@ -204,12 +239,18 @@ class PrintTab:
                     except Exception as e:
                         st, note = PB.PR_CHECK, str(e).splitlines()[0][:150]
                     it["status"], it["note"] = st, note
+                    fails = fails + 1 if note.startswith("Gagal di langkah") else 0
                     if st != PB.PR_TEST:  # uji coba tidak dicatat sebagai tercetak
                         PB.db_set(app.db, it["resi"], it["urut"], st, note)
                     app.after(0, lambda x=it: self.update_item(x))
+                    if fails >= 2:  # kegagalan sama berulang: hentikan, jangan menandai banyak resi
+                        m = t("prt_fail_stop", note)
+                        self.log("STOP: %s" % note)
+                        app.after(0, lambda m=m: messagebox.showwarning("Print Resi", m))
+                        break
                     time.sleep(0.8 * factor)
             except Exception as e:
-                self.log("ERROR: %s" % str(e)[:300])
+                self._err(str(e) or type(e).__name__)
             finally:
                 finish()
         self.st["busy"] = True

@@ -357,6 +357,23 @@ class PodBot:
         except Exception:
             return ""
 
+    def close_wa_popup(self):
+        """Tutup popup pemberitahuan WhatsApp yang jelas aman (tombol Nanti/Tutup/Mengerti). Tidak menyentuh
+        kolom ketik, dan tidak menekan tombol lain. Isi popup tidak dicatat."""
+        try:
+            lab = self.page.evaluate(JS_WA_POPUP)
+        except Exception:
+            return False
+        if lab:
+            self.log("Popup WhatsApp ditutup (tombol '%s')." % lab)
+            trace("popup WA ditutup tombol=%s" % lab)
+            try:
+                self.sleep(0.5)
+            except Stopped:
+                raise
+            return True
+        return False
+
     def check_group_open(self):
         if not self.page.locator("#main").count():
             raise RuntimeError("Grup belum terbuka. Buka grup POD di WhatsApp Web dulu, lalu coba lagi.")
@@ -614,6 +631,7 @@ class PodBot:
                 on_item(it)
                 continue
             self.log("[%d/%d] %s" % (n, len(todo), it["resi"]))
+            self.close_wa_popup()
             try:
                 it["status"], it["note"] = self.download_one(it["resi"])
             except Stopped:
@@ -671,6 +689,24 @@ def check_job(log):
     return res
 
 
+JS_WA_POPUP = r"""() => {
+  const vis = e => { const r = e.getBoundingClientRect(); return r.width > 40 && r.height > 40 &&
+      getComputedStyle(e).visibility !== 'hidden'; };
+  const SAFE = /^(nanti|nanti saja|tutup|close|later|not now|mengerti|got it)$/i;
+  const DANGER = /(hapus|delete|kirim|send|keluar|log ?out|blokir|block|laporkan|report|unduh|download|setuju|agree|terima|accept|lanjut|continue|^ya$|^yes$)/i;
+  for (const d of document.querySelectorAll('[role=dialog], [data-animate-modal-popup]')) {
+    if (!vis(d)) continue;
+    if (d.querySelector('input, textarea, [contenteditable=true]')) continue;
+    const bs = Array.from(d.querySelectorAll('button, [role=button]')).filter(b => { const r = b.getBoundingClientRect(); return r.width > 4 && r.height > 4; });
+    const lab = b => ((b.innerText || b.getAttribute('aria-label') || '') + '').trim();
+    if (bs.some(b => DANGER.test(lab(b)))) continue;
+    const ok = bs.find(b => SAFE.test(lab(b)));
+    if (ok) { const l = lab(ok); ok.click(); return l; }
+  }
+  return '';
+}"""
+
+
 JS_FOTO_DIAG = r"""() => {
   const mask = v => (v || '').replace(/[A-Za-z]/g, 'x').replace(/[0-9]/g, '9').slice(0, 40);
   const main = document.querySelector('#main');
@@ -684,7 +720,7 @@ JS_FOTO_DIAG = r"""() => {
     if (!imgs.length) continue;
     const nodes = []; let n = 0;
     const walk = (el, depth) => {
-      if (n > 70 || depth > 9) return;
+      if (n > 120 || depth > 16) return;
       n++;
       const cs = getComputedStyle(el), o = {t: el.tagName.toLowerCase(), d: depth};
       for (const a of ['data-icon','data-testid','role','aria-busy','aria-hidden','aria-valuenow','data-visualcompletion','loading','decoding'])
