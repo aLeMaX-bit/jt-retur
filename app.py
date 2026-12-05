@@ -12,6 +12,7 @@ from tkinter import ttk, filedialog, messagebox
 import core
 import i18n
 import uitools
+import retry_ui
 import updater
 import ui_extra
 import ui_pod
@@ -26,7 +27,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.11.3"
+VERSION = "v0.12.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -239,6 +240,8 @@ class App(tk.Tk):
         pr.add_command(label=t("start"), command=self.start)
         pr.add_command(label=t("pause"), command=self.do_pause)
         pr.add_command(label=t("resume"), command=self.do_resume)
+        pr.add_command(label=t("stop"), command=self.do_stop)
+        pr.add_command(label=t("kill_bot"), command=self.kill_bots)
         bar.add_cascade(label=t("m_process"), menu=pr)
         # Pengaturan
         s = self.mk_menu(bar)
@@ -342,6 +345,9 @@ class App(tk.Tk):
         btn(t("start"), self.start, "Accent.TButton")
         btn(t("pause"), self.do_pause)
         btn(t("resume"), self.do_resume)
+        btn(t("stop"), self.do_stop)
+        btn(t("kill_bot"), self.kill_bots)
+        btn(t("retry_btn"), self.retry_failed)
         sep()
         btn(t("rp_make"), self.export)
 
@@ -724,8 +730,10 @@ class App(tk.Tk):
         state = {"busy": False}
 
         def go():
-            if self.running:
-                return messagebox.showwarning(t("check_update"), t("up_busy"))
+            if self.any_busy():
+                if not messagebox.askyesno(t("check_update"), t("up_busy_ask")):
+                    return
+                self.kill_bots_quiet()
             if not updater.is_frozen():
                 messagebox.showinfo(t("check_update"), t("up_dev_mode"))
                 return webbrowser.open(info.get("page") or "https://github.com/" + self.update_repo)
@@ -771,6 +779,7 @@ class App(tk.Tk):
                 except Exception as ex:
                     return self.on_error(t("err_title"), ex)
                 self.destroy()
+                os._exit(0)  # pastikan tidak ada thread yang menahan file EXE
             else:
                 b_ok.config(state="normal")
 
@@ -900,9 +909,56 @@ class App(tk.Tk):
         self.pause.set()
         self.log(t("paused"))
 
+    def do_stop(self):
+        """Berhenti setelah AWB yang sedang dikerjakan selesai (juga membatalkan Jeda)."""
+        self.stop.set()
+        self.pause.clear()
+        self.log(t("stop_req"))
+
+    def kill_bots_quiet(self):
+        self.stop.set()
+        self.pause.clear()
+        self.pod_state["stop"].set()
+        self.print_state["stop"].set()
+
+    def any_busy(self):
+        pod = self.pod_state.get("thread")
+        return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy"))
+
+    def kill_bots(self):
+        """Matikan semua bot: perintah berhenti ke Registrasi, Download POD, dan Print."""
+        self.stop.set()
+        self.pause.clear()
+        self.pod_state["stop"].set()
+        self.print_state["stop"].set()
+        self.log(t("kill_done"))
+        try:
+            messagebox.showinfo(t("kill_bot"), t("kill_done"))
+        except Exception:
+            pass
+
     def do_resume(self):
         self.pause.clear()
         self.log(t("resumed"))
+
+    RETRY = (core.GAGAL, core.PERIKSA, core.TIDAK_BISA)
+
+    def retry_failed(self):
+        if self.running:
+            return messagebox.showinfo(t("process_title"), t("pod_running"))
+        counts = retry_ui.count_failed(self.items, self.RETRY)
+        if not counts:
+            return messagebox.showinfo(t("process_title"), t("retry_none"))
+        sel = retry_ui.choose_statuses(self, counts)
+        if not sel:
+            return
+        self.only_awb = {i["awb"] for i in self.items if i["status"] in sel}
+        for i in self.items:
+            if i["awb"] in self.only_awb:
+                i["status"], i["note"] = BELUM, ""
+                self.db.set(i["awb"], i["urut"], i["reason"], BELUM, "")
+        self.refresh_table()
+        self.start()
 
     def start(self):
         if not self.need_worker() or self.running:
@@ -910,12 +966,17 @@ class App(tk.Tk):
         if not self.items:
             self.do_validate()
         todo = [i for i in self.items if i["status"] == BELUM]
+        only = getattr(self, "only_awb", None)
+        if only:
+            todo = [i for i in todo if i["awb"] in only]
+        self.only_awb = None
         if not todo:
             return messagebox.showinfo(t("process_title"), t("no_todo"))
         n = min(5, len(todo)) if messagebox.askyesno(t("ask_test_title"), t("ask_test", len(todo))) else len(todo)
         if not messagebox.askyesno(t("ask_confirm_title"), t("ask_confirm", n)):
             return
         self.running = True
+        self.stop.clear()
         self.pause.clear()
         self.bar.config(maximum=n, value=0)
         self.worker.submit(lambda: self.run_batch(todo[:n]))
@@ -924,8 +985,11 @@ class App(tk.Tk):
         factor = SPEED_FACTOR.get(self.speed_key, 1.0)
         try:
             for k, it in enumerate(todo, 1):
-                while self.pause.is_set():
+                while self.pause.is_set() and not self.stop.is_set():
                     time.sleep(0.5)
+                if self.stop.is_set():
+                    self.log(t("stop_done"))
+                    break
                 self.log(t("processing", it["awb"], k, len(todo)))
                 if not self.worker.online() and not self.worker.wait_online(self.log):
                     self.log(t("offline_stop"))

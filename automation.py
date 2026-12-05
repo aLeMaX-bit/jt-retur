@@ -248,7 +248,7 @@ class Worker(PrintMixin, threading.Thread):
         """Tutup popup yang menghalangi (Konfirmasi / Mengerti / Tutup / X). Mengembalikan jumlah yang ditutup."""
         if getattr(self, "hold_popups", False):  # pratinjau cetak sedang terbuka: jangan ditutup
             return 0
-        p = self._page()
+        p = getattr(self, "popup_page", None) or self._page()  # tab Print punya halamannya sendiri
         n, last = 0, None
         for _ in range(max_n):
             try:

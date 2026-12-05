@@ -199,7 +199,7 @@ class PrintMixin:
         for i in range(n):
             c = cands.nth(i)
             try:
-                if c.is_visible(timeout=300) and c.is_editable(timeout=300):
+                if c.is_visible(timeout=300):
                     return c
             except Exception:
                 continue
@@ -212,7 +212,8 @@ class PrintMixin:
         return None
 
     def _set_waybill(self, p, resi):
-        """Isi No. Waybill seperti manusia (klik, ketik) lalu pastikan resi benar-benar masuk (tag/isi kolom)."""
+        """No. Waybill: kolom kecil -> klik -> muncul kotak besar (maks 1000 resi, pisah spasi/Enter).
+        Resi diketik di kotak besar itu. Bila kotak besar tidak muncul, dipakai cara kolom tag/biasa."""
         inp = self._find_waybill(p)
         if inp is None:
             self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan")
@@ -240,6 +241,36 @@ class PrintMixin:
             except Exception:
                 break
         inp.click(timeout=4000)
+        ta = None
+        big = p.locator("textarea:visible")
+        for _ in range(12):  # tunggu kotak besar muncul (maks ~3 dtk)
+            time.sleep(0.25)
+            try:
+                if big.count() > 0:
+                    ta = big.last
+                    break
+            except Exception:
+                pass
+        if ta is not None:
+            ta.click(timeout=3000)
+            ta.press("Control+a")
+            ta.press("Delete")
+            p.keyboard.type(resi, delay=25)
+            time.sleep(0.3)
+            try:
+                got = ta.input_value(timeout=1000)
+            except Exception:
+                got = ""
+            if resi not in got:
+                self.print_diag(p, resi, "resi tidak masuk ke kotak besar No. Waybill")
+                raise StepFail("Resi tidak masuk ke kotak besar No. Waybill")
+            p.keyboard.press("Tab")  # keluar dari kotak -> kotak besar menutup, isi tersimpan
+            time.sleep(0.5)
+            if not has():
+                self.print_diag(p, resi, "kolom tidak menampilkan resi setelah kotak besar ditutup")
+                raise StepFail("Resi tidak tersimpan di kolom No. Waybill setelah kotak besar ditutup")
+            return
+        # tanpa kotak besar: ketik langsung di kolom
         try:
             inp.press("Control+a")
             inp.press("Delete")
@@ -262,6 +293,7 @@ class PrintMixin:
 
     def _print_one(self, p, resi, test, factor, log, stop):
         self.hold_popups = False
+        self.popup_page = p  # penutup popup bekerja di halaman Management Retur, bukan Registrasi
         self._step = "persiapan"
         try:
             return self._print_one2(p, resi, test, factor, log, stop)

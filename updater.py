@@ -83,28 +83,36 @@ def is_frozen():
     return bool(getattr(sys, "frozen", False))
 
 
-def bat_text(target, new_file):
+def bat_text(target, new_file, log_file=""):
     """Skrip pengganti EXE: menunggu aplikasi tertutup, menyalin cadangan, mengganti, lalu membuka lagi."""
+    lg = log_file or "%TEMP%\\dadju_update.log"
     return (
         "@echo off\r\n"
         "set \"TARGET=%s\"\r\n"
         "set \"NEW=%s\"\r\n"
+        "set \"LOG=%s\"\r\n"
+        "echo %%date%% %%time%% mulai >> \"%%LOG%%\"\r\n"
         "copy /y \"%%TARGET%%\" \"%%TARGET%%.bak\" >nul 2>&1\r\n"
         "for /l %%%%i in (1,1,60) do (\r\n"
         "  move /y \"%%NEW%%\" \"%%TARGET%%\" >nul 2>&1 && goto done\r\n"
         "  timeout /t 1 /nobreak >nul\r\n"
         ")\r\n"
+        "echo %%date%% %%time%% GAGAL mengganti file (aplikasi lama masih terbuka?) >> \"%%LOG%%\"\r\n"
         ":done\r\n"
+        "echo %%date%% %%time%% selesai, membuka aplikasi >> \"%%LOG%%\"\r\n"
         "start \"\" \"%%TARGET%%\"\r\n"
         "del \"%%~f0\"\r\n"
-    ) % (target, new_file)
+    ) % (target, new_file, lg)
 
 
 def install_and_restart(new_file, data_dir):
-    """Hanya untuk EXE hasil PyInstaller. Menulis skrip pengganti lalu menjalankannya terpisah."""
+    """Hanya untuk EXE hasil PyInstaller. Menulis skrip pengganti lalu menjalankannya terpisah.
+    Perintah dibungkus cmd /d /s /c "..." agar folder pengguna ber-spasi atau memuat '&' (mis. 'KANTOR J&T')
+    tidak memecah perintah."""
     target = sys.executable
     bat = os.path.join(data_dir, "pasang_update.bat")
+    log = os.path.join(data_dir, "pasang_update.log")
     with open(bat, "w", encoding="utf-8", newline="") as f:
-        f.write(bat_text(target, new_file))
+        f.write(bat_text(target, new_file, log))
     flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen(["cmd", "/c", bat], creationflags=flags, close_fds=True)
+    subprocess.Popen('cmd.exe /d /s /c ""%s""' % bat, creationflags=flags, close_fds=True)

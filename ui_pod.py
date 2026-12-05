@@ -7,6 +7,7 @@ from tkinter import ttk, filedialog, messagebox
 import core
 import resi as R
 import uitools
+import retry_ui
 import wa_pod
 from anim import AnimButton
 from i18n import t
@@ -53,7 +54,10 @@ class PodTab:
         self.btn(r2, t("pod_check_wa"), self.check_wa)
         self.btn(r2, t("pod_start"), self.start, "accent")
         self.btn(r2, t("pod_stop"), self.stop)
+        self.btn(r2, t("kill_bot"), self.app.kill_bots)
+        self.btn(r2, t("retry_btn"), self.retry_failed)
         self.btn(r2, t("pod_export"), self.export)
+        self.btn(r2, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))
         self.btn(r2, t("pod_diag"), self.diag)
         self.btn(r2, t("pod_foto_diag"), self.foto_diag)
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
@@ -84,6 +88,7 @@ class PodTab:
             self.tv.column(c, width=w, anchor="w")
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        retry_ui.attach_copy(self.app, self.tv, self.log)
 
     # ------------------------------------------------------------------- data
     def pace_index(self):
@@ -240,22 +245,50 @@ class PodTab:
         self.refresh_all()
         self.log(t("pod_group_reset"))
 
-    def start(self):
+    RETRY = (wa_pod.ST_FAIL, wa_pod.ST_NOTFOUND, wa_pod.ST_STOP)
+
+    def retry_failed(self):
+        if self.running():
+            messagebox.showinfo("Download POD", t("pod_running"))
+            return
+        counts = retry_ui.count_failed(self.st["items"], self.RETRY)
+        if not counts:
+            messagebox.showinfo("Download POD", t("retry_none"))
+            return
+        sel = retry_ui.choose_statuses(self.app, counts)
+        if not sel:
+            return
+        self.st["only"] = {x["resi"] for x in self.st["items"] if x["status"] in sel}
+        self.start(retry=True)
+
+    def start(self, retry=False):
         if self.running():
             messagebox.showinfo("Download POD", t("pod_running"))
             return
         if not self.st["folder"]:
             messagebox.showinfo("Download POD", t("pod_need_folder"))
             return
-        if not self.load_plan():
-            return
-        todo = [x for x in self.st["items"] if x["status"] == wa_pod.ST_TODO]
+        if not retry:
+            self.st["only"] = None
+            if not self.load_plan():
+                return
+        only = self.st.get("only") if retry else None
+        if retry:
+            todo = [x for x in self.st["items"] if x["resi"] in (only or ()) and x["status"] in self.RETRY]
+        else:
+            todo = [x for x in self.st["items"] if x["status"] == wa_pod.ST_TODO]
         if not todo:
             messagebox.showinfo("Download POD", t("pod_nothing"))
             return
         uitools.front(self.app)
         if not messagebox.askyesno("Download POD", t("pod_confirm", len(todo)), parent=self.app):
+            self.st["only"] = None
             return
+        if retry:  # siapkan ulang hanya resi terpilih
+            for it in todo:
+                it["status"], it["note"] = wa_pod.ST_TODO, ""
+                wa_pod.db_set(self.app.db, it["resi"], it["urut"], it["status"], it["note"])
+            self.refresh_table()
         stop = self.st["stop"]
         stop.clear()
         cfg = {"folder": self.st["folder"], "jeda": self.st["jeda"], "group": self.app.pod_group,
@@ -268,7 +301,7 @@ class PodTab:
 
         def work():
             try:
-                wa_pod.run_job(cfg, self.st["items"], on_item, self.log, stop)
+                wa_pod.run_job(cfg, todo if retry else self.st["items"], on_item, self.log, stop)
             except Exception as e:
                 m = str(e).strip() or type(e).__name__
                 self.log("ERROR: %s" % m[:300])

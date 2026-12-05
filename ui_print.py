@@ -9,6 +9,7 @@ import resi as R
 import printbot as PB
 import printwin
 import uitools
+import retry_ui
 from anim import AnimButton
 from i18n import t
 
@@ -47,7 +48,10 @@ class PrintTab:
         self.btn(r2, t("prt_test"), lambda: self.start(True))
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
         self.btn(r2, t("pod_stop"), self.stop)
+        self.btn(r2, t("kill_bot"), self.app.kill_bots)
+        self.btn(r2, t("retry_btn"), self.retry_failed)
         self.btn(r2, t("pod_export"), self.export)
+        self.btn(r2, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
         info.pack(fill="x")
         self.cb = ttk.Combobox(info, state="readonly", width=16, values=[t(k) for k, _ in PACES])
@@ -71,6 +75,7 @@ class PrintTab:
             self.tv.column(c, width=w, anchor="w")
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        retry_ui.attach_copy(self.app, self.tv, self.log)
 
     # ------------------------------------------------------------------ data
     def pace_index(self):
@@ -193,15 +198,37 @@ class PrintTab:
         w.submit(job)
         self.log(t("prt_opening"))
 
-    def start(self, test):
+    RETRY = (PB.PR_CHECK, PB.PR_NOTFOUND, PB.PR_CLODOP, PB.PR_STOP)
+
+    def retry_failed(self):
+        if self.running():
+            messagebox.showinfo("Print Resi", t("pod_running"))
+            return
+        counts = retry_ui.count_failed(self.st["items"], self.RETRY)
+        if not counts:
+            messagebox.showinfo("Print Resi", t("retry_none"))
+            return
+        sel = retry_ui.choose_statuses(self.app, counts)
+        if not sel:
+            return
+        self.st["only"] = {x["resi"] for x in self.st["items"] if x["status"] in sel}
+        self.start(False, retry=True)
+
+    def start(self, test, retry=False):
         if self.running():
             messagebox.showinfo("Print Resi", t("pod_running"))
             return
         if not self._need_worker():
             return
-        if not self.load_plan():
-            return
-        todo = [x for x in self.st["items"] if x["status"] in (PB.PR_TODO, PB.PR_TEST)]
+        if not retry:
+            self.st["only"] = None
+            if not self.load_plan():
+                return
+        if retry:
+            only = self.st.get("only") or ()
+            todo = [x for x in self.st["items"] if x["resi"] in only and x["status"] in self.RETRY]
+        else:
+            todo = [x for x in self.st["items"] if x["status"] in (PB.PR_TODO, PB.PR_TEST)]
         if not todo:
             messagebox.showinfo("Print Resi", t("pod_nothing"))
             return
@@ -210,7 +237,12 @@ class PrintTab:
         uitools.front(self.app)
         if not messagebox.askyesno("Print Resi", t("prt_confirm_test" if test else "prt_confirm", len(todo)),
                                    parent=self.app):
+            self.st["only"] = None
             return
+        if retry:
+            for it in todo:
+                it["status"], it["note"] = PB.PR_TODO, ""
+            self.refresh_table()
         stop = self.st["stop"]
         stop.clear()
         app, w, factor = self.app, self.app.worker, self.st["jeda"]
