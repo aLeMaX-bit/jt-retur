@@ -254,25 +254,37 @@ class PrintMixin:
       }
       if (!lab) return 'nolabel';
       const lr = lab.getBoundingClientRect();
-      const x = Math.round(lr.left + 40);
-      for (let dy = 6; dy <= 56; dy += 4) {          // turun dari label sampai menemukan kolomnya
-        const y = Math.round(lr.bottom + dy);
-        const e = document.elementFromPoint(x, y);
-        if (!e || e === lab || inTable(e)) continue;
-        const f = e.closest('.el-input, .el-textarea, input, textarea, [contenteditable=true]');
-        if (!f) continue;
-        const fr = f.getBoundingClientRect();
-        if (fr.width < 60 || fr.top < lr.bottom - 2) continue;
-        if (f.matches('.is-disabled') || f.closest('.is-disabled')) continue;
-        return {x: x, y: Math.round(fr.top + fr.height / 2), left: Math.round(fr.left), top: Math.round(fr.top)};
+      // tinggi baris kolom: kolom isian lain pada baris yang sama (tepat di bawah label)
+      let rowTop = null;
+      for (const e of document.querySelectorAll('input')) {
+        if (inTable(e) || !vis(e)) continue;
+        const r = e.getBoundingClientRect();
+        if (r.top >= lr.bottom - 2 && r.top <= lr.bottom + 40 && r.left > lr.left + 100)
+          rowTop = rowTop === null ? r.top : Math.min(rowTop, r.top);
       }
-      return 'nofield';
+      const x = Math.round(lr.left + 60);
+      const y = Math.round(rowTop !== null ? rowTop + 12 : lr.bottom + 24);
+      const e = document.elementFromPoint(x, y);
+      if (!e) return 'nopoint';
+      if (e.closest('.el-select, .el-date-editor, .el-dropdown, select, button, .el-button')) return 'dropdown';
+      return {x: x, y: y, left: Math.round(lr.left), top: Math.round(y - 12)};
+    }"""
+
+    JS_MARK_PRE = r"""() => {
+      document.querySelectorAll('[data-dadju-pre]').forEach(e => e.removeAttribute('data-dadju-pre'));
+      document.querySelectorAll('input, textarea, [contenteditable=true]').forEach(e => {
+        const r = e.getBoundingClientRect();   // hanya yang sudah tampak sebelum klik; yang baru tampil = kotak besar
+        if (r.width >= 20 && r.height >= 12 && getComputedStyle(e).visibility !== 'hidden') e.setAttribute('data-dadju-pre', '1');
+      });
+      return true;
     }"""
 
     JS_NEAR_TA = r"""(pt) => {
       document.querySelectorAll('[data-dadju-ta]').forEach(e => e.removeAttribute('data-dadju-ta'));
       let pick = null, best = 1e9;
-      for (const e of document.querySelectorAll('textarea')) {
+      for (const e of document.querySelectorAll('input, textarea, [contenteditable=true]')) {
+        if (e.hasAttribute('data-dadju-pre') || e.readOnly || e.disabled) continue;   // hanya yang BARU muncul
+        if (e.type === 'hidden' || e.type === 'checkbox' || e.type === 'radio' || e.type === 'file') continue;
         const r = e.getBoundingClientRect();
         if (r.width < 20 || r.height < 12 || getComputedStyle(e).visibility === 'hidden') continue;
         const d = Math.abs(r.left - pt.left) + Math.abs(r.top - pt.top);
@@ -285,11 +297,14 @@ class PrintMixin:
     }"""
 
     def _waybill_point(self, p):
+        """(titik, alasan). Alasan: '' bila titik ada; 'nolabel' / 'dropdown' / 'nopoint' / 'error'."""
         try:
             r = p.evaluate(self.JS_WB_POS)
-        except Exception:
-            return None
-        return r if isinstance(r, dict) else None
+        except Exception as e:
+            return None, "error: %s" % str(e)[:80]
+        if isinstance(r, dict):
+            return r, ""
+        return None, str(r)
 
     def _find_waybill(self, p):
         """Kolom No. Waybill pada area filter (bukan judul kolom tabel): elemen isian tepat di bawah label."""
@@ -304,8 +319,15 @@ class PrintMixin:
     def _set_waybill(self, p, resi):
         """No. Waybill: kolom kecil -> klik -> muncul kotak besar (maks 1000 resi, pisah spasi/Enter).
         Resi diketik di kotak besar itu. Bila kotak besar tidak muncul, dipakai cara kolom tag/biasa."""
-        pt = self._waybill_point(p)
-        if pt:  # kolom No. Waybill di JMS bukan <input>: diklik lewat posisinya di bawah label
+        pt, why = self._waybill_point(p)
+        if why in ("dropdown", "nopoint") or why.startswith("error"):
+            self.print_diag(p, resi, "titik klik kolom No. Waybill tidak aman (%s)" % why)
+            raise StepFail("Titik klik kolom No. Waybill tidak aman (%s). Lihat print_diagnosa.txt" % why)
+        if pt:  # kolom No. Waybill di JMS bukan <input> standar: diklik lewat posisinya di bawah label
+            try:
+                p.evaluate(self.JS_MARK_PRE)
+            except Exception:
+                pass
             p.mouse.click(pt["x"], pt["y"])
             ta = None
             for _ in range(12):
@@ -317,7 +339,7 @@ class PrintMixin:
                 except Exception:
                     pass
             if ta is None:
-                self.print_diag(p, resi, "kotak besar No. Waybill tidak muncul setelah kolom diklik")
+                self.print_diag(p, resi, "kotak besar No. Waybill tidak muncul setelah kolom diklik (%s,%s)" % (pt["x"], pt["y"]))
                 raise StepFail("Kotak besar No. Waybill tidak muncul setelah kolom diklik")
             ta.click(timeout=3000)
             ta.press("Control+a")
@@ -334,7 +356,7 @@ class PrintMixin:
             return  # langsung lanjut menekan Cari
         inp = self._find_waybill(p)
         if inp is None:
-            self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan")
+            self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan (%s)" % why)
             raise PrintStop("Kolom No. Waybill tidak ditemukan. Pastikan tab Management Retur terbuka.")
         cont = inp.locator("xpath=ancestor::*[contains(@class,'el-select') or contains(@class,'el-input') "
                            "or contains(@class,'el-form-item')][1]")

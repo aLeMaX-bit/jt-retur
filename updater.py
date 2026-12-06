@@ -99,6 +99,9 @@ def bat_text(target, new_file, log_file=""):
         ")\r\n"
         "echo %%date%% %%time%% GAGAL mengganti file (aplikasi lama masih terbuka?) >> \"%%LOG%%\"\r\n"
         ":done\r\n"
+        "timeout /t 2 /nobreak >nul\r\n"
+        "set \"_MEIPASS2=\"\r\n"
+        "set \"PYINSTALLER_RESET_ENVIRONMENT=1\"\r\n"
         "echo %%date%% %%time%% selesai, membuka aplikasi >> \"%%LOG%%\"\r\n"
         "start \"\" \"%%TARGET%%\"\r\n"
         "del \"%%~f0\"\r\n"
@@ -115,4 +118,6 @@ def install_and_restart(new_file, data_dir):
     with open(bat, "w", encoding="utf-8", newline="") as f:
         f.write(bat_text(target, new_file, log))
     flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
-    subprocess.Popen('cmd.exe /d /s /c ""%s""' % bat, creationflags=flags, close_fds=True)
+    env = {k: v for k, v in os.environ.items() if k != "_MEIPASS2" and not k.startswith("_PYI")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"  # EXE baru harus mengekstrak sendiri, bukan memakai folder Temp EXE lama
+    subprocess.Popen('cmd.exe /d /s /c ""%s""' % bat, creationflags=flags, close_fds=True, env=env)
