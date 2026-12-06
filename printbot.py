@@ -445,6 +445,90 @@ class PrintMixin:
         finally:
             self.hold_popups = False
 
+    JS_ROW = r"""(resi) => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 4 && r.height > 4 &&
+          getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none'; };
+      const own = e => Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+      const inTable = e => !!e.closest('table, .el-table, .vxe-table, th');
+      // judul kolom 'No. Waybill' di dalam tabel = batas atas isi tabel
+      let head = null;
+      for (const e of document.querySelectorAll('span, div, th, p')) {
+        if (!vis(e) || e.closest('.el-tag, [class*=tag]')) continue;
+        if (!/^No\.?\s*Waybill$/i.test(own(e))) continue;
+        const r = e.getBoundingClientRect();
+        if (!head || r.top < head.getBoundingClientRect().top) head = e;
+      }
+      if (!head) return {err: 'noheader'};
+      const hr = head.getBoundingClientRect();
+      const hits = [];
+      for (const e of document.querySelectorAll('span, a, div, td, p')) {
+        if (!vis(e) || e.closest('.el-tag, [class*=tag]')) continue;
+        const t = own(e);
+        if (t !== resi) continue;
+        const r = e.getBoundingClientRect();
+        if (r.top <= hr.bottom) continue;
+        hits.push(r);
+      }
+      if (!hits.length) return {n: 0};
+      const rows = [];
+      for (const r of hits) if (!rows.some(t => Math.abs(t.top - r.top) < 6)) rows.push(r);
+      const r = rows[0];
+      // kotak centang judul tabel: kolom yang sama dengan kotak centang baris
+      let cx = null;
+      for (const e of document.querySelectorAll('input[type=checkbox], [class*=checkbox]')) {
+        const q = e.getBoundingClientRect();
+        if (q.width < 6 || q.height < 6) continue;
+        if (Math.abs(q.top + q.height / 2 - (hr.top + hr.height / 2)) < 30 && q.left < r.left) {
+          if (cx === null || q.left < cx) cx = q.left + q.width / 2;
+        }
+      }
+      const x = Math.round(cx !== null ? cx : r.left - 33);
+      return {n: rows.length, x: x, y: Math.round(r.top + r.height / 2), left: Math.round(r.left)};
+    }"""
+
+    JS_STRUCT = r"""(pt) => {
+      const e = document.elementFromPoint(pt.x, pt.y);
+      if (!e) return 'tidak ada elemen di titik';
+      const row = e.closest('tr, [class*=row]') || e.parentElement;
+      const walk = (n, d) => {
+        if (d > 4 || !n || !n.tagName) return '';
+        const kids = Array.from(n.children).slice(0, 6).map(k => walk(k, d + 1)).filter(Boolean).join(',');
+        return n.tagName.toLowerCase() + (n.className && typeof n.className === 'string' ? '.' + n.className.trim().split(/\s+/).slice(0, 3).join('.') : '') + (kids ? '[' + kids + ']' : '');
+      };
+      return {di_titik: e.tagName + '.' + String(e.className).slice(0, 80), baris: walk(row, 0).slice(0, 1500)};
+    }"""
+
+    def _print_btn_enabled(self, p):
+        try:
+            pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
+            return bool(pb.evaluate("e => !(e.disabled || e.classList.contains('is-disabled') || "
+                                    "e.getAttribute('aria-disabled') === 'true')", timeout=800))
+        except Exception:
+            return False
+
+    def _check_row_by_point(self, p, info):
+        """Centang baris lewat posisi (kolom yang sama dengan kotak centang judul tabel). Berhasil bila
+        tombol Print AWB menjadi aktif."""
+        pt = {"x": info["x"], "y": info["y"]}
+        p.mouse.click(pt["x"], pt["y"])
+        time.sleep(0.5)
+        if self._print_btn_enabled(p):
+            return True
+        try:  # cara 2: klik elemen kotak centang terdekat di titik itu
+            p.evaluate("""(pt) => { const e = document.elementFromPoint(pt.x, pt.y); if (!e) return;
+                const c = e.closest('[class*=checkbox], label, td, .cell') || e; c.click(); }""", pt)
+        except Exception:
+            pass
+        time.sleep(0.5)
+        if self._print_btn_enabled(p):
+            return True
+        try:
+            st = p.evaluate(self.JS_STRUCT, pt)
+        except Exception as e:
+            st = "gagal: %s" % e
+        self.print_diag(p, "-", "kotak centang baris tidak aktif setelah diklik di (%s,%s). struktur: %s" % (pt["x"], pt["y"], st))
+        return False
+
     def _print_one2(self, p, resi, test, factor, log, stop):
         d = lambda s: time.sleep(s * factor)
         self.dismiss_popups()
@@ -454,7 +538,7 @@ class PrintMixin:
         self.retry(lambda: p.locator("button:has-text('Cari')").first.click(timeout=4000))
         self._step = "menunggu hasil pencarian"
         row = p.locator(".el-table__body-wrapper tbody tr").filter(has_text=resi)
-        found = False
+        found, info, noheader = False, None, 0
         for i in range(60):
             time.sleep(0.2)
             if i % 5 == 4:
@@ -465,26 +549,45 @@ class PrintMixin:
                     break
             except Exception:
                 pass
+            try:  # tabel JMS bukan komponen standar: cari tulisan resi di dalam tabel
+                r = p.evaluate(self.JS_ROW, resi)
+            except Exception:
+                r = {}
+            if r.get("err") == "noheader":
+                noheader += 1
+            elif r.get("n", 0) >= 1:
+                found, info = True, r
+                break
+            elif i >= 20 and r.get("n") == 0:
+                break  # tabel ada tetapi resi tidak ada ('Tidak ada data')
         if not found:
+            if noheader >= 20:
+                self.print_diag(p, resi, "judul tabel hasil tidak dikenali (anggap resi tidak muncul)")
             return PR_NOTFOUND, "AWB tidak muncul di tabel Management Retur"
-        if row.count() > 1:
+        if info is not None and info.get("n", 0) > 1:
+            return PR_CHECK, "Lebih dari satu baris untuk resi ini, tidak dicetak"
+        if info is None and row.count() > 1:
             return PR_CHECK, "Lebih dari satu baris untuk resi ini, tidak dicetak"
         d(0.4)
         # centang baris
         self._step = "mencentang baris resi"
-        cb = row.first.locator(".el-checkbox").first
-        self.retry(lambda: cb.click(timeout=4000))
-        time.sleep(0.3)
-        checked = self._row_checked(row)
-        if not checked:  # coba sekali lagi pada kotak kecilnya
-            try:
-                row.first.locator(".el-checkbox__inner").first.click(timeout=2000)
-            except Exception:
-                pass
+        if info is not None:
+            if not self._check_row_by_point(p, info):
+                return PR_CHECK, "Kotak centang baris gagal dicentang (Print AWB tetap nonaktif)"
+        else:
+            cb = row.first.locator(".el-checkbox").first
+            self.retry(lambda: cb.click(timeout=4000))
             time.sleep(0.3)
             checked = self._row_checked(row)
-        if not checked:
-            return PR_CHECK, "Kotak centang baris gagal dicentang"
+            if not checked:  # coba sekali lagi pada kotak kecilnya
+                try:
+                    row.first.locator(".el-checkbox__inner").first.click(timeout=2000)
+                except Exception:
+                    pass
+                time.sleep(0.3)
+                checked = self._row_checked(row)
+            if not checked:
+                return PR_CHECK, "Kotak centang baris gagal dicentang"
         before = set(self._vis_dialog_text(p))
         # Print AWB -> jendela Windows 'Preview for Print' (CLodop), bukan bagian halaman web
         old = printwin.find_preview()
@@ -501,11 +604,8 @@ class PrintMixin:
         self._step = "menekan tombol Print AWB"
         pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
         for _ in range(20):  # tombol abu-abu (nonaktif) sampai baris tercentang
-            try:
-                if pb.is_enabled(timeout=300):
-                    break
-            except Exception:
-                pass
+            if self._print_btn_enabled(p):
+                break
             time.sleep(0.3)
         else:
             self.print_diag(p, resi, "tombol Print AWB tetap nonaktif")
