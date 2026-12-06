@@ -240,6 +240,57 @@ class PrintMixin:
       return 'ok';
     }"""
 
+    JS_WB_POS = r"""() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 &&
+          getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none'; };
+      const inTable = e => !!e.closest('table, .el-table, .vxe-table, th');
+      let lab = null, best = 1e9;
+      for (const e of document.querySelectorAll('label, span, div, p')) {
+        if (inTable(e) || !vis(e)) continue;
+        const own = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+        if (!/^\*?\s*No\.?\s*Waybill\s*:?$/i.test(own)) continue;
+        const r = e.getBoundingClientRect();
+        if (r.top < best) { best = r.top; lab = e; }
+      }
+      if (!lab) return 'nolabel';
+      const lr = lab.getBoundingClientRect();
+      const x = Math.round(lr.left + 40);
+      for (let dy = 6; dy <= 56; dy += 4) {          // turun dari label sampai menemukan kolomnya
+        const y = Math.round(lr.bottom + dy);
+        const e = document.elementFromPoint(x, y);
+        if (!e || e === lab || inTable(e)) continue;
+        const f = e.closest('.el-input, .el-textarea, input, textarea, [contenteditable=true]');
+        if (!f) continue;
+        const fr = f.getBoundingClientRect();
+        if (fr.width < 60 || fr.top < lr.bottom - 2) continue;
+        if (f.matches('.is-disabled') || f.closest('.is-disabled')) continue;
+        return {x: x, y: Math.round(fr.top + fr.height / 2), left: Math.round(fr.left), top: Math.round(fr.top)};
+      }
+      return 'nofield';
+    }"""
+
+    JS_NEAR_TA = r"""(pt) => {
+      document.querySelectorAll('[data-dadju-ta]').forEach(e => e.removeAttribute('data-dadju-ta'));
+      let pick = null, best = 1e9;
+      for (const e of document.querySelectorAll('textarea')) {
+        const r = e.getBoundingClientRect();
+        if (r.width < 20 || r.height < 12 || getComputedStyle(e).visibility === 'hidden') continue;
+        const d = Math.abs(r.left - pt.left) + Math.abs(r.top - pt.top);
+        if (r.top < pt.top - 4 || d > 500) continue;
+        if (d < best) { best = d; pick = e; }
+      }
+      if (!pick) return false;
+      pick.setAttribute('data-dadju-ta', '1');
+      return true;
+    }"""
+
+    def _waybill_point(self, p):
+        try:
+            r = p.evaluate(self.JS_WB_POS)
+        except Exception:
+            return None
+        return r if isinstance(r, dict) else None
+
     def _find_waybill(self, p):
         """Kolom No. Waybill pada area filter (bukan judul kolom tabel): elemen isian tepat di bawah label."""
         try:
@@ -253,6 +304,34 @@ class PrintMixin:
     def _set_waybill(self, p, resi):
         """No. Waybill: kolom kecil -> klik -> muncul kotak besar (maks 1000 resi, pisah spasi/Enter).
         Resi diketik di kotak besar itu. Bila kotak besar tidak muncul, dipakai cara kolom tag/biasa."""
+        pt = self._waybill_point(p)
+        if pt:  # kolom No. Waybill di JMS bukan <input>: diklik lewat posisinya di bawah label
+            p.mouse.click(pt["x"], pt["y"])
+            ta = None
+            for _ in range(12):
+                time.sleep(0.25)
+                try:
+                    if p.evaluate(self.JS_NEAR_TA, pt):
+                        ta = p.locator("[data-dadju-ta='1']").first
+                        break
+                except Exception:
+                    pass
+            if ta is None:
+                self.print_diag(p, resi, "kotak besar No. Waybill tidak muncul setelah kolom diklik")
+                raise StepFail("Kotak besar No. Waybill tidak muncul setelah kolom diklik")
+            ta.click(timeout=3000)
+            ta.press("Control+a")
+            ta.press("Delete")
+            p.keyboard.type(resi, delay=25)
+            time.sleep(0.3)
+            try:
+                got = ta.input_value(timeout=1000)
+            except Exception:
+                got = ""
+            if resi not in got:
+                self.print_diag(p, resi, "resi tidak masuk ke kotak besar No. Waybill")
+                raise StepFail("Resi tidak masuk ke kotak besar No. Waybill")
+            return  # langsung lanjut menekan Cari
         inp = self._find_waybill(p)
         if inp is None:
             self.print_diag(p, resi, "kolom No. Waybill tidak ditemukan")
