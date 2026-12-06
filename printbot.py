@@ -150,9 +150,31 @@ class PrintMixin:
             os.makedirs(DATA_DIR, exist_ok=True)
             btns = p.evaluate("""() => Array.from(document.querySelectorAll('button, .el-button, [role=button]'))
                 .filter(b => b.getBoundingClientRect().width > 2).map(b => (b.innerText || '').trim()).filter(Boolean).slice(0, 40)""")
+            try:
+                dom = p.evaluate("""() => {
+                  const out = [];
+                  document.querySelectorAll('input, textarea, [contenteditable=true]').forEach(e => {
+                    const r = e.getBoundingClientRect();
+                    if (r.width < 8 || r.height < 8) return;
+                    out.push([e.tagName, e.type || '', e.getAttribute('placeholder') || '', e.readOnly ? 'ro' : '',
+                      !!e.closest('table,.el-table'), Math.round(r.left), Math.round(r.top), Math.round(r.width),
+                      (e.parentElement ? e.parentElement.className : '').slice(0, 60)]);
+                  });
+                  const labs = [];
+                  document.querySelectorAll('label, span, div, th').forEach(e => {
+                    const own = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+                    if (/waybill/i.test(own) && own.length < 30) {
+                      const r = e.getBoundingClientRect();
+                      labs.push([e.tagName, own, !!e.closest('table,.el-table'), Math.round(r.left), Math.round(r.top)]);
+                    }
+                  });
+                  return {inputs: out.slice(0, 25), labels: labs.slice(0, 10)};
+                }""")
+            except Exception as e:
+                dom = "gagal: %s" % e
             with open(DIAG, "a", encoding="utf-8") as fh:
-                fh.write("%s | %s | %s\n  dialog: %s\n  tombol: %s\n" % (
-                    time.strftime("%Y-%m-%d %H:%M:%S"), resi, why, self._vis_dialog_text(p), btns))
+                fh.write("%s | %s | %s\n  dialog: %s\n  tombol: %s\n  dom: %s\n" % (
+                    time.strftime("%Y-%m-%d %H:%M:%S"), resi, why, self._vis_dialog_text(p), btns, dom))
             p.screenshot(path=os.path.join(DATA_DIR, "print_diagnosa.png"))
         except Exception:
             pass
@@ -189,27 +211,44 @@ class PrintMixin:
         except Exception:
             return False
 
+    JS_WB = r"""() => {
+      const vis = e => { const r = e.getBoundingClientRect(); return r.width > 8 && r.height > 8 &&
+          getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).display !== 'none'; };
+      const inTable = e => !!e.closest('table, .el-table, .vxe-table, th');
+      document.querySelectorAll('[data-dadju-wb]').forEach(e => e.removeAttribute('data-dadju-wb'));
+      let lab = null, best = 1e9;
+      for (const e of document.querySelectorAll('label, span, div, p')) {
+        if (inTable(e) || !vis(e)) continue;
+        const own = Array.from(e.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim();
+        if (!/^\*?\s*No\.?\s*Waybill\s*:?$/i.test(own)) continue;
+        const r = e.getBoundingClientRect();
+        if (r.top < best) { best = r.top; lab = e; }   // yang paling atas = label filter
+      }
+      if (!lab) return 'nolabel';
+      const lr = lab.getBoundingClientRect();
+      let pick = null, score = 1e9;
+      for (const e of document.querySelectorAll('input, textarea, [contenteditable=true]')) {
+        if (inTable(e) || !vis(e) || e.type === 'hidden' || e.type === 'checkbox') continue;
+        const r = e.getBoundingClientRect();
+        const dy = r.top - lr.bottom, dx = Math.abs(r.left - lr.left);
+        if (r.bottom < lr.top - 4 || dy > 160 || dx > 400) continue;   // tepat di bawah atau di sebelah label
+        const sc = Math.max(dy, 0) + dx * 0.5;
+        if (sc < score) { score = sc; pick = e; }
+      }
+      if (!pick) return 'nofield';
+      pick.setAttribute('data-dadju-wb', '1');
+      return 'ok';
+    }"""
+
     def _find_waybill(self, p):
-        """Kolom isian No. Waybill (bisa berupa kolom tag): input pertama sesudah label yang terlihat dan dapat diisi."""
-        cands = p.locator("xpath=//label[contains(.,'No. Waybill')]/following::input[position()<=3]")
+        """Kolom No. Waybill pada area filter (bukan judul kolom tabel): elemen isian tepat di bawah label."""
         try:
-            n = cands.count()
+            r = p.evaluate(self.JS_WB)
         except Exception:
-            n = 0
-        for i in range(n):
-            c = cands.nth(i)
-            try:
-                if c.is_visible(timeout=300):
-                    return c
-            except Exception:
-                continue
-        loc = p.locator("input[placeholder*='waybill' i]").first
-        try:
-            if loc.is_visible(timeout=800):
-                return loc
-        except Exception:
-            pass
-        return None
+            r = "error"
+        if r != "ok":
+            return None
+        return p.locator("[data-dadju-wb='1']").first
 
     def _set_waybill(self, p, resi):
         """No. Waybill: kolom kecil -> klik -> muncul kotak besar (maks 1000 resi, pisah spasi/Enter).
@@ -264,12 +303,7 @@ class PrintMixin:
             if resi not in got:
                 self.print_diag(p, resi, "resi tidak masuk ke kotak besar No. Waybill")
                 raise StepFail("Resi tidak masuk ke kotak besar No. Waybill")
-            p.keyboard.press("Tab")  # keluar dari kotak -> kotak besar menutup, isi tersimpan
-            time.sleep(0.5)
-            if not has():
-                self.print_diag(p, resi, "kolom tidak menampilkan resi setelah kotak besar ditutup")
-                raise StepFail("Resi tidak tersimpan di kolom No. Waybill setelah kotak besar ditutup")
-            return
+            return  # langsung lanjut menekan Cari; kotak besar menutup sendiri
         # tanpa kotak besar: ketik langsung di kolom
         try:
             inp.press("Control+a")
