@@ -529,6 +529,12 @@ class PrintMixin:
         self.print_diag(p, "-", "kotak centang baris tidak aktif setelah diklik di (%s,%s). struktur: %s" % (pt["x"], pt["y"], st))
         return False
 
+    def _toast_seen(self, p):
+        try:
+            return bool(p.locator("text=Berhasil Cetak").first.is_visible(timeout=120))
+        except Exception:
+            return False
+
     def _print_one2(self, p, resi, test, factor, log, stop):
         d = lambda s: time.sleep(s * factor)
         self.dismiss_popups()
@@ -595,7 +601,7 @@ class PrintMixin:
             printwin.close_window(old)
             time.sleep(0.8)
         try:  # notifikasi 'Berhasil Cetak' lama harus hilang dulu agar tidak salah baca
-            for _ in range(20):
+            for _ in range(5):
                 if not p.locator("text=Berhasil Cetak").first.is_visible(timeout=150):
                     break
                 time.sleep(0.4)
@@ -659,23 +665,30 @@ class PrintMixin:
             printwin.close_window(prev)
             return PR_CHECK, "Kotak 'Print' Windows tidak muncul setelah menekan Print (%s)" % how
         time.sleep(0.4)
+        self._step = "menunggu notifikasi Berhasil Cetak"
+        ok = False
         printwin.confirm_print_dialog(dlg)
-        printwin.wait_for(lambda: not printwin.find_print_dialog(), 10)
-        time.sleep(0.8)
+        # pantau notifikasi sejak OK ditekan (notifikasi JMS hanya tampil sebentar)
+        end = time.time() + 10
+        while time.time() < end and not printwin.wait_for(lambda: not printwin.find_print_dialog(), 0.3, 0.1):
+            ok = ok or self._toast_seen(p)
+        ok = ok or self._toast_seen(p)
+        time.sleep(0.3)
+        ok = ok or self._toast_seen(p)
         cur = printwin.find_preview()
         if cur:
             printwin.close_window(cur)
-        printwin.wait_for(lambda: not printwin.find_preview(), 6)
-        # bukti keberhasilan: notifikasi 'Berhasil Cetak' di JMS
-        ok = False
-        for _ in range(40):
-            try:
-                if p.locator("text=Berhasil Cetak").first.is_visible(timeout=150):
-                    ok = True
-                    break
-            except Exception:
-                pass
-            time.sleep(0.3)
+        t1 = time.time()
+        while time.time() - t1 < 6 and printwin.find_preview():
+            ok = ok or self._toast_seen(p)
+            time.sleep(0.15)
+        # bukti keberhasilan: notifikasi 'Berhasil Cetak' di JMS (maks. ~4 dtk lagi)
+        t2 = time.time()
+        while not ok and time.time() - t2 < 4:
+            ok = self._toast_seen(p)
+            if not ok:
+                time.sleep(0.2)
         if ok:
             return PR_OK, ""
-        return PR_CHECK, "Notifikasi 'Berhasil Cetak' tidak muncul; periksa printer/hasil cetak"
+        return PR_CHECK, ("Kotak Print sudah di-OK tetapi notifikasi 'Berhasil Cetak' tidak terlihat; "
+                          "kemungkinan sudah tercetak, cek printer")
