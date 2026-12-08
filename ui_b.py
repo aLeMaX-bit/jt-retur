@@ -1,28 +1,67 @@
-"""Tampilan B: menu samping gelap, kartu ringkasan berangka besar, judul halaman bersih (tanpa library tambahan)."""
+"""Tampilan B: menu samping gelap, kartu bulat, label status berbentuk pil, progress bar gradien.
+Dibuat dari widget Tkinter biasa (Canvas) tanpa library tambahan."""
 import tkinter as tk
+import tkinter.font as tkfont
 
 import about_dev
 import core
+import uitools
+from anim import round_rect
 
-SIDE_BG = "#12141a"
+SIDE_BG = "#141518"
 SIDE_FG = "#a9afbb"
-SIDE_HOVER = "#1e222b"
-GREEN = "#22c55e"
-RED = "#ef4444"
+SIDE_HOVER = "#1f2229"
+GREEN = "#4ade80"
+RED = "#ff7b7b"
+TRACK = "#33363e"
 
 
-class NavButton(tk.Label):
-    """Item menu samping: aktif = penuh warna tab, lainnya redup. Antarmuka sama seperti TabButton."""
+class RoundBox(tk.Canvas):
+    """Kartu bulat. Isi ditaruh di self.inner. fit=True: tinggi mengikuti isi."""
 
-    def __init__(self, parent, text, command, palette, active, font=None):
-        self.p = palette
-        self.command = command
-        self.active = active
-        super().__init__(parent, text="●   " + text, anchor="w", padx=16, pady=11, cursor="hand2", bd=0,
-                         font=font, bg=self._bg(False), fg=self._fg())
-        self.bind("<Enter>", lambda e: self.configure(bg=self._bg(True)))
-        self.bind("<Leave>", lambda e: self.configure(bg=self._bg(False)))
+    def __init__(self, parent, color, bg, radius=16, pad=12, fit=False):
+        super().__init__(parent, bg=bg, highlightthickness=0, bd=0, height=40)
+        self.color, self.radius, self.pad, self.fit = color, radius, pad, fit
+        self.inner = tk.Frame(self, bg=color)
+        self._win = self.create_window(pad, pad, window=self.inner, anchor="nw")
+        self.bind("<Configure>", self._redraw)
+        if fit:
+            self.inner.bind("<Configure>", self._fit)
+
+    def _fit(self, e=None):
+        h = self.inner.winfo_reqheight() + 2 * self.pad
+        if abs(int(float(self["height"])) - h) > 1:
+            self.configure(height=h)
+
+    def _redraw(self, e=None):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 4 or h < 4:
+            return
+        self.delete("bgshape")
+        round_rect(self, 0, 0, w - 1, h - 1, self.radius, fill=self.color, outline=self.color, tags="bgshape")
+        self.tag_lower("bgshape")
+        self.itemconfigure(self._win, width=max(w - 2 * self.pad, 1),
+                           height=max(h - 2 * self.pad, 1) if not self.fit else self.inner.winfo_reqheight())
+
+
+class NavButton(tk.Canvas):
+    """Item menu samping berbentuk pil. Aktif = warna tab. Antarmuka sama seperti TabButton."""
+
+    def __init__(self, parent, text, command, palette, active, font=None, icon=""):
+        self.p, self.command, self.active = palette, command, active
+        self._text = (icon + "   " if icon else "") + text
+        self._font = tkfont.Font(font=font or ("Segoe UI", 11, "bold"))
+        self._hover = False
+        super().__init__(parent, bg=SIDE_BG, height=self._font.metrics("linespace") + 22, highlightthickness=0,
+                         bd=0, cursor="hand2")
+        self.bind("<Configure>", lambda e: self._draw())
+        self.bind("<Enter>", lambda e: self._set_hover(True))
+        self.bind("<Leave>", lambda e: self._set_hover(False))
         self.bind("<ButtonRelease-1>", lambda e: self.command() if self.command else None)
+
+    def _set_hover(self, v):
+        self._hover = v
+        self._draw()
 
     def _bg(self, hover):
         if self.active:
@@ -32,50 +71,68 @@ class NavButton(tk.Label):
     def _fg(self):
         return "#ffffff" if self.active else SIDE_FG
 
+    def configure(self, cnf=None, **kw):  # dipanggil show_tab (bg/fg) -> cukup gambar ulang
+        kw.pop("bg", None)
+        kw.pop("fg", None)
+        if cnf or kw:
+            return super().configure(cnf, **kw)
+        self._draw()
+
+    config = configure
+
+    def _draw(self):
+        w, h = self.winfo_width(), self.winfo_height()
+        if w < 4:
+            return
+        self.delete("all")
+        col = self._bg(self._hover)
+        if col != SIDE_BG:
+            round_rect(self, 0, 0, w - 1, h - 1, 14, fill=col, outline=col)
+        self.create_text(16, h // 2, text=self._text, anchor="w", fill=self._fg(), font=self._font)
+
 
 def build_sidebar(app, parent, version, font_family):
-    """Kolom kiri: logo, nama, tombol tab, tautan pengembang. Mengembalikan (frame, {tab: NavButton})."""
-    side = tk.Frame(parent, bg=SIDE_BG, width=214)
+    """Kolom kiri: logo, nama, menu, tautan pengembang. Mengembalikan (frame, wadah_menu)."""
+    side = tk.Frame(parent, bg=SIDE_BG, width=226)
     side.pack(side="left", fill="y")
     side.pack_propagate(False)
     head = tk.Frame(side, bg=SIDE_BG)
-    head.pack(fill="x", padx=16, pady=(18, 14))
+    head.pack(fill="x", padx=18, pady=(20, 16))
     logo = about_dev.load_image("logo_small.png", app)
     if logo is not None:
         app._side_logo = logo.subsample(2)
         lb = tk.Label(head, image=app._side_logo, bg=SIDE_BG, cursor="hand2")
         lb.pack(anchor="w")
         lb.bind("<Button-1>", lambda e: app.about_dialog())
-    tk.Label(head, text=core.APP_NAME, bg=SIDE_BG, fg="#ffffff", font=(font_family, 15, "bold")).pack(anchor="w", pady=(6, 0))
-    tk.Label(head, text="by aLeMaX", bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="w")
+    tk.Label(head, text=core.APP_NAME, bg=SIDE_BG, fg="#ffffff", font=(font_family, 16, "bold")).pack(anchor="w", pady=(6, 0))
+    tk.Label(head, text="J&T by aLeMaX", bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="w")
     btns = tk.Frame(side, bg=SIDE_BG)
-    btns.pack(fill="x", padx=10, pady=(6, 0))
+    btns.pack(fill="x", padx=12, pady=(6, 0))
     foot = tk.Frame(side, bg=SIDE_BG)
-    foot.pack(side="bottom", fill="x", padx=16, pady=14)
+    foot.pack(side="bottom", fill="x", padx=18, pady=14)
     dev = tk.Label(foot, text="Tentang Pengembang", bg=SIDE_BG, fg=SIDE_FG, cursor="hand2", anchor="w",
                    font=(font_family, 9, "underline"))
     dev.pack(anchor="w")
     dev.bind("<Button-1>", lambda e: app.developer_dialog())
-    tk.Label(foot, text=version, bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="w", pady=(4, 0))
+    tk.Label(foot, text="%s · mode gelap" % version, bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="w", pady=(4, 0))
     return side, btns
 
 
 class StatCards(tk.Frame):
-    """Empat kartu ringkasan: Total / berhasil / bermasalah / belum, angka besar berwarna."""
+    """Empat kartu bulat: Total / berhasil / bermasalah / belum, angka besar berwarna."""
 
     def __init__(self, parent, pal, labels, font_family="Segoe UI"):
         super().__init__(parent, bg=pal["bg"])
-        self.vals, self.caps = [], []
+        self.vals = []
         colors = (pal["fg"], GREEN, RED, pal["sub"])
         for i, (cap, col) in enumerate(zip(labels, colors)):
-            card = tk.Frame(self, bg=pal["btn"], highlightthickness=1, highlightbackground=pal["border"])
-            card.grid(row=0, column=i, sticky="nsew", padx=(0 if i == 0 else 10, 0))
+            box = RoundBox(self, pal["field"], pal["bg"], radius=18, pad=14, fit=True)
+            box.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 10, 0))
             self.grid_columnconfigure(i, weight=1, uniform="card")
-            c = tk.Label(card, text=cap, bg=pal["btn"], fg=pal["sub"], anchor="w", font=(font_family, 9))
-            c.pack(fill="x", padx=14, pady=(10, 0))
-            v = tk.Label(card, text="0", bg=pal["btn"], fg=col, anchor="w", font=(font_family, 22, "bold"))
-            v.pack(fill="x", padx=14, pady=(0, 8))
-            self.caps.append(c)
+            tk.Label(box.inner, text=cap, bg=pal["field"], fg=pal["sub"], anchor="w",
+                     font=(font_family, 10)).pack(fill="x")
+            v = tk.Label(box.inner, text="0", bg=pal["field"], fg=col, anchor="w", font=(font_family, 26, "bold"))
+            v.pack(fill="x")
             self.vals.append(v)
 
     def set(self, *values):
@@ -86,10 +143,65 @@ class StatCards(tk.Frame):
                 pass
 
 
+class ProgressCard(tk.Frame):
+    """Kartu progres: teks kegiatan + bilah gradien. Kompatibel dengan config(maximum=, value=)."""
+
+    def __init__(self, parent, pal, font_family="Segoe UI"):
+        super().__init__(parent, bg=pal["bg"])
+        self.pal, self.max, self.val = pal, 1, 0
+        box = RoundBox(self, pal["field"], pal["bg"], radius=18, pad=14, fit=True)
+        box.pack(fill="x")
+        self.lbl = tk.Label(box.inner, text="", bg=pal["field"], fg=pal["sub"], anchor="w", font=(font_family, 10))
+        self.lbl.pack(fill="x")
+        self.bar = tk.Canvas(box.inner, height=12, bg=pal["field"], highlightthickness=0, bd=0)
+        self.bar.pack(fill="x", pady=(8, 0))
+        self.bar.bind("<Configure>", lambda e: self._draw())
+
+    def config(self, **kw):
+        if "maximum" in kw:
+            self.max = max(float(kw["maximum"]), 1.0)
+        if "value" in kw:
+            self.val = float(kw["value"])
+        self._draw()
+
+    configure = config
+
+    def set_text(self, text):
+        try:
+            self.lbl.config(text=text)
+        except Exception:
+            pass
+
+    def _draw(self):
+        w = self.bar.winfo_width()
+        if w < 20:
+            return
+        self.bar.delete("all")
+        h = 12
+        round_rect(self.bar, 0, 0, w - 1, h - 1, 6, fill=TRACK, outline=TRACK)
+        frac = max(0.0, min(1.0, self.val / self.max))
+        fw = int((w - 1) * frac)
+        if fw >= 8:
+            c1, c2 = self.pal["accent"], self.pal["accent_hi"]
+            round_rect(self.bar, 0, 0, fw, h - 1, 6, fill=c1, outline=c1)
+            n = max(fw - 12, 0)
+            for x in range(6, 6 + n, 2):
+                self.bar.create_rectangle(x, 0, x + 2, h, fill=uitools.lerp_hex(c1, c2, (x - 6) / max(n, 1)), outline="")
+            round_rect(self.bar, max(fw - 12, 0), 0, fw, h - 1, 6, fill=c2, outline=c2)
+
+
+def path_box(parent, pal, font_family="Segoe UI"):
+    """Kotak bulat berisi satu baris teks (nama file / folder). Mengembalikan (kotak, label)."""
+    box = RoundBox(parent, pal["field"], pal["bg"], radius=14, pad=10, fit=True)
+    lb = tk.Label(box.inner, text="", bg=pal["field"], fg=pal["sub"], anchor="w", font=(font_family, 10))
+    lb.pack(fill="x")
+    return box, lb
+
+
 class Flow(tk.Frame):
     """Baris tombol yang otomatis turun ke baris berikutnya bila lebar jendela sempit."""
 
-    def __init__(self, parent, pal, gap=6):
+    def __init__(self, parent, pal, gap=8):
         super().__init__(parent, bg=pal["bg"], height=30)
         self.items, self.gap, self._size = [], gap, None
         self.bind("<Configure>", lambda e: self.layout())
@@ -119,3 +231,104 @@ class Flow(tk.Frame):
     def sep(self, color):
         s = tk.Frame(self, bg=color, width=2, height=24)
         self.add(s)
+
+
+# ---------------------------------------------------------------- label status berbentuk pil
+CHIP_GREEN = ("#173a26", "#4ade80")
+CHIP_RED = ("#4a1f22", "#ff7b7b")
+CHIP_YELLOW = ("#4a3a12", "#fbbf24")
+CHIP_GREY = ("#33363e", "#9aa0ac")
+_GOOD = ("TERCETAK", "BERHASIL", "DIUNDUH", "SUDAH ADA", "UJI COBA OK", "PRINTED", "SUCCESS", "DOWNLOADED", "OK")
+_BAD = ("TIDAK", "GAGAL", "DUPLIKAT", "ALASAN", "FOTO", "FAIL", "NOT FOUND", "DUPLICATE", "INVALID", "ERROR")
+_WARN = ("PROSES", "PERIKSA", "PERLU", "CHECK", "PROCESSING", "STOP")
+
+
+def chip_colors(status):
+    s = (status or "").upper()
+    if any(k in s for k in _BAD) and "BELUM" not in s:
+        return CHIP_RED
+    if any(k in s for k in _WARN):
+        return CHIP_YELLOW
+    if s.startswith("BELUM") or "PENDING" in s or not s:
+        return CHIP_GREY
+    if any(k in s for k in _GOOD):
+        return CHIP_GREEN
+    return CHIP_GREY
+
+
+class ChipLayer:
+    """Menggambar label status berbentuk pil di atas kolom status Treeview (hanya baris yang terlihat)."""
+
+    def __init__(self, tv, col_index, font_family="Segoe UI", on_press=None):
+        self.tv, self.col, self.on_press = tv, col_index, on_press
+        self.font = tkfont.Font(family=font_family, size=9, weight="bold")
+        self.pool, self._sig = [], None
+        self._tick()
+
+    def _chip(self, i):
+        while len(self.pool) <= i:
+            c = tk.Canvas(self.tv, highlightthickness=0, bd=0, cursor="arrow")
+            c.bind("<Button-1>", lambda e, cv=c: self._click(cv, e))
+            self.pool.append(c)
+        return self.pool[i]
+
+    def _click(self, cv, e):
+        if self.on_press:
+            class _E:
+                pass
+            ev = _E()
+            ev.x, ev.y, ev.state = cv.winfo_x() + e.x, cv.winfo_y() + e.y, e.state
+            self.on_press(ev)
+        return "break"
+
+    def refresh(self):
+        tv = self.tv
+        cols = list(tv["columns"])
+        cname = cols[self.col]
+        used = 0
+        try:
+            if not tv.winfo_ismapped():
+                return
+            for iid in tv.get_children():
+                bb = tv.bbox(iid, cname)
+                if not bb:
+                    continue
+                txt = str(tv.set(iid, cname))
+                if not txt:
+                    continue
+                bgc, fgc = chip_colors(txt)
+                x, y, w, h = bb
+                cw = min(self.font.measure(txt) + 22, max(w - 6, 20))
+                ch = max(h - 8, 16)
+                key = (txt, cw, ch, bgc)
+                c = self._chip(used)
+                used += 1
+                c.configure(width=cw, height=ch, bg=self._row_bg())
+                if getattr(c, "_key", None) != key:
+                    c._key = key
+                    c.delete("all")
+                    round_rect(c, 0, 0, cw - 1, ch - 1, ch // 2, fill=bgc, outline=bgc)
+                    c.create_text(cw // 2, ch // 2, text=txt, fill=fgc, font=self.font)
+                c.place(x=x + 4, y=y + (h - ch) // 2)
+        except Exception:
+            pass
+        for c in self.pool[used:]:
+            c.place_forget()
+
+    def _row_bg(self):
+        try:
+            return ttk_lookup(self.tv)
+        except Exception:
+            return "#23252b"
+
+    def _tick(self):
+        try:
+            self.refresh()
+            self.tv.after(160, self._tick)
+        except Exception:
+            pass  # tabel sudah dihancurkan
+
+
+def ttk_lookup(tv):
+    from tkinter import ttk
+    return ttk.Style(tv).lookup("Treeview", "background") or "#23252b"

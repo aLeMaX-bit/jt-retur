@@ -71,7 +71,10 @@ class App(tk.Tk):
         self.excel = self.cfg.get("excel", "")
         self.folder = self.cfg.get("folder", "")
         i18n.set_lang(self.cfg.get("lang", "id"))
-        self.theme = self.cfg.get("theme", "light") if self.cfg.get("theme") in uitools.PALETTES else "light"
+        self.theme = self.cfg.get("theme", "dark") if self.cfg.get("theme") in uitools.PALETTES else "dark"
+        if not self.cfg.get("ui_b"):  # tampilan B pertama kali: tema gelap bawaan
+            self.theme = "dark"
+            self.cfg["ui_b"] = True
         d = self.cfg.get("speed_default", "fastest")
         self.speed_default = d if d in SPEEDS else "fastest"
         self.pod_group = self.cfg.get("pod_group", "")
@@ -160,9 +163,9 @@ class App(tk.Tk):
             st.map("TCombobox", fieldbackground=[("readonly", p["field"])], foreground=[("readonly", p["fg"])],
                    selectbackground=[("readonly", p["field"])], selectforeground=[("readonly", p["fg"])])
             st.configure("Treeview", background=p["field"], fieldbackground=p["field"], foreground=p["fg"],
-                         rowheight=24, borderwidth=0)
+                         rowheight=34, borderwidth=0)
             st.map("Treeview", background=[("selected", p["sel"])], foreground=[("selected", p["sel_fg"])])
-            st.configure("Treeview.Heading", background=p["head"], foreground=p["fg"], relief="flat", padding=4)
+            st.configure("Treeview.Heading", background=p["head"], foreground=p["sub"], relief="flat", padding=(4, 8))
             st.map("Treeview.Heading", background=[("active", p["btn_active"])])
             st.configure("TProgressbar", background=p["accent"], troughcolor=p["btn"], bordercolor=p["border"])
             st.configure("TEntry", fieldbackground=p["field"], foreground=p["fg"])
@@ -262,6 +265,7 @@ class App(tk.Tk):
         s.add_command(label=t("speed_menu"), command=self.speed_dialog)
         s.add_command(label=t("update_settings"), command=self.update_settings_dialog)
         bar.add_cascade(label=t("m_settings"), menu=s)
+        self.settings_menu = s
         # Bantuan
         h = self.mk_menu(bar)
         self.help_menu = h
@@ -271,6 +275,12 @@ class App(tk.Tk):
         h.add_command(label=t("dev_title"), command=self.developer_dialog)
         bar.add_cascade(label=t("m_help"), menu=h)
         self.config(menu=bar)
+
+    def popup_settings(self, widget):
+        try:
+            self.settings_menu.tk_popup(widget.winfo_rootx() + 20, widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            self.settings_menu.grab_release()
 
     # ---------- tab ----------
     def tab_name(self, key):
@@ -292,11 +302,18 @@ class App(tk.Tk):
         self.shell.pack(fill="both", expand=True)
         self.sidebar, nav = ui_b.build_sidebar(self, self.shell, VERSION, self.font_family)
         self.tab_btns = {}
+        icons = {"retur": "📝", "pod": "💬", "print": "🖨"}
         for key in uitools.TABS:
             b = ui_b.NavButton(nav, self.tab_name(key), lambda k=key: self.show_tab(k), self.pal(key),
-                               key == self.tab, font=(self.font_family, 11, "bold"))
-            b.pack(fill="x", pady=2)
+                               key == self.tab, font=(self.font_family, 11, "bold"), icon=icons[key])
+            b.pack(fill="x", pady=3)
             self.tab_btns[key] = b
+        rep = ui_b.NavButton(nav, t("nav_report"), lambda: ui_extra.report_dialog(self), self.pal(), False,
+                             font=(self.font_family, 11, "bold"), icon="📊")
+        rep.pack(fill="x", pady=3)
+        setb = ui_b.NavButton(nav, t("m_settings"), lambda: self.popup_settings(setb), self.pal(), False,
+                              font=(self.font_family, 11, "bold"), icon="⚙")
+        setb.pack(fill="x", pady=3)
         self.holder = ttk.Frame(self.shell)
         self.holder.pack(side="left", fill="both", expand=True)
         self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
@@ -325,7 +342,7 @@ class App(tk.Tk):
         self.pages[key].pack(fill="both", expand=True)
         for k, b in self.tab_btns.items():
             b.active = (k == key)
-            b.configure(bg=b._bg(False), fg=b._fg())
+            b.configure()
         self.title("%s %s  -  %s" % (core.APP_NAME, VERSION, self.tab_name(key)))
         self.apply_theme()
         self.save_cfg()
@@ -369,20 +386,21 @@ class App(tk.Tk):
         self.speed_cb.bind("<<ComboboxSelected>>", self.on_speed_pick)
         self.speed_cb.pack(side="right")
         ttk.Label(info, text=t("speed")).pack(side="right", padx=(0, 6))
-        self.lbl_path = ttk.Label(info, text="")
-        self.lbl_path.pack(side="left")
+        pbox, self.lbl_path = ui_b.path_box(info, self.pal("retur"), self.font_family)
+        pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
         self.lbl_sum = ttk.Label(parent, text="", padding=(10, 6))
-        self.bar = ttk.Progressbar(parent)
-        self.bar.pack(fill="x", padx=10)
+        self.bar = ui_b.ProgressCard(parent, self.pal("retur"), self.font_family)
+        self.bar.pack(fill="x", padx=10, pady=(4, 4))
 
-        self.status = ttk.Label(parent, text="", relief="sunken", anchor="w", padding=(6, 2))
+        self.status = ttk.Label(parent, text="", anchor="w", padding=(6, 2), style="Hint.TLabel")
         self.status.pack(side="bottom", fill="x")
         self.lbl_sel = ttk.Label(parent, text="", style="Hint.TLabel", anchor="w", padding=(10, 2))
         self.lbl_sel.pack(side="bottom", fill="x")
 
-        frame = ttk.Frame(parent, padding=(10, 8, 10, 0))
-        frame.pack(fill="both", expand=True)
+        card = ui_b.RoundBox(parent, self.pal("retur")["field"], self.pal("retur")["bg"], radius=18, pad=10)
+        card.pack(fill="both", expand=True, padx=10, pady=(2, 8))
+        frame = card.inner
         self.tv = ttk.Treeview(frame, columns=COLS, show="headings", selectmode="extended")
         vsb = ttk.Scrollbar(frame, orient="vertical", command=self.tv.yview)
         self.tv.configure(yscrollcommand=vsb.set)
@@ -392,6 +410,7 @@ class App(tk.Tk):
         self.tv.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")
 
+        self.chips = ui_b.ChipLayer(self.tv, 3, self.font_family, lambda ev: self.on_press(ev))
         self.tv.bind("<Button-1>", self.on_press)
         self.tv.bind("<B1-Motion>", self.on_drag)
         self.tv.bind("<Button-3>", self.on_right_click)
@@ -411,7 +430,14 @@ class App(tk.Tk):
     # ---------- util UI ----------
     def log(self, msg):
         self.last_status = msg
-        self.after(0, lambda: self.status.config(text=msg))
+
+        def _set():
+            try:
+                self.bar.set_text(msg)
+                self.status.config(text=msg)
+            except Exception:
+                pass
+        self.after(0, _set)
 
     def refresh_labels(self):
         self.lbl_path.config(text=t("path_label", os.path.basename(self.excel) or "-", self.folder or "-"))

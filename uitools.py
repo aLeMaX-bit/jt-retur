@@ -5,9 +5,9 @@ PALETTES = {
     "light": dict(bg="#ffffff", fg="#0f172a", field="#ffffff", btn="#eaf6ff", btn_active="#cdeaff",
                   head="#e3f4ff", sel="#b9e6ff", sel_fg="#073b5c", accent="#0096e6", accent_hi="#19c3ff",
                   border="#c5e0f5", sub="#64748b", glow="#00d4ff"),
-    "dark": dict(bg="#0f1722", fg="#e6f1fa", field="#16212f", btn="#1b2b3d", btn_active="#25405c",
-                 head="#1b2b3d", sel="#0e5a7a", sel_fg="#ffffff", accent="#13b8f0", accent_hi="#52d9ff",
-                 border="#2b4258", sub="#8fa6ba", glow="#22d3ee"),
+    "dark": dict(bg="#1a1b1f", fg="#e8e8ea", field="#23252b", btn="#2f323a", btn_active="#3a3e48",
+                 head="#23252b", sel="#4a2326", sel_fg="#ffffff", accent="#ff4d4f", accent_hi="#ff6b6d",
+                 border="#2f323a", sub="#8b8f99", glow="#ff7b7b"),
 }
 
 
@@ -24,12 +24,12 @@ TAB_COLORS = {
                       sel_fg="#1f2937", accent="#6b7280", accent_hi="#9ca3af", border="#cdd1d8", glow="#9ca3af"),
     },
     "dark": {
-        "retur": dict(bg="#241416", btn="#3a1d20", btn_active="#552629", head="#3a1d20", sel="#7f1d1d",
-                      sel_fg="#ffffff", accent="#ef4444", accent_hi="#f87171", border="#5a2a2e", glow="#ff6b6b"),
-        "pod": dict(bg="#10241a", btn="#183a28", btn_active="#21553a", head="#183a28", sel="#14633a",
-                    sel_fg="#ffffff", accent="#25d366", accent_hi="#4ade80", border="#25563a", glow="#4ade80"),
-        "print": dict(bg="#1c1f24", btn="#2b3038", btn_active="#3a414c", head="#2b3038", sel="#4b5563",
-                      sel_fg="#ffffff", accent="#9ca3af", accent_hi="#d1d5db", border="#454c57", glow="#d1d5db"),
+        "retur": dict(bg="#1a1b1f", btn="#2f323a", btn_active="#3a3e48", head="#23252b", sel="#4a2326",
+                      sel_fg="#ffffff", accent="#ff4d4f", accent_hi="#ff6b6d", border="#2f323a", glow="#ff7b7b"),
+        "pod": dict(bg="#1a1b1f", btn="#2f323a", btn_active="#3a3e48", head="#23252b", sel="#1c4a31",
+                    sel_fg="#ffffff", accent="#22b45e", accent_hi="#25d366", border="#2f323a", glow="#4ade80"),
+        "print": dict(bg="#1a1b1f", btn="#2f323a", btn_active="#3a3e48", head="#23252b", sel="#4a3320",
+                      sel_fg="#ffffff", accent="#ff8a3d", accent_hi="#ffa05f", border="#2f323a", glow="#ffb37a"),
     },
 }
 

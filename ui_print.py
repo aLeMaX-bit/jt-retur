@@ -67,13 +67,17 @@ class PrintTab:
         self.cb.bind("<<ComboboxSelected>>", self.on_pace)
         self.cb.pack(side="right")
         ttk.Label(info, text=t("pod_pace")).pack(side="right", padx=(0, 6))
-        self.lbl_path = ttk.Label(info, text="")
-        self.lbl_path.pack(side="left")
+        pbox, self.lbl_path = ui_b.path_box(info, self.app.pal("print"), self.app.font_family)
+        pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
         self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
-        self.status = ttk.Label(pg, text=self.st.get("last", ""), relief="sunken", anchor="w", padding=(6, 2))
+        self.prog = ui_b.ProgressCard(pg, self.app.pal("print"), self.app.font_family)
+        self.prog.pack(fill="x", padx=10, pady=(4, 4))
+        self.prog.set_text(self.st.get("last", ""))
+        self.status = ttk.Label(pg, text=self.st.get("last", ""), anchor="w", padding=(6, 2), style="Hint.TLabel")
         self.status.pack(side="bottom", fill="x")
-        fr = ttk.Frame(pg, padding=(10, 4, 10, 4))
-        fr.pack(fill="both", expand=True)
+        card = ui_b.RoundBox(pg, self.app.pal("print")["field"], self.app.pal("print")["bg"], radius=18, pad=10)
+        card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
+        fr = card.inner
         self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
         sb = ttk.Scrollbar(fr, orient="vertical", command=self.tv.yview)
         self.tv.configure(yscrollcommand=sb.set)
@@ -83,6 +87,7 @@ class PrintTab:
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         self.cell = retry_ui.attach_copy(self.app, self.tv, self.log)
+        self.chips = ui_b.ChipLayer(self.tv, 2, self.app.font_family, self.cell.on_press)
 
     # ------------------------------------------------------------------ data
     def pace_index(self):
@@ -100,6 +105,7 @@ class PrintTab:
 
         def _set():
             try:
+                self.prog.set_text(msg)
                 self.status.config(text=msg)
             except Exception:
                 pass
@@ -121,6 +127,7 @@ class PrintTab:
         self.lbl_sum.config(text=t("prt_summary", len(items), c(PB.PR_OK), c(PB.PR_TEST),
                                    c(PB.PR_NOTFOUND, PB.PR_CHECK, PB.PR_CLODOP), c(PB.PR_BAD, PB.PR_DUP),
                                    c(PB.PR_TODO)))
+        self.prog.config(maximum=max(len(items), 1), value=len(items) - c(PB.PR_TODO))
         self.cards.set(len(items), c(PB.PR_OK), c(PB.PR_NOTFOUND, PB.PR_CHECK, PB.PR_CLODOP, PB.PR_BAD, PB.PR_DUP),
                        c(PB.PR_TODO))
 
