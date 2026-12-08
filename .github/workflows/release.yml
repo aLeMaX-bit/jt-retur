@@ -2,11 +2,16 @@ name: Build Dadju Retur (Portable + Installer) dan Rilis
 
 on:
   push:
+    branches: ["main"]
     tags: ["v*"]
   workflow_dispatch:
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -16,6 +21,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Tentukan versi dari app.py
+        id: ver
+        shell: bash
+        run: |
+          V=$(grep -oE 'VERSION = "v[0-9.]+"' app.py | grep -oE 'v[0-9.]+')
+          echo "tag=$V" >> "$GITHUB_OUTPUT"
+          echo "num=${V#v}" >> "$GITHUB_OUTPUT"
+          echo "Versi: $V"
       - name: Pasang dependensi
         run: pip install -r requirements.txt
       - name: Build EXE portabel
@@ -24,27 +37,25 @@ jobs:
         run: choco install innosetup -y --no-progress
       - name: Build pemasang (Setup)
         shell: pwsh
-        run: |
-          $ver = "${{ github.ref_name }}".TrimStart("v")
-          if (-not $ver -or $ver -eq "main") { $ver = "0.0.0" }
-          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=$ver" installer.iss
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.num }}" installer.iss'
       - name: Buat Release dan lampirkan EXE (Portable lebih dulu)
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
         run: |
           # Portable diunggah lebih dulu: aplikasi versi lama memakai EXE pertama sebagai berkas pembaruan.
-          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "dist/DadjuRetur-Portable.exe" --clobber
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "dist/DadjuRetur-Portable.exe" --clobber
           else
-            gh release create "${GITHUB_REF_NAME}" "dist/DadjuRetur-Portable.exe" \
-              --title "Dadju Retur ${GITHUB_REF_NAME}" --generate-notes
+            gh release create "$TAG" "dist/DadjuRetur-Portable.exe" --target "$GITHUB_SHA" \
+              --title "Dadju Retur $TAG" --generate-notes
           fi
           sleep 5
-          gh release upload "${GITHUB_REF_NAME}" "dist/DadjuRetur-Setup.exe" --clobber
+          gh release upload "$TAG" "dist/DadjuRetur-Setup.exe" --clobber
       - name: Simpan EXE (uji manual)
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: Dadju-Retur-EXE
