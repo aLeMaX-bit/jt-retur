@@ -44,6 +44,7 @@ try:
     a = A.App()
     a.update()
     check("app terbuka", True, a.title())
+    a.cards.set(6, 3, 1, 2); a.pod_tab.cards.set(12, 8, 2, 2); a.print_tab.cards.set(4, 2, 1, 1)
     for key in ("retur", "pod", "print"):
         a.show_tab(key); a.update()
         shot(a, "tab_" + key)

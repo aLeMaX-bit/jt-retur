@@ -6,6 +6,7 @@ from tkinter import ttk, filedialog, messagebox
 
 import core
 import resi as R
+import ui_b
 import uitools
 import retry_ui
 import wa_pod
@@ -41,6 +42,9 @@ class PodTab:
 
     def build(self):
         pg = self.page
+        self.cards = ui_b.StatCards(pg, self.app.pal("pod"), (t("card_total"), t("card_downloaded"), t("card_bad"), t("card_wait")),
+                                    self.app.font_family)
+        self.cards.pack(fill="x", padx=10, pady=(6, 4))
         ttk.Label(pg, text=t("pod_hint"), style="Hint.TLabel", wraplength=900, justify="left",
                   padding=(10, 8, 10, 2)).pack(fill="x")
         r1 = ttk.Frame(pg, padding=(10, 4, 10, 0))
@@ -75,7 +79,6 @@ class PodTab:
         self.lbl_group.pack(side="left")
         self.btn(g, t("pod_reset_group"), self.reset_group)
         self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
-        self.lbl_sum.pack(fill="x")
         self.status = ttk.Label(pg, text=self.st.get("last", ""), relief="sunken", anchor="w", padding=(6, 2))
         self.status.pack(side="bottom", fill="x")
         fr = ttk.Frame(pg, padding=(10, 4, 10, 4))
@@ -129,6 +132,8 @@ class PodTab:
         c = lambda s: sum(1 for x in items if x["status"] == s)
         self.lbl_sum.config(text=t("pod_summary", len(items), c(wa_pod.ST_OK), c(wa_pod.ST_EXIST),
                                    c(wa_pod.ST_NOTFOUND), c(wa_pod.ST_FAIL), c(wa_pod.ST_BAD), c(wa_pod.ST_TODO)))
+        self.cards.set(len(items), c(wa_pod.ST_OK) + c(wa_pod.ST_EXIST),
+                       c(wa_pod.ST_NOTFOUND) + c(wa_pod.ST_FAIL) + c(wa_pod.ST_BAD), c(wa_pod.ST_TODO))
 
     def update_item(self, it):
         try:

@@ -63,7 +63,7 @@ def _card(parent, title, p):
     return inner
 
 
-def _text(parent, txt, p, bold=False, color=None, size=10, wrap=420):
+def _text(parent, txt, p, bold=False, color=None, size=10, wrap=410):
     lb = tk.Label(parent, text=txt, bg=parent["bg"], fg=color or p["fg"], justify="left", anchor="w",
                   font=("Segoe UI", size, "bold" if bold else "normal"), wraplength=wrap)
     lb.pack(anchor="w", pady=(4, 0), fill="x")
@@ -77,7 +77,7 @@ def developer_dialog(app):
     dlg.resizable(False, True)
     outer = tk.Frame(dlg, bg=p["bg"])
     outer.pack(fill="both", expand=True)
-    cv = tk.Canvas(outer, bg=p["bg"], highlightthickness=0, width=470, height=640)
+    cv = tk.Canvas(outer, bg=p["bg"], highlightthickness=0, width=500, height=640)
     sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
     cv.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")

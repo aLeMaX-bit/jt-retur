@@ -10,6 +10,7 @@ import tkinter.font as tkfont
 from tkinter import ttk, filedialog, messagebox
 
 import about_dev
+import ui_b
 import core
 import i18n
 import uitools
@@ -28,7 +29,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.13.0"
+VERSION = "v0.14.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -96,8 +97,8 @@ class App(tk.Tk):
         self.pause = threading.Event()
         self.stop = threading.Event()
         self.running = False
-        self.geometry("1020x660")
-        self.minsize(840, 500)
+        self.geometry("1180x700")
+        self.minsize(980, 540)
         self.build_all()
         if self.update_auto and updater.valid_repo(self.update_repo):
             self.after(4000, lambda: self.check_update(manual=False))
@@ -276,30 +277,28 @@ class App(tk.Tk):
         return t("tab_" + key)
 
     def banner(self, parent, key):
-        """Pita judul berwarna di atas tiap tab, supaya admin tahu fitur mana yang sedang dipakai."""
+        """Judul halaman bersih dengan garis warna tab di kiri, supaya admin tahu fitur mana yang dipakai."""
         p = self.pal(key)
-        lb = tk.Label(parent, text="  " + self.tab_name(key).upper(), anchor="w", bg=p["accent"],
-                      fg="#ffffff", font=(self.font_family, 11, "bold"), pady=5)
-        lb.pack(fill="x")
+        row = tk.Frame(parent, bg=p["bg"])
+        row.pack(fill="x", padx=14, pady=(14, 2))
+        tk.Frame(row, bg=p["accent"], width=5).pack(side="left", fill="y")
+        lb = tk.Label(row, text="  " + self.tab_name(key), anchor="w", bg=p["bg"], fg=p["fg"],
+                      font=(self.font_family, 17, "bold"))
+        lb.pack(side="left", fill="x")
         return lb
 
     def build_tabs(self):
-        self.tabbar = ttk.Frame(self, style="Bar.TFrame", padding=(10, 8, 10, 0))
-        self.tabbar.pack(fill="x")
+        self.shell = tk.Frame(self, bg=uitools.PALETTES[self.theme]["bg"])
+        self.shell.pack(fill="both", expand=True)
+        self.sidebar, nav = ui_b.build_sidebar(self, self.shell, VERSION, self.font_family)
         self.tab_btns = {}
         for key in uitools.TABS:
-            b = TabButton(self.tabbar, self.tab_name(key), lambda k=key: self.show_tab(k), self.pal(key),
-                          key == self.tab, font=(self.font_family, 10, "bold"))
-            b.pack(side="left", padx=(0, 4))
+            b = ui_b.NavButton(nav, self.tab_name(key), lambda k=key: self.show_tab(k), self.pal(key),
+                               key == self.tab, font=(self.font_family, 11, "bold"))
+            b.pack(fill="x", pady=2)
             self.tab_btns[key] = b
-        logo = about_dev.load_image("logo_small.png", self)
-        if logo is not None:
-            self._bar_logo = logo.subsample(3)
-            lb = tk.Label(self.tabbar, image=self._bar_logo, bg=uitools.PALETTES[self.theme]["bg"], cursor="hand2")
-            lb.pack(side="right", padx=(0, 4))
-            lb.bind("<Button-1>", lambda e: self.about_dialog())
-        self.holder = ttk.Frame(self)
-        self.holder.pack(fill="both", expand=True)
+        self.holder = ttk.Frame(self.shell)
+        self.holder.pack(side="left", fill="both", expand=True)
         self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
         self.banner(self.pages["retur"], "retur")
         self.build_body(self.pages["retur"])
@@ -332,6 +331,9 @@ class App(tk.Tk):
         self.save_cfg()
 
     def build_body(self, parent):
+        self.cards = ui_b.StatCards(parent, self.pal("retur"), (t("card_total"), t("card_ok"), t("card_bad"), t("card_wait")),
+                                    self.font_family)
+        self.cards.pack(fill="x", padx=10, pady=(6, 4))
         top = ttk.Frame(parent, padding=(10, 10, 10, 4))
         top.pack(fill="x")
 
@@ -371,7 +373,6 @@ class App(tk.Tk):
         self.lbl_path.pack(side="left")
 
         self.lbl_sum = ttk.Label(parent, text="", padding=(10, 6))
-        self.lbl_sum.pack(fill="x")
         self.bar = ttk.Progressbar(parent)
         self.bar.pack(fill="x", padx=10)
 
@@ -427,6 +428,7 @@ class App(tk.Tk):
             bad += it["status"] in BAD or it["status"] == core.PERIKSA
             ready += it["status"] == BELUM
         self.lbl_sum.config(text=t("summary", len(self.items), ready, bad, ok))
+        self.cards.set(len(self.items), ok, bad, ready)
         self.paint_selection()
 
     def update_item(self, it, status, note):

@@ -432,3 +432,11 @@ _add("dev_follow", "Ikuti aLeMaX", "Follow aLeMaX", "关注 aLeMaX")
 _add("about_desc", "Aplikasi otomatisasi Registrasi Retur, Download POD, dan Print Resi untuk J&T JMS.",
      "Automation for Return Registration, POD Download and Waybill Printing on J&T JMS.",
      "用于 J&T JMS 的退件登记、POD 下载和运单打印自动化应用。")
+
+# ---- v0.14.0: kartu ringkasan (tampilan B)
+_add("card_total", "Total", "Total", "总计")
+_add("card_ok", "Berhasil", "Succeeded", "成功")
+_add("card_bad", "Bermasalah", "Problems", "有问题")
+_add("card_wait", "Belum diproses", "Pending", "待处理")
+_add("card_downloaded", "Diunduh", "Downloaded", "已下载")
+_add("card_printed", "Tercetak", "Printed", "已打印")

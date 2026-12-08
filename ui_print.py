@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog, messagebox
 import resi as R
 import printbot as PB
 import printwin
+import ui_b
 import uitools
 import retry_ui
 from anim import AnimButton
@@ -34,6 +35,9 @@ class PrintTab:
 
     def build(self):
         pg = self.page
+        self.cards = ui_b.StatCards(pg, self.app.pal("print"), (t("card_total"), t("card_printed"), t("card_bad"), t("card_wait")),
+                                    self.app.font_family)
+        self.cards.pack(fill="x", padx=10, pady=(6, 4))
         ttk.Label(pg, text=t("prt_hint"), style="Hint.TLabel", wraplength=900, justify="left",
                   padding=(10, 8, 10, 2)).pack(fill="x")
         r1 = ttk.Frame(pg, padding=(10, 4, 10, 0))
@@ -62,7 +66,6 @@ class PrintTab:
         self.lbl_path = ttk.Label(info, text="")
         self.lbl_path.pack(side="left")
         self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
-        self.lbl_sum.pack(fill="x")
         self.status = ttk.Label(pg, text=self.st.get("last", ""), relief="sunken", anchor="w", padding=(6, 2))
         self.status.pack(side="bottom", fill="x")
         fr = ttk.Frame(pg, padding=(10, 4, 10, 4))
@@ -114,6 +117,8 @@ class PrintTab:
         self.lbl_sum.config(text=t("prt_summary", len(items), c(PB.PR_OK), c(PB.PR_TEST),
                                    c(PB.PR_NOTFOUND, PB.PR_CHECK, PB.PR_CLODOP), c(PB.PR_BAD, PB.PR_DUP),
                                    c(PB.PR_TODO)))
+        self.cards.set(len(items), c(PB.PR_OK), c(PB.PR_NOTFOUND, PB.PR_CHECK, PB.PR_CLODOP, PB.PR_BAD, PB.PR_DUP),
+                       c(PB.PR_TODO))
 
     def update_item(self, it):
         try:
