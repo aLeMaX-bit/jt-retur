@@ -245,7 +245,9 @@ _WARN = ("PROSES", "PERIKSA", "PERLU", "CHECK", "PROCESSING", "STOP")
 
 def chip_colors(status):
     s = (status or "").upper()
-    if any(k in s for k in _BAD) and "BELUM" not in s:
+    if s.startswith("BELUM") or "PENDING" in s or not s:
+        return CHIP_GREY
+    if any(k in s for k in _BAD):
         return CHIP_RED
     if any(k in s for k in _WARN):
         return CHIP_YELLOW
@@ -298,6 +300,8 @@ class ChipLayer:
                     continue
                 bgc, fgc = chip_colors(txt)
                 x, y, w, h = bb
+                if y + h > tv.winfo_height() or y < 0:
+                    continue
                 cw = min(self.font.measure(txt) + 22, max(w - 6, 20))
                 ch = max(h - 8, 16)
                 key = (txt, cw, ch, bgc)

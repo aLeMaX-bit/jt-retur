@@ -163,7 +163,9 @@ class App(tk.Tk):
             st.map("TCombobox", fieldbackground=[("readonly", p["field"])], foreground=[("readonly", p["fg"])],
                    selectbackground=[("readonly", p["field"])], selectforeground=[("readonly", p["fg"])])
             st.configure("Treeview", background=p["field"], fieldbackground=p["field"], foreground=p["fg"],
-                         rowheight=34, borderwidth=0)
+                         rowheight=34, borderwidth=0, bordercolor=p["field"], lightcolor=p["field"],
+                         darkcolor=p["field"])
+            st.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
             st.map("Treeview", background=[("selected", p["sel"])], foreground=[("selected", p["sel_fg"])])
             st.configure("Treeview.Heading", background=p["head"], foreground=p["sub"], relief="flat", padding=(4, 8))
             st.map("Treeview.Heading", background=[("active", p["btn_active"])])
@@ -406,6 +408,7 @@ class App(tk.Tk):
         self.tv.configure(yscrollcommand=vsb.set)
         for c, w in zip(COLS, COL_WIDTHS):
             self.tv.column(c, width=w, anchor="w")
+            self.tv.heading(c, anchor="w")
         self.paint_headings()
         self.tv.pack(side="left", fill="both", expand=True)
         vsb.pack(side="right", fill="y")

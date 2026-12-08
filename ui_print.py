@@ -82,7 +82,7 @@ class PrintTab:
         sb = ttk.Scrollbar(fr, orient="vertical", command=self.tv.yview)
         self.tv.configure(yscrollcommand=sb.set)
         for c, k, w in zip(COLS, COL_KEYS, (50, 170, 210, 460)):
-            self.tv.heading(c, text=t(k))
+            self.tv.heading(c, text=t(k), anchor="w")
             self.tv.column(c, width=w, anchor="w")
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
