@@ -2,7 +2,7 @@ name: Uji GUI (Windows)
 
 on:
   push:
-    branches: ["tampilan-b"]
+    branches: ["tampilan-b", "v0.15"]
   workflow_dispatch:
 
 jobs:

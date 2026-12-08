@@ -78,7 +78,8 @@ def developer_dialog(app):
     outer = tk.Frame(dlg, bg=p["bg"])
     outer.pack(fill="both", expand=True)
     cv = tk.Canvas(outer, bg=p["bg"], highlightthickness=0, width=500, height=640)
-    sb = ttk.Scrollbar(outer, orient="vertical", command=cv.yview)
+    import widgets_b
+    sb = widgets_b.ScrollB(outer, cv.yview, p["bg"])
     cv.configure(yscrollcommand=sb.set)
     sb.pack(side="right", fill="y")
     cv.pack(side="left", fill="both", expand=True)

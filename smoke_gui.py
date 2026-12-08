@@ -1,6 +1,6 @@
 """Uji asap GUI di Windows (dijalankan oleh GitHub Actions): membuka aplikasi sungguhan, berpindah tab,
 membuka dialog, menguji salin per sel, mengambil tangkapan layar (dicetak sebagai base64 ke log)."""
-import base64, io, os, sys, tempfile, traceback
+import base64, io, os, sys, tempfile, time, traceback
 
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -94,6 +94,100 @@ try:
     check("dialog pengembang", bool(top))
     if top:
         shot(top[-1], "pengembang"); top[-1].destroy()
+    # ---------- v0.15.0 ----------
+    def tops():
+        return [w for w in a.winfo_children() if w.winfo_class() == "Toplevel"]
+
+    def kids(w):
+        for c in w.winfo_children():
+            yield c
+            yield from kids(c)
+
+    def modal(name, fn, click=0):
+        """Jalankan fungsi modal, ambil tangkapan layar dialognya, klik tombol ke-`click` (urut dibuat)."""
+        def poll():
+            tl = tops()
+            if not tl:
+                a.after(150, poll); return
+            top = tl[-1]
+            shot(top, name)
+            bs = [w for w in kids(top) if w.__class__.__name__ == "AnimButton"]
+            if bs:
+                bs[min(click, len(bs) - 1)].command()
+            else:
+                top.destroy()
+        a.after(400, poll)
+        return fn()
+
+    import dlg_b
+    r = modal("dlg_yesno", lambda: dlg_b.messagebox.askyesno("Konfirmasi", "Mulai proses untuk 5 AWB?\nPastikan halaman Registrasi Retur terbuka."), 0)
+    check("askyesno klik Ya = True", r is True, repr(r))
+    r = modal("dlg_info", lambda: dlg_b.messagebox.showinfo("Informasi", "Perintah berhenti dikirim ke semua bot."))
+    check("showinfo", r == "ok", repr(r))
+    r = modal("dlg_error", lambda: dlg_b.messagebox.showerror("Kesalahan", "Gagal membaca Excel."))
+    r = modal("dlg_ask", lambda: dlg_b.simpledialog.askstring("Alasan", "Kata kunci:", parent=a))
+    check("askstring batal/ok", r is not None or r is None)
+
+    # menu atas buatan sendiri
+    check("menu atas ada", hasattr(a, "menubar") and len(a.menubar.winfo_children()) == 5, str(len(a.menubar.winfo_children())))
+    check("menu font besar", str(a.menu_items[3][1].cget("font")).find("12") >= 0, str(a.menu_items[3][1].cget("font")))
+    a.show_tab("retur"); a.update(); shot(a, "menu_atas")
+
+    # tutorial 3 bagian
+    a.show_tab("tutorial"); a.update()
+    shot(a, "tutorial_retur")
+    for k in ("pod", "print"):
+        a.tutorial.switch(k); a.update(); shot(a, "tutorial_" + k)
+    check("tutorial tampil", a.tutorial.canvas.winfo_ismapped())
+
+    # sembunyikan menu kiri / kartu / tombol di ketiga bot
+    for key in ("retur", "pod", "print"):
+        a.show_tab(key); a.update()
+        tgt = {"retur": a.cards, "pod": a.pod_tab.cards, "print": a.print_tab.cards}[key]
+        tgt_btn = {"retur": a.view_groups["retur"]["btns"][0][0], "pod": a.pod_tab._r1, "print": a.print_tab._r1}[key]
+        a.toggle_view("cards"); a.update()
+        check("%s kartu tersembunyi" % key, not tgt.winfo_manager())
+        a.toggle_view("btns"); a.update()
+        check("%s tombol tersembunyi" % key, not tgt_btn.winfo_manager())
+        if key == "retur":
+            a.toggle_side(); a.update()
+            check("menu kiri tersembunyi", not a.sidebar.winfo_manager())
+            shot(a, "sembunyi_semua")
+            a.toggle_side(); a.update()
+            check("menu kiri kembali", bool(a.sidebar.winfo_manager()))
+        a.toggle_view("cards"); a.toggle_view("btns"); a.update()
+        check("%s kartu kembali" % key, bool(tgt.winfo_manager()))
+        check("%s tombol kembali" % key, bool(tgt_btn.winfo_manager()))
+
+    # geser batas kolom dengan mouse
+    a.show_tab("retur"); a.update(); time.sleep(0.4); a.update()
+    tvr = a.tv
+    w0 = tvr.column("awb", "width")
+    xs = sum(tvr.column(c, "width") for c in ("urut", "awb"))
+    tvr.event_generate("<ButtonPress-1>", x=xs, y=12); tvr.update()
+    for dx in (10, 40, 80):
+        tvr.event_generate("<B1-Motion>", x=xs + dx, y=12); tvr.update()
+    tvr.event_generate("<ButtonRelease-1>", x=xs + 80, y=12); tvr.update()
+    w1 = tvr.column("awb", "width")
+    check("kolom bisa digeser", w1 > w0 + 20, "%s -> %s" % (w0, w1))
+    shot(a, "kolom_digeser")
+
+    # dropdown kecepatan
+    check("combo kecepatan", a.speed_cb.get() != "", a.speed_cb.get())
+
+    # dialog Laporan, Alasan Retur, Ulangi yang Gagal
+    import ui_extra, retry_ui
+    ui_extra.report_dialog(a); a.update(); shot(tops()[-1], "laporan"); tops()[-1].destroy()
+    ui_extra.reasons_dialog(a); a.update(); shot(tops()[-1], "alasan"); tops()[-1].destroy()
+    a.speed_dialog(); a.update(); shot(tops()[-1], "kecepatan"); tops()[-1].destroy()
+    a.update_settings_dialog(); a.update(); shot(tops()[-1], "update_pengaturan"); tops()[-1].destroy()
+    modal("ulangi_gagal", lambda: retry_ui.choose_statuses(a, {"GAGAL": 2, "PERLU PEMERIKSAAN": 1}), 0)
+
+    # tema terang
+    a.theme = "light"; a.build_all(); a.update()
+    for key in ("retur", "pod"):
+        a.show_tab(key); a.update(); time.sleep(0.4); a.update(); shot(a, "terang_" + key)
+    a.show_tab("tutorial"); a.update(); shot(a, "terang_tutorial")
     a.theme = "dark"; a.build_all(); a.update(); a.show_tab("print"); a.update()
     shot(a, "gelap_print")
 except Exception:

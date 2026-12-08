@@ -7,10 +7,14 @@ import traceback
 import webbrowser
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
 
 import about_dev
+import dlg_b
+import tutorial
 import ui_b
+import widgets_b
+from dlg_b import messagebox
 import core
 import i18n
 import uitools
@@ -29,7 +33,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.14.0"
+VERSION = "v0.15.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -66,6 +70,7 @@ def tr_note(n):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
+        dlg_b.init(self)
         self.db = DB()
         self.cfg = self.load_cfg()
         self.excel = self.cfg.get("excel", "")
@@ -84,6 +89,10 @@ class App(tk.Tk):
         self.print_state = {"items": [], "busy": False, "stop": threading.Event(), "last": "",
                             "excel": self.cfg.get("print_excel", ""), "jeda": float(self.cfg.get("print_jeda", 1.0))}
         self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
+        self.last_bot_tab = self.tab
+        v = self.cfg.get("view") or {}
+        self.view = {k: bool(v.get(k, True)) for k in ("side", "cards", "btns")}
+        self.view_groups, self.view_btns = {}, []
         self.speed_key = self.speed_default
         self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
         self.update_auto = bool(self.cfg.get("update_auto", True))
@@ -117,7 +126,7 @@ class App(tk.Tk):
         self.cfg.update({"excel": self.excel, "folder": self.folder, "lang": i18n.LANG,
                          "theme": self.theme, "speed_default": self.speed_default,
                          "update_repo": self.update_repo, "update_auto": self.update_auto,
-                         "tab": self.tab, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
+                         "tab": self.last_bot_tab, "view": self.view, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
                          "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
                          "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"]})
         try:
@@ -189,7 +198,8 @@ class App(tk.Tk):
             pass
         for m in self.menus:
             try:
-                m.configure(bg=p["field"], fg=p["fg"], activebackground=p["sel"], activeforeground=p["sel_fg"])
+                m.configure(bg=p["field"], fg=p["fg"], activebackground=p["sel"], activeforeground=p["sel_fg"],
+                            font=(self.font_family, 12))
             except Exception:
                 pass
 
@@ -218,7 +228,7 @@ class App(tk.Tk):
         return m
 
     def build_menu(self):
-        bar = self.mk_menu(self)
+        bar = None
         # Berkas
         f = self.mk_menu(bar)
         f.add_command(label=t("pick_excel"), command=self.pick_excel)
@@ -228,7 +238,7 @@ class App(tk.Tk):
         f.add_command(label=t("open_data"), command=self.open_data)
         f.add_separator()
         f.add_command(label=t("exit"), command=self.destroy)
-        bar.add_cascade(label=t("m_file"), menu=f)
+        self.menu_items = [(t("m_file"), f)]
         # Edit
         e = self.mk_menu(bar)
         e.add_command(label=t("copy"), accelerator="Ctrl+C", command=lambda: self.copy_text("sel"))
@@ -238,7 +248,7 @@ class App(tk.Tk):
         e.add_separator()
         e.add_command(label=t("select_all"), accelerator="Ctrl+A", command=self.select_all)
         e.add_command(label=t("clear_sel"), command=self.clear_selection)
-        bar.add_cascade(label=t("m_edit"), menu=e)
+        self.menu_items.append((t("m_edit"), e))
         # Proses
         pr = self.mk_menu(bar)
         pr.add_command(label=t("validate"), command=self.do_validate)
@@ -250,7 +260,7 @@ class App(tk.Tk):
         pr.add_command(label=t("resume"), command=self.do_resume)
         pr.add_command(label=t("stop"), command=self.do_stop)
         pr.add_command(label=t("kill_bot"), command=self.kill_bots)
-        bar.add_cascade(label=t("m_process"), menu=pr)
+        self.menu_items.append((t("m_process"), pr))
         # Pengaturan
         s = self.mk_menu(bar)
         lm = self.mk_menu(s)
@@ -266,7 +276,7 @@ class App(tk.Tk):
         s.add_command(label=t("rs_menu"), command=lambda: ui_extra.reasons_dialog(self))
         s.add_command(label=t("speed_menu"), command=self.speed_dialog)
         s.add_command(label=t("update_settings"), command=self.update_settings_dialog)
-        bar.add_cascade(label=t("m_settings"), menu=s)
+        self.menu_items.append((t("m_settings"), s))
         self.settings_menu = s
         # Bantuan
         h = self.mk_menu(bar)
@@ -275,8 +285,28 @@ class App(tk.Tk):
                       command=lambda: self.check_update(manual=True))
         h.add_command(label=t("about"), command=self.about_dialog)
         h.add_command(label=t("dev_title"), command=self.developer_dialog)
-        bar.add_cascade(label=t("m_help"), menu=h)
-        self.config(menu=bar)
+        self.menu_items.append((t("m_help"), h))
+        self.draw_menubar()
+
+    def draw_menubar(self):
+        """Baris menu atas buatan sendiri: gelap, huruf besar, seragam dengan sidebar."""
+        bg = ui_b.SIDE_BG
+        self.menubar = tk.Frame(self, bg=bg)
+        self.menubar.pack(side="top", fill="x")
+        for label, menu in self.menu_items:
+            lb = tk.Label(self.menubar, text=label, bg=bg, fg=ui_b.SIDE_FG, padx=16, pady=8, cursor="hand2",
+                          font=(self.font_family, 11))
+            lb.pack(side="left")
+            lb.bind("<Enter>", lambda e, w=lb: w.configure(bg=ui_b.SIDE_HOVER, fg="#ffffff"))
+            lb.bind("<Leave>", lambda e, w=lb: w.configure(bg=bg, fg=ui_b.SIDE_FG))
+            lb.bind("<ButtonRelease-1>", lambda e, w=lb, m=menu: self.open_menu(w, m))
+        tk.Frame(self, bg="#2a2d35", height=1).pack(side="top", fill="x")
+
+    def open_menu(self, widget, menu):
+        try:
+            menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            menu.grab_release()
 
     def popup_settings(self, widget):
         try:
@@ -289,15 +319,74 @@ class App(tk.Tk):
         return t("tab_" + key)
 
     def banner(self, parent, key):
-        """Judul halaman bersih dengan garis warna tab di kiri, supaya admin tahu fitur mana yang dipakai."""
+        """Judul halaman dengan garis warna bot di kiri, tombol ☰ (sembunyikan menu kiri) dan tombol sembunyikan
+        kartu / tombol di kanan."""
         p = self.pal(key)
+        fam = self.font_family
         row = tk.Frame(parent, bg=p["bg"])
-        row.pack(fill="x", padx=14, pady=(14, 2))
+        row.pack(fill="x", padx=14, pady=(10, 2))
+        mk = lambda text, cmd: AnimButton(row, text, cmd, p, "normal", font=(fam, 10), bg=p["bg"])
+        side = mk("☰", self.toggle_side)
+        side.pack(side="left", padx=(0, 10))
         tk.Frame(row, bg=p["accent"], width=5).pack(side="left", fill="y")
         lb = tk.Label(row, text="  " + self.tab_name(key), anchor="w", bg=p["bg"], fg=p["fg"],
-                      font=(self.font_family, 17, "bold"))
+                      font=(fam, 17, "bold"))
         lb.pack(side="left", fill="x")
+        if key in uitools.TABS:
+            for name, text in (("btns", t("view_btns")), ("cards", t("view_cards"))):
+                b = mk("▲ " + text, lambda n=name: self.toggle_view(n))
+                b.pack(side="right", padx=(6, 0))
+                self.view_btns.append((name, text, b))
         return lb
+
+    def reg_hide(self, key, cards, btns, anchor):
+        """Daftarkan bagian yang bisa disembunyikan di sebuah halaman bot (cards, btns = daftar widget)."""
+        grp = {"cards": [], "btns": [], "anchor": anchor}
+        for name, ws in (("cards", cards), ("btns", btns)):
+            for w in ws:
+                pk = dict(w.pack_info())
+                pk.pop("in", None)
+                grp[name].append((w, pk))
+        self.view_groups[key] = grp
+
+    def toggle_side(self):
+        self.view["side"] = not self.view["side"]
+        self.apply_view()
+        self.save_cfg()
+
+    def toggle_view(self, name):
+        self.view[name] = not self.view[name]
+        self.apply_view()
+        self.save_cfg()
+
+    def apply_view(self):
+        try:
+            if self.view["side"]:
+                if not self.sidebar.winfo_manager():
+                    self.sidebar.pack(side="left", fill="y", before=self.holder)
+            else:
+                self.sidebar.pack_forget()
+        except Exception:
+            pass
+        for grp in self.view_groups.values():
+            for name in ("cards", "btns"):
+                for w, pk in grp[name]:
+                    try:
+                        w.pack_forget()
+                    except Exception:
+                        pass
+            for name in ("cards", "btns"):
+                if self.view[name]:
+                    for w, pk in grp[name]:
+                        try:
+                            w.pack(before=grp["anchor"], **pk)
+                        except Exception:
+                            pass
+        for name, text, b in self.view_btns:
+            try:
+                b.config(text=("▲ " if self.view[name] else "▼ ") + text)
+            except Exception:
+                pass
 
     def build_tabs(self):
         self.shell = tk.Frame(self, bg=uitools.PALETTES[self.theme]["bg"])
@@ -313,18 +402,23 @@ class App(tk.Tk):
         rep = ui_b.NavButton(nav, t("nav_report"), lambda: ui_extra.report_dialog(self), self.pal(), False,
                              font=(self.font_family, 11, "bold"), icon="📊")
         rep.pack(fill="x", pady=3)
-        setb = ui_b.NavButton(nav, t("m_settings"), lambda: self.popup_settings(setb), self.pal(), False,
-                              font=(self.font_family, 11, "bold"), icon="⚙")
-        setb.pack(fill="x", pady=3)
+        tut = ui_b.NavButton(nav, t("nav_tutorial"), lambda: self.show_tab("tutorial"), self.pal("tutorial"),
+                             self.tab == "tutorial", font=(self.font_family, 11, "bold"), icon="📖")
+        tut.pack(fill="x", pady=3)
+        self.tab_btns["tutorial"] = tut
         self.holder = ttk.Frame(self.shell)
         self.holder.pack(side="left", fill="both", expand=True)
-        self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
+        self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS + ("tutorial",)}
+        self.view_groups, self.view_btns = {}, []
         self.banner(self.pages["retur"], "retur")
         self.build_body(self.pages["retur"])
         self.banner(self.pages["pod"], "pod")
         self.pod_tab = ui_pod.PodTab(self, self.pages["pod"])
         self.banner(self.pages["print"], "print")
         self.print_tab = ui_print.PrintTab(self, self.pages["print"])
+        self.banner(self.pages["tutorial"], "tutorial")
+        self.tutorial = tutorial.TutorialPage(self, self.pages["tutorial"])
+        self.apply_view()
 
     def build_soon(self, key):
         page = self.pages[key]
@@ -336,9 +430,11 @@ class App(tk.Tk):
                   style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
 
     def show_tab(self, key):
-        if key not in uitools.TABS:
+        if key not in uitools.TABS and key != "tutorial":
             key = "retur"
         self.tab = key
+        if key in uitools.TABS:
+            self.last_bot_tab = key
         for k, page in self.pages.items():
             page.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
@@ -355,6 +451,7 @@ class App(tk.Tk):
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
         top = ui_b.Flow(parent, self.pal("retur"))
         top.pack(fill="x", padx=10, pady=(8, 4))
+        self._hide_cards, self._hide_btns = [self.cards], [top]
 
         pal = self.pal("retur")
 
@@ -383,7 +480,9 @@ class App(tk.Tk):
 
         info = ttk.Frame(parent, padding=(10, 2))
         info.pack(fill="x")
-        self.speed_cb = ttk.Combobox(info, state="readonly", width=16, values=self.speed_labels())
+        self.reg_hide("retur", self._hide_cards, self._hide_btns, info)
+        self.speed_cb = widgets_b.ComboB(info, self.pal("retur"), (self.font_family, 10), self.speed_labels(), width=16,
+                                         bg=self.pal("retur")["bg"])
         self.speed_cb.current(SPEEDS.index(self.speed_key))
         self.speed_cb.bind("<<ComboboxSelected>>", self.on_speed_pick)
         self.speed_cb.pack(side="right")
@@ -404,7 +503,7 @@ class App(tk.Tk):
         card.pack(fill="both", expand=True, padx=10, pady=(2, 8))
         frame = card.inner
         self.tv = ttk.Treeview(frame, columns=COLS, show="headings", selectmode="extended")
-        vsb = ttk.Scrollbar(frame, orient="vertical", command=self.tv.yview)
+        vsb = widgets_b.ScrollB(frame, self.tv.yview, self.pal("retur")["field"])
         self.tv.configure(yscrollcommand=vsb.set)
         for c, w in zip(COLS, COL_WIDTHS):
             self.tv.column(c, width=w, anchor="w")
@@ -499,7 +598,8 @@ class App(tk.Tk):
 
     def on_press(self, e):
         region = self.tv.identify_region(e.x, e.y)
-        if region == "separator":
+        self._resizing = region == "separator"
+        if self._resizing:
             return None  # biarkan pelebaran kolom bekerja
         self.tv.focus_set()
         shift = bool(e.state & 0x0001)
@@ -524,6 +624,8 @@ class App(tk.Tk):
         return "break"
 
     def on_drag(self, e):
+        if getattr(self, "_resizing", False):
+            return None  # sedang menggeser batas kolom
         row, col = self._row_at(e.y), self._col_at(e.x)
         if row is not None and col is not None and 0 <= col < len(COLS):
             self.sel.extend(row, col)
@@ -614,9 +716,11 @@ class App(tk.Tk):
 
     def speed_dialog(self):
         dlg = self.make_dialog(t("speed_title"))
-        body = ttk.Frame(dlg, padding=16)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=t("speed_hint"), wraplength=380, justify="left").pack(anchor="w", pady=(0, 10))
+        pal, fam = self.pal(), self.font_family
+        body = tk.Frame(dlg, bg=pal["bg"])
+        body.pack(fill="both", expand=True, padx=24, pady=20)
+        tk.Label(body, text=t("speed_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 11), wraplength=420,
+                 justify="left").pack(anchor="w", pady=(0, 10))
         cur = tk.StringVar(value=self.speed_key)
         stars = {}
 
@@ -635,15 +739,15 @@ class App(tk.Tk):
             self.sync_speed_cb()
 
         for k in SPEEDS:
-            row = ttk.Frame(body)
+            row = tk.Frame(body, bg=pal["bg"])
             row.pack(fill="x", pady=2)
-            ttk.Radiobutton(row, text=t("sp_" + k), variable=cur, value=k, command=lambda k=k: pick(k)).pack(side="left")
-            b = ttk.Button(row, width=3, style="Star.TButton", command=lambda k=k: make_default(k))
+            widgets_b.radio(row, pal, (fam, 11), t("sp_" + k), cur, k, lambda k=k: pick(k)).pack(side="left")
+            b = AnimButton(row, "☆", lambda k=k: make_default(k), pal, "normal", font=(fam, 12))
             b.pack(side="right")
             stars[k] = b
         draw()
-        ttk.Label(body, text=t("star_note"), style="Hint.TLabel").pack(anchor="w", pady=(10, 0))
-        ttk.Button(body, text=t("close"), command=dlg.destroy).pack(anchor="e", pady=(12, 0))
+        tk.Label(body, text=t("star_note"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10)).pack(anchor="w", pady=(10, 0))
+        AnimButton(body, t("close"), dlg.destroy, pal, "accent", font=(fam, 10)).pack(anchor="e", pady=(14, 0))
         self.center(dlg)
 
     # ---------- Tentang Aplikasi ----------
@@ -734,18 +838,20 @@ class App(tk.Tk):
 
     def update_dialog(self, info):
         dlg = self.make_dialog(t("check_update"))
-        body = ttk.Frame(dlg, padding=18)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=t("up_new", info["tag"], VERSION), style="Title.TLabel", wraplength=460,
-                  justify="left").pack(anchor="w")
+        pal, fam = self.pal(), self.font_family
+        body = tk.Frame(dlg, bg=pal["bg"])
+        body.pack(fill="both", expand=True, padx=24, pady=20)
+        tk.Label(body, text=t("up_new", info["tag"], VERSION), bg=pal["bg"], fg=pal["fg"], font=(fam, 15, "bold"),
+                 wraplength=480, justify="left").pack(anchor="w")
         notes = (info.get("notes") or "").strip()
         if notes:
-            ttk.Label(body, text=t("up_notes"), style="Hint.TLabel").pack(anchor="w", pady=(10, 2))
-            ttk.Label(body, text=notes[:900], wraplength=460, justify="left").pack(anchor="w")
-        pb = ttk.Progressbar(body, maximum=100)
-        lbl = ttk.Label(body, text="", style="Hint.TLabel")
-        bt = ttk.Frame(body)
-        bt.pack(fill="x", pady=(16, 0))
+            tk.Label(body, text=t("up_notes"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10)).pack(anchor="w", pady=(12, 2))
+            tk.Label(body, text=notes[:900], bg=pal["bg"], fg=pal["fg"], font=(fam, 10), wraplength=480,
+                     justify="left").pack(anchor="w")
+        pb = ui_b.ProgressCard(body, pal, fam)
+        pb.config(maximum=100, value=0)
+        bt = tk.Frame(body, bg=pal["bg"])
+        bt.pack(fill="x", pady=(18, 0))
         state = {"busy": False}
 
         def go():
@@ -759,14 +865,13 @@ class App(tk.Tk):
             if not info.get("asset_url"):
                 return messagebox.showwarning(t("check_update"), t("up_no_asset"))
             state["busy"] = True
-            b_ok.config(state="disabled")
-            pb.pack(fill="x", pady=(12, 0), before=bt)
-            lbl.pack(anchor="w", before=bt)
+            b_ok.set_enabled(False)
+            pb.pack(fill="x", pady=(14, 0), before=bt)
             dest = os.path.join(core.DATA_DIR, "update", "JT_Retur_baru.exe")
 
             def prog(done, total):
                 pct = int(done * 100 / total) if total else 0
-                self.after(0, lambda: (pb.config(value=pct), lbl.config(text=t("up_downloading", pct))))
+                self.after(0, lambda: (pb.config(value=pct), pb.set_text(t("up_downloading", pct))))
 
             def work():
                 try:
@@ -780,7 +885,7 @@ class App(tk.Tk):
         def finish(path, err):
             state["busy"] = False
             if err:
-                b_ok.config(state="normal")
+                b_ok.set_enabled(True)
                 return messagebox.showerror(t("check_update"), t("up_dl_fail", err))
             if messagebox.askyesno(t("check_update"), t("up_done_confirm")):
                 try:
@@ -800,24 +905,27 @@ class App(tk.Tk):
                 self.destroy()
                 os._exit(0)  # pastikan tidak ada thread yang menahan file EXE
             else:
-                b_ok.config(state="normal")
+                b_ok.set_enabled(True)
 
         ok_label = t("up_install") if updater.is_frozen() else t("up_open_page")
-        b_ok = ttk.Button(bt, text=ok_label, style="Accent.TButton", command=go)
+        b_ok = AnimButton(bt, ok_label, go, pal, "accent", font=(fam, 10))
         b_ok.pack(side="right")
-        ttk.Button(bt, text=t("up_later"), command=dlg.destroy).pack(side="right", padx=6)
+        AnimButton(bt, t("up_later"), dlg.destroy, pal, "normal", font=(fam, 10)).pack(side="right", padx=8)
         self.center(dlg)
 
     def update_settings_dialog(self):
         dlg = self.make_dialog(t("update_settings"))
-        body = ttk.Frame(dlg, padding=18)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=t("update_repo")).pack(anchor="w")
+        pal, fam = self.pal(), self.font_family
+        body = tk.Frame(dlg, bg=pal["bg"])
+        body.pack(fill="both", expand=True, padx=24, pady=20)
+        tk.Label(body, text=t("update_repo"), bg=pal["bg"], fg=pal["fg"], font=(fam, 11, "bold")).pack(anchor="w")
         v_repo = tk.StringVar(value=self.update_repo)
-        ttk.Entry(body, textvariable=v_repo, width=46).pack(anchor="w", pady=(4, 2))
-        ttk.Label(body, text=t("update_repo_hint"), style="Hint.TLabel", wraplength=400, justify="left").pack(anchor="w")
+        box, _en = widgets_b.entry_b(body, pal, (fam, 11), v_repo, width=46)
+        box.pack(fill="x", pady=(6, 4))
+        tk.Label(body, text=t("update_repo_hint"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), wraplength=440,
+                 justify="left").pack(anchor="w")
         v_auto = tk.BooleanVar(value=self.update_auto)
-        ttk.Checkbutton(body, text=t("update_auto"), variable=v_auto).pack(anchor="w", pady=(10, 0))
+        widgets_b.check(body, pal, (fam, 11), t("update_auto"), v_auto).pack(anchor="w", pady=(12, 0))
 
         def save():
             repo = v_repo.get().strip()
@@ -828,10 +936,10 @@ class App(tk.Tk):
             dlg.destroy()
             self.log(t("up_saved"))
 
-        bt = ttk.Frame(body)
-        bt.pack(fill="x", pady=(14, 0))
-        ttk.Button(bt, text=t("cancel"), command=dlg.destroy).pack(side="right")
-        ttk.Button(bt, text=t("save"), style="Accent.TButton", command=save).pack(side="right", padx=6)
+        bt = tk.Frame(body, bg=pal["bg"])
+        bt.pack(fill="x", pady=(18, 0))
+        AnimButton(bt, t("save"), save, pal, "accent", font=(fam, 10)).pack(side="right")
+        AnimButton(bt, t("cancel"), dlg.destroy, pal, "normal", font=(fam, 10)).pack(side="right", padx=8)
         self.center(dlg)
 
     # ---------- tombol ----------

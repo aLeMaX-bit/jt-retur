@@ -2,11 +2,14 @@
 import os
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+
+from dlg_b import messagebox
 
 import core
 import resi as R
 import ui_b
+import widgets_b
 import uitools
 import retry_ui
 import wa_pod
@@ -51,9 +54,11 @@ class PodTab:
         hint = ttk.Label(pg, text=t("pod_hint"), style="Hint.TLabel", wraplength=700, justify="left",
                          padding=(10, 8, 10, 2))
         hint.pack(fill="x")
+        self._hint = hint
         hint.bind("<Configure>", lambda e, w=hint: w.configure(wraplength=max(300, e.width - 24)))
         r1 = ui_b.Flow(pg, self.app.pal("pod"))
         r1.pack(fill="x", padx=10, pady=(4, 2))
+        self._r1 = r1
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("pod_pick_folder"), self.pick_folder)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
@@ -70,18 +75,22 @@ class PodTab:
         self.btn(r2, t("pod_foto_diag"), self.foto_diag)
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
         info.pack(fill="x")
-        self.cb = ttk.Combobox(info, state="readonly", width=16, values=[t(k) for k, _ in PACES])
+        self.reg_hide_now(info)
+        self.cb = widgets_b.ComboB(info, self.app.pal("pod"), (self.app.font_family, 10), [t(k) for k, _ in PACES],
+                                   width=16, bg=self.app.pal("pod")["bg"])
         self.cb.current(self.pace_index())
         self.cb.bind("<<ComboboxSelected>>", self.on_pace)
         self.cb.pack(side="right")
         ttk.Label(info, text=t("pod_pace")).pack(side="right", padx=(0, 6))
         pbox, self.lbl_path = ui_b.path_box(info, self.app.pal("pod"), self.app.font_family)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        g = ttk.Frame(pg, padding=(10, 0, 10, 0))
-        g.pack(fill="x")
-        self.lbl_group = ttk.Label(g, text="", style="Hint.TLabel")
+        pp = self.app.pal("pod")
+        g = tk.Frame(pg, bg=pp["bg"])
+        g.pack(fill="x", padx=10, pady=(6, 0))
+        self.lbl_group = tk.Label(g, text="", bg=pp["bg"], fg=pp["sub"], font=(self.app.font_family, 10))
         self.lbl_group.pack(side="left")
         self.btn(g, t("pod_reset_group"), self.reset_group)
+        g.winfo_children()[-1].pack_configure(padx=(12, 0))
         self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
         self.prog = ui_b.ProgressCard(pg, self.app.pal("pod"), self.app.font_family)
         self.prog.pack(fill="x", padx=10, pady=(4, 4))
@@ -92,7 +101,7 @@ class PodTab:
         card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
         fr = card.inner
         self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
-        sb = ttk.Scrollbar(fr, orient="vertical", command=self.tv.yview)
+        sb = widgets_b.ScrollB(fr, self.tv.yview, self.app.pal("pod")["field"])
         self.tv.configure(yscrollcommand=sb.set)
         for c, k, w in zip(COLS, COL_KEYS, (50, 170, 210, 460)):
             self.tv.heading(c, text=t(k), anchor="w")
@@ -101,6 +110,9 @@ class PodTab:
         sb.pack(side="right", fill="y")
         self.cell = retry_ui.attach_copy(self.app, self.tv, self.log)
         self.chips = ui_b.ChipLayer(self.tv, 2, self.app.font_family, self.cell.on_press)
+
+    def reg_hide_now(self, anchor):
+        self.app.reg_hide("pod", [self.cards], [self._hint, self._r1], anchor)
 
     # ------------------------------------------------------------------- data
     def pace_index(self):

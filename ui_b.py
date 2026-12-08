@@ -16,6 +16,15 @@ RED = "#ff7b7b"
 TRACK = "#33363e"
 
 
+def is_light(color):
+    """True bila warna '#rrggbb' terang (tema terang)."""
+    try:
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+        return (r * 299 + g * 587 + b * 114) / 1000 > 140
+    except Exception:
+        return False
+
+
 class RoundBox(tk.Canvas):
     """Kartu bulat. Isi ditaruh di self.inner. fit=True: tinggi mengikuti isi."""
 
@@ -124,7 +133,8 @@ class StatCards(tk.Frame):
     def __init__(self, parent, pal, labels, font_family="Segoe UI"):
         super().__init__(parent, bg=pal["bg"])
         self.vals = []
-        colors = (pal["fg"], GREEN, RED, pal["sub"])
+        light = is_light(pal["field"])
+        colors = (pal["fg"], "#16a34a" if light else GREEN, "#dc2626" if light else RED, pal["sub"])
         for i, (cap, col) in enumerate(zip(labels, colors)):
             box = RoundBox(self, pal["field"], pal["bg"], radius=18, pad=14, fit=True)
             box.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 10, 0))
@@ -178,7 +188,8 @@ class ProgressCard(tk.Frame):
             return
         self.bar.delete("all")
         h = 12
-        round_rect(self.bar, 0, 0, w - 1, h - 1, 6, fill=TRACK, outline=TRACK)
+        track = uitools.lerp_hex(self.pal["field"], self.pal["sub"], 0.25) if is_light(self.pal["field"]) else TRACK
+        round_rect(self.bar, 0, 0, w - 1, h - 1, 6, fill=track, outline=track)
         frac = max(0.0, min(1.0, self.val / self.max))
         fw = int((w - 1) * frac)
         if fw >= 8:
@@ -238,12 +249,22 @@ CHIP_GREEN = ("#173a26", "#4ade80")
 CHIP_RED = ("#4a1f22", "#ff7b7b")
 CHIP_YELLOW = ("#4a3a12", "#fbbf24")
 CHIP_GREY = ("#33363e", "#9aa0ac")
+CHIP_GREEN_L = ("#d6f5e0", "#15803d")
+CHIP_RED_L = ("#fde0e0", "#b91c1c")
+CHIP_YELLOW_L = ("#fdf0c8", "#a16207")
+CHIP_GREY_L = ("#e5e7eb", "#4b5563")
+_LIGHT_OF = {CHIP_GREEN: CHIP_GREEN_L, CHIP_RED: CHIP_RED_L, CHIP_YELLOW: CHIP_YELLOW_L, CHIP_GREY: CHIP_GREY_L}
 _GOOD = ("TERCETAK", "BERHASIL", "DIUNDUH", "SUDAH ADA", "UJI COBA OK", "PRINTED", "SUCCESS", "DOWNLOADED", "OK")
 _BAD = ("TIDAK", "GAGAL", "DUPLIKAT", "ALASAN", "FOTO", "FAIL", "NOT FOUND", "DUPLICATE", "INVALID", "ERROR")
 _WARN = ("PROSES", "PERIKSA", "PERLU", "CHECK", "PROCESSING", "STOP")
 
 
-def chip_colors(status):
+def chip_colors(status, light=False):
+    c = _chip_colors(status)
+    return _LIGHT_OF[c] if light else c
+
+
+def _chip_colors(status):
     s = (status or "").upper()
     if s.startswith("BELUM") or "PENDING" in s or not s:
         return CHIP_GREY
@@ -298,7 +319,7 @@ class ChipLayer:
                 txt = str(tv.set(iid, cname))
                 if not txt:
                     continue
-                bgc, fgc = chip_colors(txt)
+                bgc, fgc = chip_colors(txt, is_light(self._row_bg()))
                 x, y, w, h = bb
                 if y < 0:
                     continue

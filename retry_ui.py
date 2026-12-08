@@ -9,24 +9,28 @@ from i18n import t
 def choose_statuses(app, counts, title=None):
     """counts: {status: jumlah}. Tampilkan kotak centang per jenis kegagalan. Return daftar status terpilih
     atau None bila dibatalkan."""
+    import widgets_b
+    from anim import AnimButton
     dlg = app.make_dialog(title or t("retry_title"))
-    body = ttk.Frame(dlg, padding=16)
-    body.pack(fill="both", expand=True)
-    ttk.Label(body, text=t("retry_hint"), wraplength=380, justify="left").pack(anchor="w", pady=(0, 8))
+    pal, fam = app.pal(), app.font_family
+    body = tk.Frame(dlg, bg=pal["bg"])
+    body.pack(fill="both", expand=True, padx=24, pady=20)
+    tk.Label(body, text=t("retry_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 11), wraplength=420,
+             justify="left").pack(anchor="w", pady=(0, 10))
     vars_ = {}
     for st, n in counts.items():
         v = tk.BooleanVar(value=False)
         vars_[st] = v
-        ttk.Checkbutton(body, text="%s  (%d)" % (st, n), variable=v).pack(anchor="w", pady=2)
+        widgets_b.check(body, pal, (fam, 11), "%s  (%d)" % (st, n), v).pack(anchor="w", pady=2)
     res = {"v": None}
 
     def ok():
         res["v"] = [s for s, v in vars_.items() if v.get()]
         dlg.destroy()
-    bt = ttk.Frame(body)
-    bt.pack(fill="x", pady=(14, 0))
-    ttk.Button(bt, text=t("retry_go"), style="Accent.TButton", command=ok).pack(side="right")
-    ttk.Button(bt, text=t("cancel"), command=dlg.destroy).pack(side="right", padx=6)
+    bt = tk.Frame(body, bg=pal["bg"])
+    bt.pack(fill="x", pady=(18, 0))
+    AnimButton(bt, t("retry_go"), ok, pal, "accent", font=(fam, 10)).pack(side="right")
+    AnimButton(bt, t("cancel"), dlg.destroy, pal, "normal", font=(fam, 10)).pack(side="right", padx=8)
     app.center(dlg)
     dlg.grab_set()
     dlg.wait_window()

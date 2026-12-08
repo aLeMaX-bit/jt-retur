@@ -1,22 +1,27 @@
-"""Dialog tambahan v0.8.2: Alasan Retur dan Ekspor Laporan."""
+"""Dialog tambahan: Alasan Retur dan Ekspor Laporan (gaya tampilan B)."""
 import datetime as dt
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox, simpledialog
+from tkinter import ttk, filedialog
 
+import about_dev
 import core
 import reasons
 import uitools
+import widgets_b
 from anim import AnimButton
+from dlg_b import messagebox, simpledialog
 from i18n import t
+from ui_b import RoundBox
 
 
-def _tree(parent, cols, widths, height=8):
-    fr = ttk.Frame(parent)
+def _tree(parent, cols, widths, height=8, pal=None):
+    """Tabel dengan scrollbar bulat. pal = palet untuk warna latar scrollbar."""
+    fr = tk.Frame(parent, bg=pal["field"])
     tv = ttk.Treeview(fr, columns=[c for c, _ in cols], show="headings", height=height, selectmode="extended")
-    sb = ttk.Scrollbar(fr, orient="vertical", command=tv.yview)
+    sb = widgets_b.ScrollB(fr, tv.yview, pal["field"])
     tv.configure(yscrollcommand=sb.set)
     for (c, title), w in zip(cols, widths):
-        tv.heading(c, text=title)
+        tv.heading(c, text=title, anchor="w")
         tv.column(c, width=w, anchor="w")
     tv.pack(side="left", fill="both", expand=True)
     sb.pack(side="right", fill="y")
@@ -24,54 +29,75 @@ def _tree(parent, cols, widths, height=8):
 
 
 def _btn(app, parent, text, cmd, kind="normal"):
-    b = AnimButton(parent, text, cmd, app.pal(), kind, font=(app.font_family, 10))
-    b.pack(side="left", padx=(0, 6))
+    pal = app.pal()
+    b = AnimButton(parent, text, cmd, pal, kind, font=(app.font_family, 10), bg=pal["field"])
+    b.pack(side="left", padx=(0, 8))
     return b
+
+
+def _card(parent, pal, pad=14, fit=False):
+    box = RoundBox(parent, pal["field"], pal["bg"], radius=18, pad=pad, fit=fit)
+    return box, box.inner
+
+
+def _lbl(parent, text, pal, fam, bold=False, sub=False, wrap=0, size=10):
+    kw = {"wraplength": wrap} if wrap else {}
+    return tk.Label(parent, text=text, bg=pal["field"] if parent.cget("bg") == pal["field"] else pal["bg"],
+                    fg=pal["sub"] if sub else pal["fg"], anchor="w", justify="left",
+                    font=(fam, size, "bold" if bold else "normal"), **kw)
 
 
 def reasons_dialog(app):
     cfg = reasons.load()
+    pal, fam = app.pal(), app.font_family
     dlg = tk.Toplevel(app)
+    try:
+        about_dev.set_icon(dlg)
+    except Exception:
+        pass
     dlg.title(t("rs_title"))
-    dlg.configure(bg=app.pal()["bg"])
+    dlg.configure(bg=pal["bg"])
     dlg.transient(app)
-    dlg.geometry("900x720")
+    dlg.geometry("1000x820")
+    dlg.minsize(860, 640)
     excel_items = []   # alasan unik dari Excel
     persist = lambda: reasons.save(cfg)
 
-    ttk.Label(dlg, text=t("rs_hint"), style="Hint.TLabel", wraplength=860, justify="left").pack(
-        fill="x", padx=12, pady=(10, 4))
+    tk.Label(dlg, text=t("rs_hint"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=940).pack(fill="x", padx=18, pady=(14, 6))
 
-    mid = ttk.Frame(dlg)
-    mid.pack(fill="both", expand=True, padx=12)
+    mid = tk.Frame(dlg, bg=pal["bg"])
+    mid.pack(fill="both", expand=True, padx=18)
     mid.columnconfigure(0, weight=1, uniform="a")
     mid.columnconfigure(2, weight=1, uniform="a")
     mid.rowconfigure(0, weight=1)
 
-    left = ttk.Frame(mid)
-    left.grid(row=0, column=0, sticky="nsew")
-    ttk.Label(left, text=t("rs_excel_col")).pack(anchor="w")
-    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 8)
-    f1.pack(fill="both", expand=True, pady=4)
-    lb = ttk.Frame(left)
+    cl, left = _card(mid, pal)
+    cl.grid(row=0, column=0, sticky="nsew")
+    tk.Label(left, text=t("rs_excel_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
+    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 6, pal)
+    f1.pack(fill="both", expand=True, pady=8)
+    lb = tk.Frame(left, bg=pal["field"])
     lb.pack(fill="x")
 
-    center = ttk.Frame(mid)
-    center.grid(row=0, column=1, padx=8)
+    center = tk.Frame(mid, bg=pal["bg"])
+    center.grid(row=0, column=1, padx=10)
 
-    right = ttk.Frame(mid)
-    right.grid(row=0, column=2, sticky="nsew")
-    ttk.Label(right, text=t("rs_jms_col")).pack(anchor="w")
-    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 8)
-    f2.pack(fill="both", expand=True, pady=4)
-    rb = ttk.Frame(right)
+    cr, right = _card(mid, pal)
+    cr.grid(row=0, column=2, sticky="nsew")
+    tk.Label(right, text=t("rs_jms_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
+    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 6, pal)
+    f2.pack(fill="both", expand=True, pady=8)
+    rb = tk.Frame(right, bg=pal["field"])
     rb.pack(fill="x")
 
-    ttk.Label(dlg, text=t("rs_pairs")).pack(anchor="w", padx=12, pady=(8, 0))
-    f3, tv_p = _tree(dlg, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 7)
-    f3.pack(fill="both", expand=True, padx=12, pady=4)
-    pb = ttk.Frame(dlg)
-    pb.pack(fill="x", padx=12)
+    cp, pairc = _card(dlg, pal)
+    cp.pack(fill="both", expand=True, padx=18, pady=(10, 0))
+    tk.Label(pairc, text=t("rs_pairs"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
+    f3, tv_p = _tree(pairc, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 5, pal)
+    f3.pack(fill="both", expand=True, pady=8)
+    pb = tk.Frame(pairc, bg=pal["field"])
+    pb.pack(fill="x")
 
     # ---- tabel
     def fill_x():
@@ -258,10 +284,12 @@ def reasons_dialog(app):
     def refresh_combos():
         for c in combos:
             c.configure(values=cfg["jms_options"])
+            c._draw()
 
     def make_box(title, mode_key, jms_key, note=False):
-        lf = ttk.LabelFrame(dlg, text=title, padding=8)
-        lf.pack(fill="x", padx=12, pady=(6, 0))
+        card, lf = _card(dlg, pal, 12, True)
+        card.pack(fill="x", padx=18, pady=(10, 0))
+        tk.Label(lf, text=title, bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
         v = tk.StringVar(value=cfg[mode_key])
         vj = tk.StringVar(value=cfg[jms_key])
 
@@ -269,21 +297,22 @@ def reasons_dialog(app):
             cfg[mode_key] = v.get()
             cfg[jms_key] = vj.get()
             persist()
-        ttk.Radiobutton(lf, text=t("rs_m_skip"), variable=v, value="skip", command=changed).pack(anchor="w")
-        row = ttk.Frame(lf)
+        r = lambda parent, text, val: widgets_b.radio(parent, pal, (fam, 10), text, v, val, changed, bg=pal["field"])
+        r(lf, t("rs_m_skip"), "skip").pack(anchor="w")
+        row = tk.Frame(lf, bg=pal["field"])
         row.pack(anchor="w", fill="x")
-        ttk.Radiobutton(row, text=t("rs_m_default"), variable=v, value="default", command=changed).pack(side="left")
-        cb = ttk.Combobox(row, textvariable=vj, values=cfg["jms_options"], state="readonly", width=42)
+        r(row, t("rs_m_default"), "default").pack(side="left")
+        cb = widgets_b.ComboB(row, pal, (fam, 10), cfg["jms_options"], width=42, textvariable=vj, bg=pal["field"])
         cb.bind("<<ComboboxSelected>>", changed)
-        cb.pack(side="left", padx=6)
+        cb.pack(side="left", padx=8, pady=2)
         combos.append(cb)
-        ttk.Radiobutton(lf, text=t("rs_m_stop"), variable=v, value="stop", command=changed).pack(anchor="w")
+        r(lf, t("rs_m_stop"), "stop").pack(anchor="w")
         boxes[mode_key] = (v, vj, mode_key, jms_key)
 
     make_box(t("rs_empty_box"), "empty_mode", "empty_jms")
     make_box(t("rs_unknown_box"), "unknown_mode", "unknown_jms")
-    ttk.Label(dlg, text=t("rs_default_note"), style="Hint.TLabel", wraplength=860, justify="left").pack(
-        fill="x", padx=12, pady=(4, 0))
+    tk.Label(dlg, text=t("rs_default_note"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=940).pack(fill="x", padx=18, pady=(8, 0))
 
     def sync_modes():
         for v, vj, mk, jk in boxes.values():
@@ -291,9 +320,9 @@ def reasons_dialog(app):
             vj.set(cfg[jk])
         refresh_combos()
 
-    bot = ttk.Frame(dlg)
-    bot.pack(fill="x", padx=12, pady=10)
-    b = AnimButton(bot, t("rs_close"), dlg.destroy, app.pal(), "accent", font=(app.font_family, 10))
+    bot = tk.Frame(dlg, bg=pal["bg"])
+    bot.pack(fill="x", padx=18, pady=14)
+    b = AnimButton(bot, t("rs_close"), dlg.destroy, pal, "accent", font=(fam, 10), bg=pal["bg"])
     b.pack(side="right")
 
     fill_x()
@@ -303,9 +332,11 @@ def reasons_dialog(app):
 
 # ---------------------------------------------------------------- laporan
 def report_dialog(app):
+    pal, fam = app.pal(), app.font_family
     dlg = app.make_dialog(t("rp_title"))
-    pad = ttk.Frame(dlg, padding=14)
-    pad.pack(fill="both", expand=True)
+    wrap = tk.Frame(dlg, bg=pal["bg"])
+    wrap.pack(fill="both", expand=True, padx=22, pady=18)
+    tk.Frame(wrap, bg=pal["bg"], width=520, height=1).pack()
 
     today = dt.date.today()
     cnt = dict(core.report_dates(app.db))
@@ -314,9 +345,19 @@ def report_dialog(app):
     mode = tk.StringVar(value="today")
     only_excel = tk.BooleanVar(value=bool(app.items))
     hide_belum = tk.BooleanVar(value=True)
-    lbl = ttk.Label(pad, text="", style="Hint.TLabel")
+    lst_dates = [d for d, _ in core.report_dates(app.db)]
 
-    ttk.Label(pad, text=t("rp_when")).pack(anchor="w")
+    # judul
+    head = tk.Frame(wrap, bg=pal["bg"])
+    head.pack(fill="x", pady=(0, 12))
+    tk.Frame(head, bg=pal["accent"], width=5).pack(side="left", fill="y")
+    tk.Label(head, text="  " + t("rp_title"), bg=pal["bg"], fg=pal["fg"], font=(fam, 17, "bold")).pack(side="left")
+
+    # kartu 1: kapan
+    c1, in1 = _card(wrap, pal, 16, True)
+    c1.pack(fill="x")
+    tk.Label(in1, text=t("rp_when").upper(), bg=pal["field"], fg=pal["accent"], font=(fam, 10, "bold"),
+             anchor="w").pack(fill="x", pady=(0, 6))
 
     def selected_dates():
         if mode.get() == "all":
@@ -325,7 +366,7 @@ def report_dialog(app):
             return {day(today)}
         if mode.get() == "yesterday":
             return {day(today - dt.timedelta(days=1))}
-        return {lst_dates[i] for i in lb.curselection()}
+        return {lst_dates[int(i)] for i in tv.selection()}
 
     def awb_filter():
         if not only_excel.get():
@@ -337,27 +378,44 @@ def report_dialog(app):
         except Exception:
             return set()
 
+    big = {}
+
     def preview(*_):
         rows = core.select_rows(app.db, selected_dates(), awb_filter(), hide_belum.get())
-        lbl.config(text=t("rp_preview", len(rows)))
+        big["lbl"].config(text=str(len(rows)))
         return rows
 
+    R = lambda parent, text, val: widgets_b.radio(parent, pal, (fam, 11), text, mode, val, preview, bg=pal["field"])
     for key, label in (("today", t("rp_today")), ("yesterday", t("rp_yesterday"))):
         d = today if key == "today" else today - dt.timedelta(days=1)
-        ttk.Radiobutton(pad, text=t("rp_count", label, cnt.get(day(d), 0)), variable=mode, value=key,
-                        command=preview).pack(anchor="w")
-    ttk.Radiobutton(pad, text=t("rp_pick"), variable=mode, value="pick", command=preview).pack(anchor="w")
-    lst_dates = [d for d, _ in core.report_dates(app.db)]
-    lb = tk.Listbox(pad, selectmode="extended", height=6, exportselection=False)
-    for d in lst_dates:
-        lb.insert("end", t("rp_count", d, cnt[d]))
-    lb.pack(fill="x", padx=22, pady=(2, 4))
-    lb.bind("<<ListboxSelect>>", lambda e: (mode.set("pick"), preview()))
-    ttk.Radiobutton(pad, text=t("rp_all"), variable=mode, value="all", command=preview).pack(anchor="w")
-    ttk.Separator(pad).pack(fill="x", pady=8)
-    ttk.Checkbutton(pad, text=t("rp_only_excel"), variable=only_excel, command=preview).pack(anchor="w")
-    ttk.Checkbutton(pad, text=t("rp_hide_belum"), variable=hide_belum, command=preview).pack(anchor="w")
-    lbl.pack(anchor="w", pady=(8, 8))
+        R(in1, t("rp_count", label, cnt.get(day(d), 0)), key).pack(anchor="w")
+    R(in1, t("rp_pick"), "pick").pack(anchor="w")
+    box = tk.Frame(in1, bg=pal["field"])
+    box.pack(fill="x", padx=(28, 0), pady=(2, 4))
+    tv = ttk.Treeview(box, columns=("d",), show="tree", height=4, selectmode="extended")
+    tv.column("#0", width=300, anchor="w")
+    sb = widgets_b.ScrollB(box, tv.yview, pal["field"])
+    tv.configure(yscrollcommand=sb.set)
+    for i, d in enumerate(lst_dates):
+        tv.insert("", "end", iid=str(i), text=t("rp_count", d, cnt[d]))
+    tv.pack(side="left", fill="x", expand=True)
+    sb.pack(side="right", fill="y")
+    tv.bind("<<TreeviewSelect>>", lambda e: (mode.set("pick"), preview()))
+    R(in1, t("rp_all"), "all").pack(anchor="w")
+
+    # kartu 2: isi laporan
+    c2, in2 = _card(wrap, pal, 16, True)
+    c2.pack(fill="x", pady=(10, 0))
+    C = lambda text, var: widgets_b.check(in2, pal, (fam, 11), text, var, preview, bg=pal["field"])
+    C(t("rp_only_excel"), only_excel).pack(anchor="w")
+    C(t("rp_hide_belum"), hide_belum).pack(anchor="w")
+
+    # kartu 3: jumlah isi laporan
+    c3, in3 = _card(wrap, pal, 16, True)
+    c3.pack(fill="x", pady=(10, 0))
+    tk.Label(in3, text=t("rp_big"), bg=pal["field"], fg=pal["sub"], font=(fam, 10), anchor="w").pack(fill="x")
+    big["lbl"] = tk.Label(in3, text="0", bg=pal["field"], fg=pal["accent"], font=(fam, 28, "bold"), anchor="w")
+    big["lbl"].pack(fill="x")
 
     def make():
         rows = preview()
@@ -375,10 +433,9 @@ def report_dialog(app):
         messagebox.showinfo(t("report_title"), t("report_saved", p), parent=dlg)
         dlg.destroy()
 
-    row = ttk.Frame(pad)
-    row.pack(fill="x")
-    pal = app.pal()
-    AnimButton(row, t("rp_make"), make, pal, "accent", font=(app.font_family, 10)).pack(side="left")
-    AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(app.font_family, 10)).pack(side="left", padx=8)
+    row = tk.Frame(wrap, bg=pal["bg"])
+    row.pack(fill="x", pady=(16, 0))
+    AnimButton(row, t("rp_make"), make, pal, "accent", font=(fam, 11, "bold"), bg=pal["bg"]).pack(side="left")
+    AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 11), bg=pal["bg"]).pack(side="left", padx=10)
     preview()
     app.center(dlg)

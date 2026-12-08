@@ -52,7 +52,8 @@ class CellCopy:
     # ---------- mouse ----------
     def on_press(self, e):
         region = self.tv.identify_region(e.x, e.y)
-        if region == "separator":
+        self._resizing = region == "separator"
+        if self._resizing:
             return None  # pelebaran kolom tetap bekerja
         self.tv.focus_set()
         shift = bool(e.state & 0x0001)
@@ -72,6 +73,8 @@ class CellCopy:
         return "break"
 
     def on_drag(self, e):
+        if getattr(self, "_resizing", False):
+            return None  # sedang menggeser batas kolom
         row, col = self._row_at(e.y), self._col_at(e.x)
         if row is not None and col is not None and 0 <= col < len(self.cols):
             self.sel.extend(row, col)

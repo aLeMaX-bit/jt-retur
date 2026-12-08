@@ -157,6 +157,32 @@ def select_rows(db, dates=None, awbs=None, hide_belum=False):
     return out
 
 
+def _style_sheet(ws, header=True, wrap_col=None, max_width=70):
+    """Lebar kolom menyesuaikan isi terpanjang (tidak terpotong), judul tebal, teks panjang dilipat."""
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    for col in ws.columns:
+        longest = 0
+        for c in col:
+            v = "" if c.value is None else str(c.value)
+            longest = max(longest, max((len(x) for x in v.split("\n")), default=0))
+        width = min(max(longest + 3, 10), max_width)
+        ws.column_dimensions[get_column_letter(col[0].column)].width = width
+    if header:
+        fill = PatternFill("solid", fgColor="DDE7F3")
+        for c in ws[1]:
+            c.font = Font(bold=True)
+            c.fill = fill
+        ws.freeze_panes = "A2"
+    else:
+        for c in ws["A"]:
+            c.font = Font(bold=True)
+    if wrap_col:
+        for row in ws.iter_rows(min_row=2):
+            cell = row[wrap_col - 1]
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+
+
 def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
     rows = select_rows(db, dates, awbs, hide_belum)
     wb = Workbook()
@@ -171,6 +197,8 @@ def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
     d.append(["No", "AWB", "Alasan Excel", "Status", "Keterangan", "Waktu proses"])
     for n, r in enumerate(rows, 1):
         d.append([n] + list(r[1:]))
+    _style_sheet(s, header=False, wrap_col=None)
+    _style_sheet(d, header=True, wrap_col=5)
     if dates and len(dates) == 1:
         tag = sorted(dates)[0]
     elif dates:

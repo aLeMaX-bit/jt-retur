@@ -20,8 +20,9 @@ TAB_COLORS = {
                       sel_fg="#5b0a0a", accent="#d71920", accent_hi="#ef4444", border="#f3b9b9", glow="#ff5a5f"),
         "pod": dict(bg="#f1fbf3", btn="#dcf5e2", btn_active="#bfeccb", head="#cdf0d7", sel="#a8e6bb",
                     sel_fg="#0a3d1c", accent="#128c4a", accent_hi="#25d366", border="#b5e3c4", glow="#25d366"),
-        "print": dict(bg="#f3f4f6", btn="#e5e7eb", btn_active="#d1d5db", head="#dfe2e7", sel="#c8ccd4",
-                      sel_fg="#1f2937", accent="#6b7280", accent_hi="#9ca3af", border="#cdd1d8", glow="#9ca3af"),
+        "print": dict(bg="#fff8f1", btn="#ffe9d6", btn_active="#ffd7b5", head="#ffe0c4", sel="#ffc999",
+                      sel_fg="#5a2a00", accent="#ea6a0a", accent_hi="#ff8a3d", border="#f5cfae", glow="#ff9a55"),
+        "tutorial": dict(accent="#2563eb", accent_hi="#3b82f6", glow="#60a5fa"),
     },
     "dark": {
         "retur": dict(bg="#1a1b1f", btn="#2f323a", btn_active="#3a3e48", head="#23252b", sel="#4a2326",
@@ -30,6 +31,7 @@ TAB_COLORS = {
                     sel_fg="#ffffff", accent="#22b45e", accent_hi="#25d366", border="#2f323a", glow="#4ade80"),
         "print": dict(bg="#1a1b1f", btn="#2f323a", btn_active="#3a3e48", head="#23252b", sel="#4a3320",
                       sel_fg="#ffffff", accent="#ff8a3d", accent_hi="#ffa05f", border="#2f323a", glow="#ffb37a"),
+        "tutorial": dict(accent="#3b82f6", accent_hi="#60a5fa", glow="#93c5fd"),
     },
 }
 

@@ -413,9 +413,9 @@ _add("pod_foto_ok", "Diagnosa foto disimpan (%s)\nCatatan ke-%s.\n\nLakukan seka
 _add("dev_title", "Tentang Pengembang", "About the Developer", "关于开发者")
 _add("dev_story_t", "Cerita singkat", "My story", "我的故事")
 _add("dev_story",
-     "Saya Ade Haryanto, seorang kurir/Sprinter J&T. Pekerjaan administrasi retur menyita banyak waktu: mendaftarkan retur satu per satu, mengunduh foto POD, dan mencetak resi berulang-ulang.\n\nDari kebutuhan nyata itulah Dadju Retur lahir. Aplikasi ini mengerjakan Registrasi Retur, Download POD, dan Print Resi secara otomatis, supaya waktu bisa dipakai untuk hal yang lebih penting. Dadju dibuat oleh kurir, untuk kurir.\n\nNama Dadju diambil dari bahasa Bima, \"daju\", yang artinya malas.",
-     "I am Ade Haryanto, a J&T Sprinter courier. Return paperwork takes a lot of time: registering returns one by one, downloading POD photos and printing waybills over and over.\n\nDadju Retur was born from that real need. It automates Return Registration, POD Download and Waybill Printing so your time can go to what matters more. Dadju is made by a courier, for couriers.\n\nThe name Dadju comes from the Bima language: \"daju\", meaning lazy.",
-     "我是 Ade Haryanto，J&T Sprinter 快递员。退件文书工作非常耗时：逐个登记退件、下载 POD 照片、反复打印运单。\n\nDadju Retur 正是为了这个真实需求而诞生。它自动完成退件登记、POD 下载和运单打印，让时间用在更重要的事情上。Dadju 由快递员为快递员打造。\n\nDadju 这个名字来自比马语 “daju”，意思是懒。")
+     "Saya Ade Haryanto, seorang kurir/Sprinter J&T. Dalam pekerjaan sehari-hari mengantar paket, saya melihat bahwa proses administrasi retur yang dilakukan oleh admin cukup menyita banyak waktu, mulai dari mendaftarkan retur satu per satu, mengunduh foto POD, hingga mencetak resi secara berulang-ulang.\n\nDari kebutuhan nyata itulah Dadju Retur lahir. Aplikasi ini dirancang untuk mengotomatisasi proses Registrasi Retur, Download POD, dan Print Resi, sehingga pekerjaan administrasi menjadi lebih cepat, praktis, dan efisien.\n\nDadju Retur dibuat untuk mempermudah pekerjaan admin dan membantu menghemat waktu dalam menangani proses retur paket.\n\nNama Dadju diambil dari bahasa Bima, yaitu \"daju\", yang artinya malas.",
+     "I am Ade Haryanto, a J&T Sprinter courier. While delivering parcels every day, I saw that the return paperwork done by admins takes a lot of time: registering returns one by one, downloading POD photos and printing waybills over and over.\n\nDadju Retur was born from that real need. It automates Return Registration, POD Download and Waybill Printing, making admin work faster, simpler and more efficient.\n\nDadju Retur is made to make the admin's job easier and save time when handling parcel returns.\n\nThe name Dadju comes from the Bima language: \"daju\", meaning lazy.",
+     "我是 Ade Haryanto，J&T Sprinter 快递员。每天派送包裹时，我发现管理员处理退件文书非常耗时：逐个登记退件、下载 POD 照片、反复打印运单。\n\nDadju Retur 正是为了这个真实需求而诞生。它自动完成退件登记、POD 下载和运单打印，让行政工作更快、更简单、更高效。\n\nDadju Retur 旨在减轻管理员的工作，节省处理退件的时间。\n\nDadju 这个名字来自比马语 “daju”，意思是懒。")
 _add("dev_about_brand", "Tentang aLeMaX", "About aLeMaX", "关于 aLeMaX")
 _add("dev_desc",
      "aLeMaX merupakan identitas pengembangan perangkat lunak milik Ade Haryanto. Berfokus pada pembuatan aplikasi yang inovatif, praktis, efisien, dan mudah digunakan untuk membantu berbagai kebutuhan digital.",
@@ -441,3 +441,19 @@ _add("card_wait", "Belum diproses", "Pending", "待处理")
 _add("card_downloaded", "Diunduh", "Downloaded", "已下载")
 _add("card_printed", "Tercetak", "Printed", "已打印")
 _add("nav_report", "Laporan", "Reports", "报告")
+
+# ---- v0.15.0
+_add("btn_yes", "Ya", "Yes", "是")
+_add("btn_no", "Tidak", "No", "否")
+_add("btn_ok", "OK", "OK", "确定")
+_add("nav_tutorial", "Tutorial", "Tutorial", "教程")
+_add("tab_tutorial", "Tutorial", "Tutorial", "教程")
+_add("view_hide_side", "Sembunyikan menu kiri", "Hide left menu", "隐藏左侧菜单")
+_add("view_show_side", "Tampilkan menu kiri", "Show left menu", "显示左侧菜单")
+_add("view_hide_cards", "Sembunyikan kartu", "Hide cards", "隐藏卡片")
+_add("view_show_cards", "Tampilkan kartu", "Show cards", "显示卡片")
+_add("view_hide_btns", "Sembunyikan tombol", "Hide buttons", "隐藏按钮")
+_add("view_show_btns", "Tampilkan tombol", "Show buttons", "显示按钮")
+_add("view_cards", "Kartu", "Cards", "卡片")
+_add("view_btns", "Tombol", "Buttons", "按钮")
+_add("rp_big", "Isi laporan (AWB)", "Report rows (AWB)", "报告行数（运单）")

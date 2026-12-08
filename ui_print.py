@@ -3,12 +3,15 @@ import os
 import time
 import threading
 import tkinter as tk
-from tkinter import ttk, filedialog, messagebox
+from tkinter import ttk, filedialog
+
+from dlg_b import messagebox
 
 import resi as R
 import printbot as PB
 import printwin
 import ui_b
+import widgets_b
 import uitools
 import retry_ui
 from anim import AnimButton
@@ -44,9 +47,11 @@ class PrintTab:
         hint = ttk.Label(pg, text=t("prt_hint"), style="Hint.TLabel", wraplength=700, justify="left",
                          padding=(10, 8, 10, 2))
         hint.pack(fill="x")
+        self._hint = hint
         hint.bind("<Configure>", lambda e, w=hint: w.configure(wraplength=max(300, e.width - 24)))
         r1 = ui_b.Flow(pg, self.app.pal("print"))
         r1.pack(fill="x", padx=10, pady=(4, 2))
+        self._r1 = r1
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
         self.btn(r1, t("prt_open_site"), self.open_site)
@@ -62,7 +67,9 @@ class PrintTab:
         self.btn(r2, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
         info.pack(fill="x")
-        self.cb = ttk.Combobox(info, state="readonly", width=16, values=[t(k) for k, _ in PACES])
+        self.reg_hide_now(info)
+        self.cb = widgets_b.ComboB(info, self.app.pal("print"), (self.app.font_family, 10), [t(k) for k, _ in PACES],
+                                   width=16, bg=self.app.pal("print")["bg"])
         self.cb.current(self.pace_index())
         self.cb.bind("<<ComboboxSelected>>", self.on_pace)
         self.cb.pack(side="right")
@@ -79,7 +86,7 @@ class PrintTab:
         card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
         fr = card.inner
         self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
-        sb = ttk.Scrollbar(fr, orient="vertical", command=self.tv.yview)
+        sb = widgets_b.ScrollB(fr, self.tv.yview, self.app.pal("print")["field"])
         self.tv.configure(yscrollcommand=sb.set)
         for c, k, w in zip(COLS, COL_KEYS, (50, 170, 210, 460)):
             self.tv.heading(c, text=t(k), anchor="w")
@@ -88,6 +95,9 @@ class PrintTab:
         sb.pack(side="right", fill="y")
         self.cell = retry_ui.attach_copy(self.app, self.tv, self.log)
         self.chips = ui_b.ChipLayer(self.tv, 2, self.app.font_family, self.cell.on_press)
+
+    def reg_hide_now(self, anchor):
+        self.app.reg_hide("print", [self.cards], [self._hint, self._r1], anchor)
 
     # ------------------------------------------------------------------ data
     def pace_index(self):
