@@ -32,13 +32,26 @@ def _get(url, timeout):
         return r.read()
 
 
+def pick_asset(assets):
+    """Pembaruan otomatis mengganti EXE yang sedang berjalan, jadi yang dipilih adalah EXE portabel
+    (bukan pemasang 'Setup'). Rilis lama yang hanya punya satu EXE tetap dipakai."""
+    for a in assets:
+        if "portable" in str(a.get("name", "")).lower():
+            return a
+    for a in assets:
+        n = str(a.get("name", "")).lower()
+        if "setup" not in n and "install" not in n:
+            return a
+    return assets[0] if assets else None
+
+
 def fetch_latest(repo, timeout=10, api_base=API_BASE):
     """Ambil rilis terbaru. Hasil: dict(tag, notes, page, asset_name, asset_url, size, sha256)."""
     if not valid_repo(repo):
         raise ValueError("Repo harus berbentuk pemilik/nama-repo")
     data = json.loads(_get("%s/repos/%s/releases/latest" % (api_base, repo.strip()), timeout).decode("utf-8"))
     assets = [a for a in data.get("assets", []) if str(a.get("name", "")).lower().endswith(".exe")]
-    asset = assets[0] if assets else None
+    asset = pick_asset(assets)
     sha = ""
     if asset:
         dg = str(asset.get("digest") or "")

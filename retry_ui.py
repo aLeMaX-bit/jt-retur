@@ -65,30 +65,6 @@ def copy_table(app, tv, selected_only=True, log=None):
 
 
 def attach_copy(app, tv, log=None):
-    """Ctrl+A pilih semua baris, Ctrl+C salin, klik kanan menu salin."""
-    def sel_all(_e=None):
-        tv.selection_set(tv.get_children())
-        return "break"
-
-    def cp(_e=None):
-        copy_table(app, tv, True, log)
-        return "break"
-    for seq in ("<Control-a>", "<Control-A>"):
-        tv.bind(seq, sel_all)
-    for seq in ("<Control-c>", "<Control-C>"):
-        tv.bind(seq, cp)
-    menu = app.mk_menu(app)
-    menu.add_command(label=t("copy"), command=lambda: copy_table(app, tv, True, log))
-    menu.add_command(label=t("copy_all"), command=lambda: copy_table(app, tv, False, log))
-    menu.add_separator()
-    menu.add_command(label=t("select_all"), command=sel_all)
-
-    def pop(e):
-        try:
-            row = tv.identify_row(e.y)
-            if row and row not in tv.selection():
-                tv.selection_set(row)
-            menu.tk_popup(e.x_root, e.y_root)
-        finally:
-            menu.grab_release()
-    tv.bind("<Button-3>", pop)
+    """Pilih sel / blok sel lalu Ctrl+C menyalin hanya sel terpilih (lihat cellcopy.CellCopy)."""
+    from cellcopy import CellCopy
+    return CellCopy(app, tv, log)

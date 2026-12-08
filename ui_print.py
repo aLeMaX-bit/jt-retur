@@ -280,7 +280,7 @@ class PrintTab:
                         self.log("STOP: %s" % note)
                         app.after(0, lambda m=m: messagebox.showwarning("Print Resi", m))
                         break
-                    time.sleep(0.8 * factor)
+                    time.sleep(0.3 * factor)
             except Exception as e:
                 self._err(str(e) or type(e).__name__)
             finally:

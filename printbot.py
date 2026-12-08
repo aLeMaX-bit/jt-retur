@@ -529,6 +529,25 @@ class PrintMixin:
         self.print_diag(p, "-", "kotak centang baris tidak aktif setelah diklik di (%s,%s). struktur: %s" % (pt["x"], pt["y"], st))
         return False
 
+    JS_HIDE_TOAST = r"""() => {
+      let n = 0;
+      for (const e of document.querySelectorAll('div, span, p')) {
+        if (e.children.length > 0 && !e.classList.contains('el-message')) continue;
+        if (!/Berhasil Cetak/i.test(e.textContent || '')) continue;
+        const box = e.closest('.el-message, .el-notification, [class*=toast]') || e;
+        box.style.display = 'none'; n++;
+      }
+      return n;
+    }"""
+
+    def _hide_toast(self, p):
+        """Sembunyikan notifikasi 'Berhasil Cetak' yang sudah terbaca agar tidak perlu ditunggu hilang
+        dan tidak terbaca lagi sebagai bukti resi berikutnya (hanya mengubah tampilan, tidak mengklik)."""
+        try:
+            p.evaluate(self.JS_HIDE_TOAST)
+        except Exception:
+            pass
+
     def _toast_seen(self, p):
         try:
             return bool(p.locator("text=Berhasil Cetak").first.is_visible(timeout=120))
@@ -600,13 +619,7 @@ class PrintMixin:
         if old:  # sisa pratinjau lama: tutup dulu
             printwin.close_window(old)
             time.sleep(0.8)
-        try:  # notifikasi 'Berhasil Cetak' lama harus hilang dulu agar tidak salah baca
-            for _ in range(5):
-                if not p.locator("text=Berhasil Cetak").first.is_visible(timeout=150):
-                    break
-                time.sleep(0.4)
-        except Exception:
-            pass
+        self._hide_toast(p)  # notifikasi lama disembunyikan agar tidak salah baca
         self._step = "menekan tombol Print AWB"
         pb = p.locator("button:has-text('Print AWB'), .el-button:has-text('Print AWB')").first
         for _ in range(20):  # tombol abu-abu (nonaktif) sampai baris tercentang
@@ -689,6 +702,7 @@ class PrintMixin:
             if not ok:
                 time.sleep(0.2)
         if ok:
+            self._hide_toast(p)
             return PR_OK, ""
         return PR_CHECK, ("Kotak Print sudah di-OK tetapi notifikasi 'Berhasil Cetak' tidak terlihat; "
                           "kemungkinan sudah tercetak, cek printer")

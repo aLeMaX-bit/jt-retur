@@ -408,3 +408,27 @@ _add("pod_foto_ok", "Diagnosa foto disimpan (%s)\nCatatan ke-%s.\n\nLakukan seka
      "Photo diagnostics saved (%s)\nEntry #%s.\n\nDo it once while the photo is STILL BLURRY and once when it is CLEAR, then send the file to Claude (structure only, no chat content).",
      "照片诊断已保存（%s）\n第 %s 条。\n\n请在照片仍模糊时和已清晰时各做一次，然后把文件发给 Claude（仅含结构，不含聊天内容）。")
 
+
+# ---- v0.13.0: Dadju Retur, Tentang Pengembang
+_add("dev_title", "Tentang Pengembang", "About the Developer", "关于开发者")
+_add("dev_story_t", "Cerita singkat", "My story", "我的故事")
+_add("dev_story",
+     "Saya Ade Haryanto, seorang kurir/Sprinter J&T. Pekerjaan administrasi retur menyita banyak waktu: mendaftarkan retur satu per satu, mengunduh foto POD, dan mencetak resi berulang-ulang.\n\nDari kebutuhan nyata itulah Dadju Retur lahir. Aplikasi ini mengerjakan Registrasi Retur, Download POD, dan Print Resi secara otomatis, supaya waktu bisa dipakai untuk hal yang lebih penting. Dadju dibuat oleh kurir, untuk kurir.\n\nNama Dadju diambil dari bahasa Bima, \"daju\", yang artinya malas.",
+     "I am Ade Haryanto, a J&T Sprinter courier. Return paperwork takes a lot of time: registering returns one by one, downloading POD photos and printing waybills over and over.\n\nDadju Retur was born from that real need. It automates Return Registration, POD Download and Waybill Printing so your time can go to what matters more. Dadju is made by a courier, for couriers.\n\nThe name Dadju comes from the Bima language: \"daju\", meaning lazy.",
+     "我是 Ade Haryanto，J&T Sprinter 快递员。退件文书工作非常耗时：逐个登记退件、下载 POD 照片、反复打印运单。\n\nDadju Retur 正是为了这个真实需求而诞生。它自动完成退件登记、POD 下载和运单打印，让时间用在更重要的事情上。Dadju 由快递员为快递员打造。\n\nDadju 这个名字来自比马语 “daju”，意思是懒。")
+_add("dev_about_brand", "Tentang aLeMaX", "About aLeMaX", "关于 aLeMaX")
+_add("dev_desc",
+     "aLeMaX merupakan identitas pengembangan perangkat lunak milik Ade Haryanto. Berfokus pada pembuatan aplikasi yang inovatif, praktis, efisien, dan mudah digunakan untuk membantu berbagai kebutuhan digital.",
+     "aLeMaX is the software development identity of Ade Haryanto, focused on building innovative, practical, efficient and easy-to-use apps for many digital needs.",
+     "aLeMaX 是 Ade Haryanto 的软件开发品牌，专注于开发创新、实用、高效且易用的应用，满足各种数字化需求。")
+_add("dev_info_t", "Informasi", "Information", "信息")
+_add("dev_from", "Asal", "From", "来自")
+_add("dev_since", "Mulai membuat aplikasi sejak", "Building apps since", "开始开发应用")
+_add("dev_type", "Jenis", "Type", "类型")
+_add("dev_contact", "Kontak", "Contact", "联系")
+_add("dev_wa", "Hubungi via WhatsApp", "Contact on WhatsApp", "通过 WhatsApp 联系")
+_add("dev_mail", "Kirim Email", "Send Email", "发送邮件")
+_add("dev_follow", "Ikuti aLeMaX", "Follow aLeMaX", "关注 aLeMaX")
+_add("about_desc", "Aplikasi otomatisasi Registrasi Retur, Download POD, dan Print Resi untuk J&T JMS.",
+     "Automation for Return Registration, POD Download and Waybill Printing on J&T JMS.",
+     "用于 J&T JMS 的退件登记、POD 下载和运单打印自动化应用。")

@@ -9,6 +9,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk, filedialog, messagebox
 
+import about_dev
 import core
 import i18n
 import uitools
@@ -27,7 +28,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.12.5"
+VERSION = "v0.13.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -196,6 +197,7 @@ class App(tk.Tk):
                 pass
         self.menus = []
         self.title("%s %s" % (core.APP_NAME, VERSION))
+        about_dev.set_icon(self)
         self.apply_font()
         self.build_menu()
         self.build_tabs()
@@ -265,6 +267,7 @@ class App(tk.Tk):
         h.add_command(label=t("update_menu_new") if self.update_info else t("check_update"),
                       command=lambda: self.check_update(manual=True))
         h.add_command(label=t("about"), command=self.about_dialog)
+        h.add_command(label=t("dev_title"), command=self.developer_dialog)
         bar.add_cascade(label=t("m_help"), menu=h)
         self.config(menu=bar)
 
@@ -289,6 +292,12 @@ class App(tk.Tk):
                           key == self.tab, font=(self.font_family, 10, "bold"))
             b.pack(side="left", padx=(0, 4))
             self.tab_btns[key] = b
+        logo = about_dev.load_image("logo_small.png", self)
+        if logo is not None:
+            self._bar_logo = logo.subsample(3)
+            lb = tk.Label(self.tabbar, image=self._bar_logo, bg=uitools.PALETTES[self.theme]["bg"], cursor="hand2")
+            lb.pack(side="right", padx=(0, 4))
+            lb.bind("<Button-1>", lambda e: self.about_dialog())
         self.holder = ttk.Frame(self)
         self.holder.pack(fill="both", expand=True)
         self.pages = {k: ttk.Frame(self.holder) for k in uitools.TABS}
@@ -557,6 +566,7 @@ class App(tk.Tk):
     def make_dialog(self, title):
         dlg = tk.Toplevel(self)
         dlg.title(title)
+        about_dev.set_icon(dlg)
         dlg.configure(bg=self.pal()["bg"])
         dlg.transient(self)
         dlg.resizable(False, False)
@@ -607,32 +617,10 @@ class App(tk.Tk):
 
     # ---------- Tentang Aplikasi ----------
     def about_dialog(self):
-        info = self.load_about()
-        dlg = self.make_dialog(t("about_title"))
-        body = ttk.Frame(dlg, padding=18)
-        body.pack(fill="both", expand=True)
-        ttk.Label(body, text=core.APP_NAME, style="Title.TLabel").pack(anchor="w")
-        ttk.Label(body, text="%s %s" % (t("version"), VERSION), style="Hint.TLabel").pack(anchor="w", pady=(0, 10))
-        grid = ttk.Frame(body)
-        grid.pack(fill="x")
-        r = 0
-        for key in ABOUT_FIELDS:
-            val = str(info.get(key, "")).strip()
-            if not val:
-                continue
-            ttk.Label(grid, text=t(key) + ":", style="Hint.TLabel").grid(row=r, column=0, sticky="nw", padx=(0, 10), pady=2)
-            ttk.Label(grid, text=val, wraplength=340, justify="left").grid(row=r, column=1, sticky="w", pady=2)
-            r += 1
-        if r == 0:
-            ttk.Label(body, text=t("about_empty"), wraplength=420, justify="left").pack(anchor="w", pady=4)
-        ttk.Label(body, text="%s: %s" % (t("data_folder"), core.DATA_DIR), style="Hint.TLabel",
-                  wraplength=420, justify="left").pack(anchor="w", pady=(12, 0))
-        bt = ttk.Frame(body)
-        bt.pack(fill="x", pady=(14, 0))
-        ttk.Button(bt, text=t("close"), command=dlg.destroy).pack(side="right")
-        ttk.Button(bt, text=t("about_edit"),
-                   command=lambda: (dlg.destroy(), self.about_edit_dialog())).pack(side="right", padx=6)
-        self.center(dlg)
+        about_dev.about_dialog(self, VERSION)
+
+    def developer_dialog(self):
+        about_dev.developer_dialog(self)
 
     def about_edit_dialog(self):
         info = self.load_about()

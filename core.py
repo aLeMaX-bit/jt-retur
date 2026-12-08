@@ -6,7 +6,7 @@ import threading
 import datetime as dt
 from openpyxl import load_workbook, Workbook
 
-APP_NAME = "Dadju"
+APP_NAME = "Dadju Retur"
 DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "JTReturByAleMax")
 PROFILE_DIR = os.path.join(DATA_DIR, "chrome-profile")
 DB_PATH = os.path.join(DATA_DIR, "retur.db")

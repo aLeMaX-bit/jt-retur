@@ -1,4 +1,4 @@
-name: Build EXE dan Rilis
+name: Build Dadju Retur (Portable + Installer) dan Rilis
 
 on:
   push:
@@ -18,19 +18,34 @@ jobs:
           python-version: "3.12"
       - name: Pasang dependensi
         run: pip install -r requirements.txt
-      - name: Build EXE
-        run: python -m PyInstaller --onefile --noconsole --name "JT Retur by aLeMax" app.py
-      - name: Buat Release dan lampirkan EXE
+      - name: Build EXE portabel
+        run: python -m PyInstaller --onefile --noconsole --name "DadjuRetur-Portable" --icon assets/dadju.ico --add-data "assets;assets" app.py
+      - name: Pasang Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Build pemasang (Setup)
+        shell: pwsh
+        run: |
+          $ver = "${{ github.ref_name }}".TrimStart("v")
+          if (-not $ver -or $ver -eq "main") { $ver = "0.0.0" }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=$ver" installer.iss
+      - name: Buat Release dan lampirkan EXE (Portable lebih dulu)
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" "dist/JT Retur by aLeMax.exe" \
-            --title "J&T Retur by aLeMax ${GITHUB_REF_NAME}" --generate-notes
+          # Portable diunggah lebih dulu: aplikasi versi lama memakai EXE pertama sebagai berkas pembaruan.
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" "dist/DadjuRetur-Portable.exe" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "dist/DadjuRetur-Portable.exe" \
+              --title "Dadju Retur ${GITHUB_REF_NAME}" --generate-notes
+          fi
+          sleep 5
+          gh release upload "${GITHUB_REF_NAME}" "dist/DadjuRetur-Setup.exe" --clobber
       - name: Simpan EXE (uji manual)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v4
         with:
-          name: JT-Retur-EXE
+          name: Dadju-Retur-EXE
           path: dist/*.exe
