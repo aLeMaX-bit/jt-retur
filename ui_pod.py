@@ -37,7 +37,10 @@ class PodTab:
     # ---------------------------------------------------------------- tampilan
     def btn(self, parent, text, cmd, kind="normal"):
         b = AnimButton(parent, text, cmd, self.app.pal("pod"), kind, font=(self.app.font_family, 10))
-        b.pack(side="left", padx=(0, 6), pady=2)
+        if hasattr(parent, "add"):
+            parent.add(b)
+        else:
+            b.pack(side="left", padx=(0, 6), pady=2)
         return b
 
     def build(self):
@@ -47,13 +50,12 @@ class PodTab:
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
         ttk.Label(pg, text=t("pod_hint"), style="Hint.TLabel", wraplength=900, justify="left",
                   padding=(10, 8, 10, 2)).pack(fill="x")
-        r1 = ttk.Frame(pg, padding=(10, 4, 10, 0))
-        r1.pack(fill="x")
+        r1 = ui_b.Flow(pg, self.app.pal("pod"))
+        r1.pack(fill="x", padx=10, pady=(4, 2))
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("pod_pick_folder"), self.pick_folder)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
-        r2 = ttk.Frame(pg, padding=(10, 0, 10, 0))
-        r2.pack(fill="x")
+        r2 = r1
         self.btn(r2, t("pod_open_chrome"), self.open_chrome)
         self.btn(r2, t("pod_check_wa"), self.check_wa)
         self.btn(r2, t("pod_start"), self.start, "accent")

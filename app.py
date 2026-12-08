@@ -334,18 +334,18 @@ class App(tk.Tk):
         self.cards = ui_b.StatCards(parent, self.pal("retur"), (t("card_total"), t("card_ok"), t("card_bad"), t("card_wait")),
                                     self.font_family)
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
-        top = ttk.Frame(parent, padding=(10, 10, 10, 4))
-        top.pack(fill="x")
+        top = ui_b.Flow(parent, self.pal("retur"))
+        top.pack(fill="x", padx=10, pady=(8, 4))
 
         pal = self.pal("retur")
 
         def btn(text, cmd, style=None):
             b = AnimButton(top, text, cmd, pal, "accent" if style else "normal", font=(self.font_family, 10))
-            b.pack(side="left", padx=(0, 6))
+            top.add(b)
             return b
 
         def sep():
-            ttk.Separator(top, orient="vertical").pack(side="left", fill="y", padx=(2, 8))
+            top.sep(pal["border"])
 
         btn(t("pick_excel"), self.pick_excel)
         btn(t("pick_folder_short"), self.pick_folder)

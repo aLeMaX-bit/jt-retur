@@ -42,6 +42,7 @@ def E(x, y, st=0):
 try:
     import app as A
     a = A.App()
+    a.geometry("1000x690+0+0")
     a.update()
     check("app terbuka", True, a.title())
     a.cards.set(6, 3, 1, 2); a.pod_tab.cards.set(12, 8, 2, 2); a.print_tab.cards.set(4, 2, 1, 1)

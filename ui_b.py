@@ -84,3 +84,38 @@ class StatCards(tk.Frame):
                 lb.config(text=str(v))
             except Exception:
                 pass
+
+
+class Flow(tk.Frame):
+    """Baris tombol yang otomatis turun ke baris berikutnya bila lebar jendela sempit."""
+
+    def __init__(self, parent, pal, gap=6):
+        super().__init__(parent, bg=pal["bg"], height=30)
+        self.items, self.gap, self._size = [], gap, None
+        self.bind("<Configure>", lambda e: self.layout())
+
+    def add(self, w):
+        self.items.append(w)
+        w.place(x=0, y=0)
+        self.after_idle(self.layout)
+
+    def layout(self):
+        width = self.winfo_width()
+        if width < 60 or not self.items:
+            return
+        x = y = rowh = 0
+        for w in self.items:
+            rw, rh = w.winfo_reqwidth(), w.winfo_reqheight()
+            if x > 0 and x + rw > width:
+                x, y, rowh = 0, y + rowh + self.gap, 0
+            w.place(x=x, y=y)
+            x += rw + self.gap
+            rowh = max(rowh, rh)
+        h = y + rowh + 2
+        if self._size != (width, h):
+            self._size = (width, h)
+            self.configure(height=h)
+
+    def sep(self, color):
+        s = tk.Frame(self, bg=color, width=2, height=24)
+        self.add(s)

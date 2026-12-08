@@ -30,7 +30,10 @@ class PrintTab:
 
     def btn(self, parent, text, cmd, kind="normal"):
         b = AnimButton(parent, text, cmd, self.app.pal("print"), kind, font=(self.app.font_family, 10))
-        b.pack(side="left", padx=(0, 6), pady=2)
+        if hasattr(parent, "add"):
+            parent.add(b)
+        else:
+            b.pack(side="left", padx=(0, 6), pady=2)
         return b
 
     def build(self):
@@ -40,14 +43,13 @@ class PrintTab:
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
         ttk.Label(pg, text=t("prt_hint"), style="Hint.TLabel", wraplength=900, justify="left",
                   padding=(10, 8, 10, 2)).pack(fill="x")
-        r1 = ttk.Frame(pg, padding=(10, 4, 10, 0))
-        r1.pack(fill="x")
+        r1 = ui_b.Flow(pg, self.app.pal("print"))
+        r1.pack(fill="x", padx=10, pady=(4, 2))
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
         self.btn(r1, t("prt_open_site"), self.open_site)
         self.btn(r1, t("prt_open_page"), self.open_page)
-        r2 = ttk.Frame(pg, padding=(10, 0, 10, 0))
-        r2.pack(fill="x")
+        r2 = r1
         self.btn(r2, t("prt_calib"), self.calibrate)
         self.btn(r2, t("prt_test"), lambda: self.start(True))
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
