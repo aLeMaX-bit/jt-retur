@@ -48,8 +48,10 @@ class PodTab:
         self.cards = ui_b.StatCards(pg, self.app.pal("pod"), (t("card_total"), t("card_downloaded"), t("card_bad"), t("card_wait")),
                                     self.app.font_family)
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
-        ttk.Label(pg, text=t("pod_hint"), style="Hint.TLabel", wraplength=900, justify="left",
-                  padding=(10, 8, 10, 2)).pack(fill="x")
+        hint = ttk.Label(pg, text=t("pod_hint"), style="Hint.TLabel", wraplength=700, justify="left",
+                         padding=(10, 8, 10, 2))
+        hint.pack(fill="x")
+        hint.bind("<Configure>", lambda e, w=hint: w.configure(wraplength=max(300, e.width - 24)))
         r1 = ui_b.Flow(pg, self.app.pal("pod"))
         r1.pack(fill="x", padx=10, pady=(4, 2))
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)

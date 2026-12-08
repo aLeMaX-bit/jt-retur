@@ -2,7 +2,7 @@ name: Build Dadju Retur (Portable + Installer) dan Rilis
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "tampilan-b"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -32,12 +32,31 @@ jobs:
       - name: Pasang dependensi
         run: pip install -r requirements.txt
       - name: Build EXE portabel
-        run: python -m PyInstaller --onefile --noconsole --name "DadjuRetur-Portable" --icon assets/dadju.ico --add-data "assets;assets" app.py
+        shell: bash
+        run: |
+          if [ "$GITHUB_REF" = "refs/heads/tampilan-b" ]; then N="DadjuRetur-B-Portable"; else N="DadjuRetur-Portable"; fi
+          python -m PyInstaller --onefile --noconsole --name "$N" --icon assets/dadju.ico --add-data "assets;assets" app.py
       - name: Pasang Inno Setup
+        if: github.ref != 'refs/heads/tampilan-b'
         run: choco install innosetup -y --no-progress
       - name: Build pemasang (Setup)
+        if: github.ref != 'refs/heads/tampilan-b'
         shell: pwsh
         run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.num }}" installer.iss'
+      - name: Rilis edisi B (prarilis, terpisah dari rilis utama)
+        if: github.ref == 'refs/heads/tampilan-b'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}-b
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "dist/DadjuRetur-B-Portable.exe" --clobber
+          else
+            gh release create "$TAG" "dist/DadjuRetur-B-Portable.exe" --target "$GITHUB_SHA" --prerelease \
+              --title "Dadju Retur $TAG (tampilan B, uji coba)" \
+              --notes "Edisi uji coba tampilan B (menu samping gelap + kartu ringkasan). Tidak ditawarkan sebagai pembaruan otomatis."
+          fi
       - name: Buat Release dan lampirkan EXE (Portable lebih dulu)
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         shell: bash
