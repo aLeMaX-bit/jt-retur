@@ -300,7 +300,7 @@ class ChipLayer:
                     continue
                 bgc, fgc = chip_colors(txt)
                 x, y, w, h = bb
-                if y + h > tv.winfo_height() or y < 0:
+                if y < 0:
                     continue
                 cw = min(self.font.measure(txt) + 22, max(w - 6, 20))
                 ch = max(h - 8, 16)
@@ -313,7 +313,11 @@ class ChipLayer:
                     c.delete("all")
                     round_rect(c, 0, 0, cw - 1, ch - 1, ch // 2, fill=bgc, outline=bgc)
                     c.create_text(cw // 2, ch // 2, text=txt, fill=fgc, font=self.font)
-                c.place(x=x + 4, y=y + (h - ch) // 2)
+                cy = y + (h - ch) // 2
+                if cy + ch > tv.winfo_height():
+                    used -= 1
+                    continue
+                c.place(x=x + 4, y=cy)
         except Exception:
             pass
         for c in self.pool[used:]:
