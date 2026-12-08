@@ -88,7 +88,7 @@ class PodTab:
             self.tv.column(c, width=w, anchor="w")
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
-        retry_ui.attach_copy(self.app, self.tv, self.log)
+        self.cell = retry_ui.attach_copy(self.app, self.tv, self.log)
 
     # ------------------------------------------------------------------- data
     def pace_index(self):
