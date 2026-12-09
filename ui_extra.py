@@ -410,8 +410,6 @@ def report_dialog(app):
     C(t("rp_only_excel"), only_excel).pack(anchor="w")
     C(t("rp_hide_belum"), hide_belum).pack(anchor="w")
 
-    big["lbl"] = tk.Label(wrap, text="0", bg=pal["bg"], fg=pal["accent"], font=(fam, 26, "bold"))
-
     def make():
         rows = preview()
         if not rows:
@@ -431,7 +429,8 @@ def report_dialog(app):
     row = tk.Frame(wrap, bg=pal["bg"])
     row.pack(fill="x", pady=(14, 0))
     tk.Label(row, text="AWB", bg=pal["bg"], fg=pal["sub"], font=(fam, 11)).pack(side="right")
-    big["lbl"].pack(in_=row, side="right", padx=(0, 6))
+    big["lbl"] = tk.Label(row, text="0", bg=pal["bg"], fg=pal["accent"], font=(fam, 24, "bold"))
+    big["lbl"].pack(side="right", padx=(0, 6))
     tk.Label(row, text=t("rp_big").split("(")[0].strip(), bg=pal["bg"], fg=pal["sub"], font=(fam, 11)).pack(side="right", padx=(0, 10))
     AnimButton(row, t("rp_make"), make, pal, "accent", font=(fam, 11, "bold"), bg=pal["bg"]).pack(side="left")
     AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 11), bg=pal["bg"]).pack(side="left", padx=10)

@@ -27,7 +27,7 @@ class ScrollB(tk.Canvas):
     """Scrollbar vertikal bulat. Pakai seperti ttk.Scrollbar: command=widget.yview, widget.configure(yscrollcommand=sb.set)."""
 
     def __init__(self, parent, command, bg, width=14):
-        super().__init__(parent, width=width, bg=bg, highlightthickness=0, bd=0)
+        super().__init__(parent, width=width, height=10, bg=bg, highlightthickness=0, bd=0)
         self.command, self.lo, self.hi = command, 0.0, 1.0
         self.c1, self.c2 = thumb_colors(bg)
         self._hover = self._drag = False
