@@ -86,10 +86,14 @@ class PrintMixin:
     """Metode tambahan untuk automation.Worker."""
 
     def browser_alive(self):
+        """Chrome benar-benar masih hidup (bukan hanya objek lama): ada halaman terbuka yang bisa dijawab."""
         if not self.ctx:
             return False
         try:
-            self.ctx.pages
+            live = [p for p in self.ctx.pages if not p.is_closed()]
+            if not live:
+                return False
+            live[0].evaluate("1")
             return True
         except Exception:
             return False

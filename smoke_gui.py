@@ -172,6 +172,12 @@ try:
     check("kolom bisa digeser", w1 > w0 + 20, "%s -> %s" % (w0, w1))
     shot(a, "kolom_digeser")
 
+    # tombol Atur Ulang Chrome ada
+    from i18n import t as _t
+    check("tombol Atur Ulang Chrome (menu Proses)", any(str(a.menu_items[2][1].entrycget(i, "label")) == _t("reset_chrome")
+          for i in range(a.menu_items[2][1].index("end") + 1) if a.menu_items[2][1].type(i) == "command"))
+    check("tombol Atur Ulang Chrome (Print)", hasattr(a, "reset_chrome"))
+
     # dropdown kecepatan
     check("combo kecepatan", a.speed_cb.get() != "", a.speed_cb.get())
 

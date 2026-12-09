@@ -62,6 +62,7 @@ class PrintTab:
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
         self.btn(r2, t("pod_stop"), self.stop)
         self.btn(r2, t("kill_bot"), self.app.kill_bots)
+        self.btn(r2, t("reset_chrome"), self.app.reset_chrome)
         self.btn(r2, t("retry_btn"), self.retry_failed)
         self.btn(r2, t("pod_export"), self.export)
         self.btn(r2, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))

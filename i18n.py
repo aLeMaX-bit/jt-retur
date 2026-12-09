@@ -457,3 +457,11 @@ _add("view_show_btns", "Tampilkan tombol", "Show buttons", "显示按钮")
 _add("view_cards", "Kartu", "Cards", "卡片")
 _add("view_btns", "Tombol", "Buttons", "按钮")
 _add("rp_big", "Isi laporan (AWB)", "Report rows (AWB)", "报告行数（运单）")
+_add("reset_chrome", "Atur Ulang Chrome", "Reset Chrome", "重置 Chrome")
+_add("reset_chrome_ask", "Bot yang sedang berjalan akan dihentikan dan Chrome aplikasi ini ditutup paksa (Chrome pribadi Anda tidak disentuh). Setelah itu klik 'Buka Website J&T' lagi. Lanjutkan?",
+     "Running bots will be stopped and this app's Chrome will be force-closed (your personal Chrome is untouched). Then click 'Open J&T Website' again. Continue?",
+     "正在运行的机器人将被停止，本应用的 Chrome 将被强制关闭（不影响您个人的 Chrome）。然后请再次点击“打开 J&T 网站”。是否继续？")
+_add("reset_chrome_done", "Chrome aplikasi sudah diatur ulang (%d proses diakhiri). Klik 'Buka Website J&T' untuk membuka lagi.",
+     "App Chrome was reset (%d processes ended). Click 'Open J&T Website' to open it again.",
+     "应用的 Chrome 已重置（结束 %d 个进程）。请点击“打开 J&T 网站”重新打开。")
+_add("popup_before", "%d popup ditutup sebelum proses dimulai.", "%d popup(s) closed before starting.", "开始前已关闭 %d 个弹窗。")

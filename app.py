@@ -33,7 +33,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.15.0"
+VERSION = "v0.15.1"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -260,6 +260,7 @@ class App(tk.Tk):
         pr.add_command(label=t("resume"), command=self.do_resume)
         pr.add_command(label=t("stop"), command=self.do_stop)
         pr.add_command(label=t("kill_bot"), command=self.kill_bots)
+        pr.add_command(label=t("reset_chrome"), command=self.reset_chrome)
         self.menu_items.append((t("m_process"), pr))
         # Pengaturan
         s = self.mk_menu(bar)
@@ -474,6 +475,7 @@ class App(tk.Tk):
         btn(t("resume"), self.do_resume)
         btn(t("stop"), self.do_stop)
         btn(t("kill_bot"), self.kill_bots)
+        btn(t("reset_chrome"), self.reset_chrome)
         btn(t("retry_btn"), self.retry_failed)
         sep()
         btn(t("rp_make"), self.export)
@@ -1052,8 +1054,27 @@ class App(tk.Tk):
         pod = self.pod_state.get("thread")
         return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy"))
 
+    def reset_chrome(self):
+        """Atur Ulang Chrome: hentikan bot, buang antrean, akhiri Chrome aplikasi yang macet/tertinggal."""
+        if not self.need_worker():
+            return
+        if not messagebox.askyesno(t("reset_chrome"), t("reset_chrome_ask")):
+            return
+        self.kill_bots_quiet()
+        self.worker.clear_queue()
+
+        def job():
+            n = automation.kill_app_chrome()
+            self.worker.clear_queue()
+            self.worker.submit(self.worker._stop_pw)
+            self.log(t("reset_chrome_done", n))
+            self.after(0, lambda: messagebox.showinfo(t("reset_chrome"), t("reset_chrome_done", n)))
+        threading.Thread(target=job, daemon=True).start()
+
     def kill_bots(self):
         """Matikan semua bot: perintah berhenti ke Registrasi, Download POD, dan Print."""
+        if self.worker:
+            self.worker.clear_queue()
         self.stop.set()
         self.pause.clear()
         self.pod_state["stop"].set()
@@ -1111,6 +1132,12 @@ class App(tk.Tk):
     def run_batch(self, todo):
         factor = SPEED_FACTOR.get(self.speed_key, 1.0)
         try:
+            try:
+                n0 = self.worker.settle_popups(3.0)
+                if n0:
+                    self.log(t("popup_before", n0))
+            except Exception:
+                pass
             for k, it in enumerate(todo, 1):
                 while self.pause.is_set() and not self.stop.is_set():
                     time.sleep(0.5)

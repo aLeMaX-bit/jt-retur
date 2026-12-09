@@ -6,6 +6,7 @@ import socket
 import time
 import threading
 import queue
+import subprocess
 from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
 
 URL = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManageAdd"
@@ -42,6 +43,23 @@ if os.path.exists(SELECTORS_PATH):
 
 # Popup yang boleh ditutup otomatis: (teks tombol)
 POPUPS = ["Konfirmasi", "Mengerti"]
+
+
+def kill_app_chrome():
+    """Akhiri paksa proses chrome.exe milik profil aplikasi ini saja (Chrome pribadi tidak disentuh).
+    Dipakai untuk 'Atur Ulang Chrome' dan saat profil terkunci oleh sisa proses. Mengembalikan jumlah proses."""
+    if os.name != "nt":
+        return 0
+    prof = PROFILE_DIR.replace("'", "''")
+    ps = ("$n = 0; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -and "
+          "($_.CommandLine.IndexOf('%s', [StringComparison]::OrdinalIgnoreCase) -ge 0) } | "
+          "ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue; $n++ }; Write-Output $n" % prof)
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True,
+                           text=True, timeout=25, creationflags=0x08000000)
+        return int((r.stdout or "0").strip().splitlines()[-1])
+    except Exception:
+        return 0
 
 
 class StopRun(Exception):
@@ -81,6 +99,14 @@ class Worker(PrintMixin, threading.Thread):
     def submit(self, fn):
         self.q.put(fn)
 
+    def clear_queue(self):
+        """Buang perintah yang masih mengantre (mis. 'Buka Website' yang tertahan di belakang pekerjaan lain)."""
+        n = 0
+        with self.q.mutex:
+            n = len(self.q.queue)
+            self.q.queue.clear()
+        return n
+
     # ---- browser ----
     def _stop_pw(self):
         """Hentikan Playwright lama. WAJIB sebelum memulai yang baru di thread ini; bila tidak, muncul galat
@@ -103,33 +129,49 @@ class Worker(PrintMixin, threading.Thread):
     def open_site(self):
         from playwright.sync_api import sync_playwright
         if self.ctx:
-            try:
-                self.ctx.pages  # masih hidup?
-                self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-                self.page.goto(URL)
-                return "Browser sudah terbuka, halaman dimuat ulang."
-            except Exception:
-                self._stop_pw()  # Chrome ditutup manual: bersihkan sisa Playwright sebelum membuka lagi
+            if self.browser_alive():
+                try:
+                    live = [p for p in self.ctx.pages if not p.is_closed()]
+                    self.page = live[0]
+                    self.page.bring_to_front()
+                    self.page.goto(URL)
+                    return "Browser sudah terbuka, halaman dimuat ulang."
+                except Exception:
+                    pass
+            self._stop_pw()  # Chrome ditutup manual: bersihkan sisa Playwright sebelum membuka lagi
         elif self.pw:
             self._stop_pw()
         os.makedirs(PROFILE_DIR, exist_ok=True)
         self.pw = sync_playwright().start()
-        try:
+
+        def launch():
             try:
-                self.ctx = self.pw.chromium.launch_persistent_context(
+                return self.pw.chromium.launch_persistent_context(
                     PROFILE_DIR, channel="chrome", headless=False, no_viewport=True,
                     chromium_sandbox=True)
             except Exception as e1:
                 if "existing browser session" in str(e1) or "already in use" in str(e1):
                     raise
-                self.ctx = self.pw.chromium.launch_persistent_context(
+                return self.pw.chromium.launch_persistent_context(
                     PROFILE_DIR, channel="chrome", headless=False, no_viewport=True)
+        try:
+            try:
+                self.ctx = launch()
+            except Exception as e0:
+                if "existing browser session" in str(e0) or "already in use" in str(e0):
+                    # sisa Chrome aplikasi yang tertinggal mengunci profil: akhiri lalu coba sekali lagi
+                    if kill_app_chrome():
+                        time.sleep(2.0)
+                        self.ctx = launch()
+                    else:
+                        raise
+                else:
+                    raise
         except Exception as e:
             msg = str(e)
             self._stop_pw()  # jangan tinggalkan Playwright setengah jalan (penyebab galat asyncio)
             if "existing browser session" in msg or "already in use" in msg:
-                raise RuntimeError("Profil Chrome aplikasi masih dipakai. Tutup semua jendela "
-                                   "Chrome aplikasi (atau akhiri proses chrome.exe) lalu coba lagi.")
+                raise RuntimeError("Profil Chrome aplikasi masih dipakai. Klik 'Atur Ulang Chrome', lalu coba lagi.")
             raise RuntimeError("Chrome tidak dapat dibuka: " + msg.splitlines()[0])
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.page.goto(URL)
@@ -227,11 +269,48 @@ class Worker(PrintMixin, threading.Thread):
             if (b2) { b2.click(); return {action: norm(b2), text: text}; }
             return {action: 'none', text: text};
         }
+        // cadangan: popup bertampilan lain (bukan komponen dialog standar) yang melayang di atas halaman
+        let f = Array.from(document.querySelectorAll('body *')).filter(e => {
+            if (!vis(e)) return false;
+            const s = getComputedStyle(e);
+            const t = (e.innerText || '').trim();
+            return s.position === 'fixed' && (parseInt(s.zIndex) || 0) >= 1000 && t.length > 0 && t.length < 700 && !skip.test(t);
+        });
+        f = f.filter(a => !f.some(b => b !== a && a.contains(b)));
+        for (const el of f) {
+            const text = (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160);
+            if (/nilai|penilaian|rating|bintang/i.test(text)) continue;
+            const btns = Array.from(el.querySelectorAll('button, .el-button, [role=button]')).filter(vis);
+            for (const lab of ['mengerti', 'konfirmasi']) {
+                const b = btns.find(x => norm(x) === lab);
+                if (b) { b.click(); return {action: lab, text: text}; }
+            }
+        }
         return null;
     }"""
 
+    def settle_popups(self, secs=3.0):
+        """Tunggu sebentar dan tutup popup yang muncul terlambat sebelum bot mengisi apa pun.
+        Selesai bila 1 detik berturut-turut tidak ada popup, atau waktu habis."""
+        t0, quiet, total = time.time(), time.time(), 0
+        while time.time() - t0 < secs:
+            n = self.dismiss_popups()
+            total += n
+            if n:
+                quiet = time.time()
+            elif time.time() - quiet >= 1.0:
+                break
+            time.sleep(0.25)
+        return total
+
     def _popup_note(self, r):
-        msg = "Popup ditutup (%s): %s" % (r.get("action"), (r.get("text") or "")[:70])
+        act = r.get("action")
+        if act in ("none", "GAGAL ditutup"):
+            msg = "PERINGATAN: ada popup yang belum bisa ditutup bot, tutup manual: %s" % (r.get("text") or "")[:90]
+        elif act == "x":
+            msg = "Popup ditutup dengan tombol X: %s" % (r.get("text") or "")[:90]
+        else:
+            msg = "Popup ditutup dengan tombol '%s': %s" % (act, (r.get("text") or "")[:90])
         self.popups_closed += 1
         try:
             with open(os.path.join(DATA_DIR, "popup_log.txt"), "a", encoding="utf-8") as fh:
@@ -336,6 +415,7 @@ class Worker(PrintMixin, threading.Thread):
 
         wb = p.locator(SEL["waybill"]).first
         self.retry(lambda: wb.fill(awb, timeout=4000))
+        self.dismiss_popups()  # isi kolom tetap berhasil walau ada popup di depan; pastikan popup tertutup
         self.mark_toasts()  # toast lama tidak boleh dianggap hasil pencarian ini
         t0 = time.time()
         self.retry(lambda: p.locator(SEL["search"]).first.click(timeout=4000))
