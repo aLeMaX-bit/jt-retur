@@ -127,6 +127,9 @@ class TutorialPage:
         sec = app.pal(key)           # warna bot: dipakai untuk aksen
         pal = dict(app.pal("tutorial"))   # warna dasar halaman
         pal["accent"], pal["accent_hi"] = sec["accent"], sec["accent_hi"]
+        if widgets_b.is_light(pal["bg"]):
+            pal["field"] = "#f1f5fb"
+        pal["body"] = uitools.lerp_hex(pal["fg"], pal["field"], 0.28)
         fam = app.font_family
         for w in self.tabs.winfo_children():
             w.destroy()
@@ -181,7 +184,7 @@ class TutorialPage:
                 col = tk.Frame(row, bg=pal["field"])
                 col.pack(side="left", fill="x", expand=True, padx=(12, 0))
                 label(col, title, pal["field"], pal["fg"], 11, True, 100).pack(fill="x")
-                label(col, text, pal["field"], pal["sub"], 10, False, 100).pack(fill="x", pady=(2, 0))
+                label(col, text, pal["field"], pal["body"], 10, False, 100).pack(fill="x", pady=(2, 0))
         for title_, items in (TABLE_TIPS, data["notes"]):
             card = RoundBox(self.inner, uitools.lerp_hex(pal["field"], pal["accent"], 0.12), pal["bg"], radius=18,
                             pad=16, fit=True)
@@ -192,7 +195,7 @@ class TutorialPage:
             for it in items:
                 if isinstance(it, tuple):
                     label(card.inner, it[0], bgc, pal["fg"], 10, True, 60).pack(fill="x", pady=(4, 0))
-                    label(card.inner, it[1], bgc, pal["sub"], 10, False, 60).pack(fill="x")
+                    label(card.inner, it[1], bgc, pal["body"], 10, False, 60).pack(fill="x")
                 else:
                     label(card.inner, "•  " + it, bgc, pal["fg"], 10, False, 60).pack(fill="x", pady=2)
         self.canvas.yview_moveto(0)

@@ -58,8 +58,8 @@ def reasons_dialog(app):
     dlg.title(t("rs_title"))
     dlg.configure(bg=pal["bg"])
     dlg.transient(app)
-    dlg.geometry("1000x820")
-    dlg.minsize(860, 640)
+    dlg.geometry("1000x%d" % min(820, dlg.winfo_screenheight() - 90))
+    dlg.minsize(860, 560)
     excel_items = []   # alasan unik dari Excel
     persist = lambda: reasons.save(cfg)
 
@@ -75,7 +75,7 @@ def reasons_dialog(app):
     cl, left = _card(mid, pal)
     cl.grid(row=0, column=0, sticky="nsew")
     tk.Label(left, text=t("rs_excel_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
-    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 6, pal)
+    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 3, pal)
     f1.pack(fill="both", expand=True, pady=8)
     lb = tk.Frame(left, bg=pal["field"])
     lb.pack(fill="x")
@@ -86,7 +86,7 @@ def reasons_dialog(app):
     cr, right = _card(mid, pal)
     cr.grid(row=0, column=2, sticky="nsew")
     tk.Label(right, text=t("rs_jms_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
-    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 6, pal)
+    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 3, pal)
     f2.pack(fill="both", expand=True, pady=8)
     rb = tk.Frame(right, bg=pal["field"])
     rb.pack(fill="x")
@@ -94,7 +94,7 @@ def reasons_dialog(app):
     cp, pairc = _card(dlg, pal)
     cp.pack(fill="both", expand=True, padx=18, pady=(10, 0))
     tk.Label(pairc, text=t("rs_pairs"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
-    f3, tv_p = _tree(pairc, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 5, pal)
+    f3, tv_p = _tree(pairc, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 3, pal)
     f3.pack(fill="both", expand=True, pady=8)
     pb = tk.Frame(pairc, bg=pal["field"])
     pb.pack(fill="x")
@@ -392,7 +392,7 @@ def report_dialog(app):
     R(in1, t("rp_pick"), "pick").pack(anchor="w")
     box = tk.Frame(in1, bg=pal["field"])
     box.pack(fill="x", padx=(28, 0), pady=(2, 4))
-    tv = ttk.Treeview(box, columns=("d",), show="tree", height=4, selectmode="extended")
+    tv = ttk.Treeview(box, columns=("d",), show="tree", height=3, selectmode="extended")
     tv.column("#0", width=300, anchor="w")
     sb = widgets_b.ScrollB(box, tv.yview, pal["field"])
     tv.configure(yscrollcommand=sb.set)
@@ -410,12 +410,7 @@ def report_dialog(app):
     C(t("rp_only_excel"), only_excel).pack(anchor="w")
     C(t("rp_hide_belum"), hide_belum).pack(anchor="w")
 
-    # kartu 3: jumlah isi laporan
-    c3, in3 = _card(wrap, pal, 16, True)
-    c3.pack(fill="x", pady=(10, 0))
-    tk.Label(in3, text=t("rp_big"), bg=pal["field"], fg=pal["sub"], font=(fam, 10), anchor="w").pack(fill="x")
-    big["lbl"] = tk.Label(in3, text="0", bg=pal["field"], fg=pal["accent"], font=(fam, 28, "bold"), anchor="w")
-    big["lbl"].pack(fill="x")
+    big["lbl"] = tk.Label(wrap, text="0", bg=pal["bg"], fg=pal["accent"], font=(fam, 26, "bold"))
 
     def make():
         rows = preview()
@@ -434,7 +429,10 @@ def report_dialog(app):
         dlg.destroy()
 
     row = tk.Frame(wrap, bg=pal["bg"])
-    row.pack(fill="x", pady=(16, 0))
+    row.pack(fill="x", pady=(14, 0))
+    tk.Label(row, text="AWB", bg=pal["bg"], fg=pal["sub"], font=(fam, 11)).pack(side="right")
+    big["lbl"].pack(in_=row, side="right", padx=(0, 6))
+    tk.Label(row, text=t("rp_big").split("(")[0].strip(), bg=pal["bg"], fg=pal["sub"], font=(fam, 11)).pack(side="right", padx=(0, 10))
     AnimButton(row, t("rp_make"), make, pal, "accent", font=(fam, 11, "bold"), bg=pal["bg"]).pack(side="left")
     AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 11), bg=pal["bg"]).pack(side="left", padx=10)
     preview()
