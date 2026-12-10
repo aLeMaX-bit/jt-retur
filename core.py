@@ -50,7 +50,10 @@ def read_excel(path):
     for ws in sheets:
         rows, seen = [], set()
         for r in ws.iter_rows(min_row=2, max_col=2, values_only=True):
-            awb = str(r[0]).strip() if r[0] is not None else ""
+            v = r[0]
+            if isinstance(v, float) and v.is_integer():
+                v = int(v)  # resi angka (mis. 13xxxxxxxx) yang tersimpan sebagai angka di Excel: jangan jadi "123.0"
+            awb = str(v).strip() if v is not None else ""
             reason = str(r[1]).strip() if len(r) > 1 and r[1] is not None else ""
             if not awb:
                 continue
@@ -62,11 +65,30 @@ def read_excel(path):
     return rows
 
 
+_PHOTO_CACHE = {}
+
+
+def _photo_index(folder):
+    """Daftar isi folder disimpan sementara (dibaca ulang bila folder berubah), agar ribuan AWB tidak
+    membaca folder yang sama berulang-ulang."""
+    try:
+        mt = os.stat(folder).st_mtime_ns
+    except OSError:
+        return {}
+    hit = _PHOTO_CACHE.get(folder)
+    if hit and hit[0] == mt:
+        return hit[1]
+    files = {f.lower(): f for f in os.listdir(folder)}
+    _PHOTO_CACHE.clear()
+    _PHOTO_CACHE[folder] = (mt, files)
+    return files
+
+
 def find_photo(folder, awb):
     """Nama foto harus sama persis dengan AWB. Utamakan .jpg, lalu .jpeg."""
     if not folder or not os.path.isdir(folder):
         return None
-    files = {f.lower(): f for f in os.listdir(folder)}
+    files = _photo_index(folder)
     for ext in (".jpg", ".jpeg"):
         k = (awb + ext).lower()
         if k in files:

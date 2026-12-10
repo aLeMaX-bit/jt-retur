@@ -33,7 +33,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.16.1"
+VERSION = "v0.16.2"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -550,22 +550,37 @@ class App(tk.Tk):
     def row_values(self, it):
         return (str(it["urut"]), it["awb"], it["reason"], tr_status(it["status"]), tr_note(it["note"]))
 
-    def refresh_table(self):
-        self.tv.delete(*self.tv.get_children())
+    def _update_counts(self):
         ok = bad = ready = 0
         for it in self.items:
-            self.tv.insert("", "end", iid="r%d" % it["urut"], values=self.row_values(it))
             ok += it["status"] == BERHASIL
             bad += it["status"] in BAD or it["status"] == core.PERIKSA
             ready += it["status"] == BELUM
         self.lbl_sum.config(text=t("summary", len(self.items), ready, bad, ok))
         self.cards.set(len(self.items), ok, bad, ready)
+
+    def refresh_table(self):
+        self.tv.delete(*self.tv.get_children())
+        for it in self.items:
+            self.tv.insert("", "end", iid="r%d" % it["urut"], values=self.row_values(it))
+        self._update_counts()
         self.paint_selection()
+
+    def refresh_row(self, it):
+        """Perbarui satu baris saja (cepat untuk ribuan AWB; posisi gulir dan pilihan sel tidak terganggu)."""
+        iid = "r%d" % it["urut"]
+        try:
+            if not self.tv.exists(iid):
+                return self.refresh_table()
+            self.tv.item(iid, values=self.row_values(it))
+        except Exception:
+            return self.refresh_table()
+        self._update_counts()
 
     def update_item(self, it, status, note):
         it["status"], it["note"] = status, note
         self.db.set(it["awb"], it["urut"], it["reason"], status, note)
-        self.after(0, self.refresh_table)
+        self.after(0, lambda: self.refresh_row(it))
 
     # ---------- pilihan sel & salin ----------
     def paint_headings(self, c1=None, c2=None):

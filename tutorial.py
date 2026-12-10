@@ -1,6 +1,8 @@
 """Halaman Tutorial: cara memakai ketiga bot, tampil di kolom kanan, warna header mengikuti bot."""
 import tkinter as tk
 
+import i18n
+import tutorial_text
 import uitools
 import widgets_b
 from anim import AnimButton
@@ -34,15 +36,15 @@ DATA = {
                 ("Jeda, Lanjutkan, Berhenti", "Jeda menahan proses, Lanjutkan meneruskan. Berhenti menunggu AWB yang sedang dikerjakan selesai. Matikan Bot menghentikan semua bot (Registrasi, Download POD, Print Resi)."),
             ]),
             ("Setelah selesai", [
-                ("Ulangi yang Gagal", "Klik tombol ini, centang jenis kegagalan yang ingin diulang, lalu klik Ulangi. AWB yang sudah BERHASIL tidak disentuh sehingga tidak ada registrasi ganda."),
+                ("Ulangi yang Gagal", "Klik tombol ini, centang jenis kegagalan yang ingin diulang, lalu klik Ulangi. AWB yang sudah BERHASIL tidak disentuh sehingga tidak ada registrasi ganda. AWB berstatus PERLU PEMERIKSAAN mungkin sudah tersimpan di JMS: periksa dulu di JMS sebelum mengulang."),
                 ("Buat Laporan", "Klik 'Buat Laporan...' (atau menu Laporan di kiri), pilih tanggal, lalu simpan. Hasilnya file Excel dengan sheet Ringkasan dan Detail AWB."),
             ]),
         ],
         "notes": ("Penting", [
             "Jangan klik atau mengetik di Chrome saat bot bekerja.",
-            "Popup JMS ditangani otomatis: Penjadwalan (Konfirmasi), Reminder Over SLA (Mengerti), penilaian DP (ditutup dengan X). Popup yang tidak dikenali menghentikan bot supaya aman.",
+            "Popup JMS dikenali dari tampilannya, apa pun bahasanya: popup di tengah ditutup dengan tombol merah di pojok kanan bawahnya, notifikasi di kanan atas dengan tombol Mengerti (bukan Detail), dan popup penilaian hanya dengan X. Bila popup tidak bisa ditutup, bot berhenti dengan pesan jelas dan tidak mengisi apa pun di belakangnya.",
             "Status TIDAK DAPAT REGISTRASI RETUR berarti informasi paket tidak muncul. Formulir dikosongkan dan AWB tidak disimpan. Periksa manual di menu JMS lain; bila sudah bisa, tambahkan lagi ke Excel.",
-            "Bila internet putus, bot menjeda sampai 5 menit dan memeriksa ulang AWB terakhir sebelum lanjut. Bot tidak menekan Simpan berulang kali bila hasil belum jelas.",
+            "Bila internet putus, bot menunggu sampai 5 menit, tidak mengirim ulang AWB yang sedang diproses, dan meminta Anda memeriksanya di JMS dulu. Bot tidak menekan Simpan berulang kali bila hasil belum jelas.",
         ]),
     },
     "pod": {
@@ -102,6 +104,15 @@ DATA = {
 }
 
 
+def content():
+    """(nama bot, kata 'Tutorial', tips tabel, data) sesuai bahasa yang dipilih."""
+    lang = getattr(i18n, "LANG", "id")
+    if lang in tutorial_text.DATA:
+        return (tutorial_text.NAMES[lang], tutorial_text.HEAD[lang], tutorial_text.TIPS[lang],
+                tutorial_text.DATA[lang])
+    return NAMES, "Tutorial", TABLE_TIPS, DATA
+
+
 class TutorialPage:
     def __init__(self, app, page):
         self.app, self.page = app, page
@@ -124,6 +135,7 @@ class TutorialPage:
 
     def render(self):
         app, key = self.app, self.cur
+        names, head_word, tips, all_data = content()
         sec = app.pal(key)           # warna bot: dipakai untuk aksen
         pal = dict(app.pal("tutorial"))   # warna dasar halaman
         pal["accent"], pal["accent_hi"] = sec["accent"], sec["accent_hi"]
@@ -135,7 +147,7 @@ class TutorialPage:
             w.destroy()
         self.tabs.configure(bg=pal["bg"])
         for k in ORDER:
-            b = AnimButton(self.tabs, "%s  %s" % (ICONS[k], NAMES[k]), lambda k=k: self.switch(k), app.pal(k),
+            b = AnimButton(self.tabs, "%s  %s" % (ICONS[k], names[k]), lambda k=k: self.switch(k), app.pal(k),
                            "accent" if k == key else "normal", font=(fam, 11, "bold"), bg=pal["bg"])
             b.pack(side="left", padx=(0, 8))
         for w in self.body.winfo_children():
@@ -152,7 +164,7 @@ class TutorialPage:
         self._win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
         self.inner.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", self._resize)
-        data = DATA[key]
+        data = all_data[key]
 
         def label(parent, text, bg, fg, size=10, bold=False, off=0):
             lb = tk.Label(parent, text=text, bg=bg, fg=fg, justify="left", anchor="w",
@@ -163,7 +175,7 @@ class TutorialPage:
         # kepala berwarna sesuai bot
         head = RoundBox(self.inner, pal["accent"], pal["bg"], radius=18, pad=18, fit=True)
         head.pack(fill="x", pady=(0, 10))
-        tk.Label(head.inner, text="%s  Tutorial %s" % (ICONS[key], NAMES[key]), bg=pal["accent"], fg="#ffffff",
+        tk.Label(head.inner, text="%s  %s %s" % (ICONS[key], head_word, names[key]), bg=pal["accent"], fg="#ffffff",
                  anchor="w", font=(fam, 18, "bold")).pack(fill="x")
         label(head.inner, data["intro"], pal["accent"], "#ffffff", 11, False, 40).pack(fill="x", pady=(6, 0))
 
@@ -185,7 +197,7 @@ class TutorialPage:
                 col.pack(side="left", fill="x", expand=True, padx=(12, 0))
                 label(col, title, pal["field"], pal["fg"], 11, True, 100).pack(fill="x")
                 label(col, text, pal["field"], pal["body"], 10, False, 100).pack(fill="x", pady=(2, 0))
-        for title_, items in (TABLE_TIPS, data["notes"]):
+        for title_, items in (tips, data["notes"]):
             card = RoundBox(self.inner, uitools.lerp_hex(pal["field"], pal["accent"], 0.12), pal["bg"], radius=18,
                             pad=16, fit=True)
             card.pack(fill="x", pady=(0, 10))

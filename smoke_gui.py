@@ -139,6 +139,14 @@ try:
     for k in ("pod", "print"):
         a.tutorial.switch(k); a.update(); shot(a, "tutorial_" + k)
     check("tutorial tampil", a.tutorial.canvas.winfo_ismapped())
+    # tutorial dalam Inggris dan Mandarin
+    import tutorial as _tu
+    for _lg, _word in (("en", "Return Registration"), ("zh", "退件登记")):
+        a.v_lang.set(_lg); a.change_lang(); a.update(); a.show_tab("tutorial"); a.update()
+        _nm, _hd, _tp, _dt = _tu.content()
+        check("tutorial %s memakai terjemahan" % _lg, _nm["retur"] == _word and a.tutorial.canvas.winfo_ismapped(), _nm["retur"])
+        shot(a, "tutorial_" + _lg)
+    a.v_lang.set("id"); a.change_lang(); a.update()
 
     # sembunyikan menu kiri / kartu / tombol di ketiga bot
     for key in ("retur", "pod", "print"):
@@ -205,6 +213,22 @@ try:
     a.show_tab("tutorial"); a.update(); shot(a, "terang_tutorial")
     a.theme = "dark"; a.build_all(); a.update(); a.show_tab("print"); a.update()
     shot(a, "gelap_print")
+
+    import core
+    # tabel besar: memperbarui satu baris harus jauh lebih cepat daripada membangun ulang seluruh tabel
+    a.show_tab("retur"); a.update()
+    a.items = [{"urut": i, "awb": "JY%010d" % i, "reason": "Telepon tidak diangkat", "dropdown": "x", "remark": "",
+                "photo": "", "status": core.BELUM, "note": ""} for i in range(1, 3001)]
+    a.refresh_table(); a.update()
+    t0 = time.time()
+    for k in range(20):
+        a.items[k]["status"] = core.BERHASIL
+        a.refresh_row(a.items[k])
+    a.update()
+    one = (time.time() - t0) / 20
+    t1 = time.time(); a.refresh_table(); full = time.time() - t1
+    check("tabel 3000 baris: refresh_row jauh lebih cepat dari refresh_table", one * 10 < full, "satu=%.4fs penuh=%.3fs" % (one, full))
+    check("tabel 3000 baris: jumlah berhasil benar", a.cards is not None and "20" in str(a.lbl_sum.cget("text")), str(a.lbl_sum.cget("text")))
 except Exception:
     traceback.print_exc(); FAILS.append("exception")
 print("RINGKAS GAGAL=%s" % FAILS, flush=True)

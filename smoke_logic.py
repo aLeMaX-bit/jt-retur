@@ -68,5 +68,64 @@ core.cleanup_diagnostics()
 check("diagnosa lama dihapus, baru dipertahankan", not os.path.exists(old) and os.path.exists(new))
 check("log besar dipangkas, bagian akhir dijaga", os.path.getsize(big) <= 200_001 and open(big, "rb").read().endswith(b"AKHIR"))
 
+
+# ---- Tahap 3: Excel, pemetaan alasan, foto POD, resi, terjemahan Tutorial ----
+import hashlib
+from openpyxl import Workbook
+import reasons
+import resi as resi_std
+
+wbp = os.path.join(tempfile.mkdtemp(), "No. Waybill.xlsx")
+wb = Workbook()
+ws = wb.active
+ws.append(["No. Waybill", "Alasan", "kolom lain"])
+ws.append(["JY2283307727", "Menolak pembayaran DFOD / COD", "x"])
+ws.append([None, None, None])                       # baris kosong diabaikan
+ws.append([1353684258.0, "Telepon tidak diangkat atau non-aktif", "y"])   # resi angka tersimpan sebagai angka
+ws.append(["JY2283307727", "Menolak pembayaran DFOD / COD", "z"])          # duplikat
+wb.save(wbp)
+h0 = hashlib.sha256(open(wbp, "rb").read()).hexdigest()
+rows = core.read_excel(wbp)
+check("Excel: baris kosong diabaikan", len(rows) == 3, str([r["awb"] for r in rows]))
+check("Excel: resi angka tidak menjadi '123.0'", rows[1]["awb"] == "1353684258", rows[1]["awb"])
+check("Excel: duplikat ditandai", rows[2]["dup"] is True and rows[0]["dup"] is False)
+check("Excel asli tidak berubah", hashlib.sha256(open(wbp, "rb").read()).hexdigest() == h0)
+
+cfg = reasons.default_cfg()
+dd, prob, remark, warn, _ = core.map_reason("Menolak pembayaran DFOD / COD", cfg)
+check("DFOD/COD -> Penerima Menolak Menerima Paket (bukan 'Menolak Pembayaran DFOD')",
+      dd == "Penerima Menolak Menerima Paket" and remark == "Menolak pembayaran DFOD / COD", "%s | %s" % (dd, remark))
+dd, prob, remark, warn, _ = core.map_reason("Telepon tidak diangkat atau non-aktif", cfg)
+check("Telepon tidak diangkat -> Penerima Tidak Dapat Dihubungi", dd == "Penerima Tidak Dapat Dihubungi", str(dd))
+
+ph = tempfile.mkdtemp()
+for n in ("JY1.jpg", "JY1.jpeg", "JY2.jpeg", "JY3X.jpg"):
+    open(os.path.join(ph, n), "wb").write(b"x")
+check("Foto: .jpg diutamakan bila ada keduanya", core.find_photo(ph, "JY1").endswith("JY1.jpg"))
+check("Foto: .jpeg dipakai bila hanya itu", core.find_photo(ph, "JY2").endswith("JY2.jpeg"))
+check("Foto: tidak memakai foto AWB lain", core.find_photo(ph, "JY3") is None)
+open(os.path.join(ph, "JY4.jpg"), "wb").write(b"x")
+check("Foto: folder yang berubah dibaca ulang", core.find_photo(ph, "JY4") is not None)
+
+check("Resi valid JY + 10 angka", resi_std.is_valid("jy2281623672"))
+check("Resi valid 13 + 8 angka", resi_std.is_valid("1353684258"))
+check("Resi tidak valid ditolak", not resi_std.is_valid("JY22816") and not resi_std.is_valid("ABC1234567890"))
+
+import tutorial_text
+try:
+    import tutorial
+except ImportError:      # tkinter tidak ada (mis. Linux tanpa Tk): uji ini jalan di CI Windows
+    tutorial = None
+base = tutorial.DATA if tutorial else None
+for lang in (("en", "zh") if tutorial else ()):
+    d = tutorial_text.DATA[lang]
+    same = True
+    for k in ("retur", "pod", "print"):
+        a, b = base[k], d[k]
+        same &= [len(g[1]) for g in a["groups"]] == [len(g[1]) for g in b["groups"]]
+        same &= len(a["notes"][1]) == len(b["notes"][1])
+    same &= len(tutorial.TABLE_TIPS[1]) == len(tutorial_text.TIPS[lang][1])
+    check("Tutorial %s: struktur sama dengan versi Indonesia" % lang, same)
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)
