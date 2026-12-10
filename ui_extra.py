@@ -91,7 +91,7 @@ def reasons_dialog(app):
     mid.columnconfigure(2, weight=1, uniform="a")
     mid.rowconfigure(0, weight=1)
 
-    cl, left = _card(mid, pal)
+    cl, left = _card(mid, pal, 14, True)
     cl.grid(row=0, column=0, sticky="nsew")
     tk.Label(left, text=t("rs_excel_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
     f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 3, pal)
@@ -102,7 +102,7 @@ def reasons_dialog(app):
     center = tk.Frame(mid, bg=pal["bg"])
     center.grid(row=0, column=1, padx=10)
 
-    cr, right = _card(mid, pal)
+    cr, right = _card(mid, pal, 14, True)
     cr.grid(row=0, column=2, sticky="nsew")
     tk.Label(right, text=t("rs_jms_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
     f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 3, pal)
@@ -110,7 +110,7 @@ def reasons_dialog(app):
     rb = tk.Frame(right, bg=pal["field"])
     rb.pack(fill="x")
 
-    cp, pairc = _card(body, pal)
+    cp, pairc = _card(body, pal, 14, True)
     cp.pack(fill="both", expand=True, padx=18, pady=(10, 0))
     tk.Label(pairc, text=t("rs_pairs"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
     f3, tv_p = _tree(pairc, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 3, pal)
