@@ -19,26 +19,67 @@ import core
 import automation
 from playwright.sync_api import sync_playwright
 
-HTML = """
-<html><body>
-<div id=main><button>Cari</button></div>
-<script>window.clicks=[];
-function pop(html){const d=document.createElement('div');d.innerHTML=html;document.body.appendChild(d.firstElementChild);}
-function hook(el,label){el.addEventListener('click',()=>{window.clicks.push(label);let p=el.closest('[data-pop]');if(p)p.remove();});}
-</script></body></html>
+FORM = """
+<div style="position:absolute;left:223px;top:235px"><input style="width:150px;height:24px">
+ <button id=cari style="margin-left:15px;background:#c8001e;color:#fff;border:0;padding:6px 14px">%(cari)s</button></div>
+<div style="position:absolute;left:1000px;top:660px">
+ <button id=simpan style="background:#c8001e;color:#fff;border:0;padding:7px 14px">%(simpan)s</button>
+ <button id=simpan2 style="background:#c8001e;color:#fff;border:0;padding:7px 14px">%(simpan2)s</button></div>
 """
+CENTER = """
+<div data-pop style="position:fixed;left:0;top:0;width:100%%;height:100%%;background:rgba(0,0,0,.5)">
+ <div style="position:fixed;left:518px;top:328px;width:330px;height:151px;background:#fff;border-radius:6px">
+  <div style="padding:22px 50px 0">%(title)s</div>
+  <div style="padding:8px 50px;color:#999;font-size:12px">Anda memiliki 2 AWB yang PUSAT DISPATCH, harap segera ditangani!</div>
+  <button id=%(id)s style="position:absolute;right:12px;bottom:12px;background:#e60012;color:#fff;border:0;padding:6px 14px;font-size:11px">%(btn)s</button>
+ </div></div>"""
+NOTIF = """
+<div data-pop id=panel style="position:fixed;right:20px;top:130px;width:305px;background:#fff">
+ <div class=card style="padding:10px;border-bottom:1px solid #ddd"><div>%(t1)s</div><div style="color:#c00;font-size:11px">[HQ] Ada nomor pelacakan untuk audit berat</div>
+  <div style="text-align:right"><button id=d1 style="border:1px solid #999;color:#666;background:#fff">%(detail)s</button>
+  <button id=m1 style="border:1px solid #c8001e;color:#c8001e;background:#fff;margin-left:6px">%(ok)s</button></div></div>
+ <div class=card style="padding:10px"><div>%(t2)s</div><div style="color:#c00;font-size:11px">[HQ] Anda Memiliki 66 waybill yang akan</div>
+  <div style="text-align:right"><button id=d2 style="border:1px solid #999;color:#666;background:#fff">%(detail)s</button>
+  <button id=m2 style="border:1px solid #c8001e;color:#c8001e;background:#fff;margin-left:6px">%(ok)s</button></div></div></div>"""
+BASE = ("<html><body style='margin:0;background:#f0f0f0'><script>window.clicks=[];"
+        "function hook(){document.querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{window.clicks.push(b.id);"
+        "let p=b.closest('[data-pop]'); if(p && !b.closest('#panel')) p.remove(); else if(b.closest('.card')) b.closest('.card').remove();}));}"
+        "</script>%s<script>hook()</script></body></html>")
+F_ID = dict(cari="Cari", simpan="Simpan", simpan2="Simpan dan Tambah Baru")
+F_ZH = dict(cari="查询", simpan="保存", simpan2="保存并新增")
+F_TR = dict(cari="Pertanyaan", simpan="menyimpan", simpan2="Simpan dan tambahkan")
+ATT = """<div data-pop style="position:fixed;left:400px;top:200px;width:560px;height:360px;background:#fff">
+ <div>%(t)s</div><div>Klik untuk Upload</div><input type=file><button id=att style="position:absolute;right:12px;bottom:12px;background:#e60012;color:#fff;border:0;padding:6px 14px">%(b)s</button></div>"""
+RATE = """<div data-pop style="position:fixed;left:518px;top:328px;width:330px;height:151px;background:#fff">
+ <button id=bx class="el-dialog__headerbtn" style="position:absolute;right:6px;top:6px">x</button>
+ <div>Silakan beri penilaian untuk DP ini</div><span class="el-rate">*****</span>
+ <button id=bk style="position:absolute;right:12px;bottom:12px;background:#e60012;color:#fff;border:0;padding:6px 14px">Kirim</button></div>"""
+FORMBOX = """<div data-pop style="position:fixed;left:518px;top:328px;width:330px;height:200px;background:#fff">
+ <div>Isi alasan penolakan dengan lengkap sebelum melanjutkan</div><textarea></textarea>
+ <button id=bf style="position:absolute;right:12px;bottom:12px;background:#e60012;color:#fff;border:0;padding:6px 14px">Kirim</button></div>"""
+DELBOX = """<div data-pop style="position:fixed;left:518px;top:328px;width:330px;height:151px;background:#fff">
+ <div>Hapus data ini? Tindakan tidak dapat dibatalkan.</div>
+ <button id=bd style="position:absolute;right:12px;bottom:12px;background:#e60012;color:#fff;border:0;padding:6px 14px">Hapus</button></div>"""
 
-CASES = {
-    "el-dialog Reminder Over SLA": ("""<div data-pop class="el-dialog" style="position:fixed;top:50px;left:50px;width:400px;height:200px;background:#fff">
-        <div>Reminder Over SLA</div><button class="el-button" id=b1>Detail</button><button class="el-button" id=b2>Mengerti</button></div>""",
-        ["b2"], "mengerti"),
-    "popup bertampilan lain (div melayang)": ("""<div data-pop style="position:fixed;z-index:2500;top:80px;left:80px;width:360px;height:160px;background:#eee">
-        <div>Penjadwalan pengambilan</div><span>Ada jadwal baru</span><button id=b3>Konfirmasi</button></div>""",
-        ["b3"], "konfirmasi"),
-    "rating: tutup X, bukan beri nilai": ("""<div data-pop class="el-dialog" style="position:fixed;top:50px;left:50px;width:400px;height:200px;background:#fff">
-        <button class="el-dialog__headerbtn" id=bx>x</button><div>Silakan beri penilaian untuk DP ini</div><button class="el-button" id=bk>Kirim</button></div>""",
-        ["bx"], "x"),
-}
+CASES = []
+for lang, form, title, btn, t1, t2, detail, ok in [
+        ("Indonesia", F_ID, "【调度】", "确认", "[Notifikasi Selisih Berat]", "[Reminder Over SLA]", "Detail", "Mengerti"),
+        ("Inggris", F_ID, "【Delivery】", "Confirm", "[Weight Check Reminder]", "[Reminder Over SLA]", "Detail", "知道了"),
+        ("Mandarin", F_ZH, "【调度】", "确认", "【重量稽查提醒】", "[Reminder Over SLA]", "查看", "知道了"),
+        ("Mandarin>Chrome", F_TR, "[Menugaskan]", "mengonfirmasi", "[Pengingat Pemeriksaan Berat]", "[Pengingat Mengenai SLA]", "Memeriksa", "tahu"),
+        ("Inggris>Chrome", F_TR, "[Menugaskan]", "mengonfirmasi", "[Pengingat Pemeriksaan Berat]", "[Pengingat Mengenai SLA]", "Detail", "tahu")]:
+    CASES.append(("popup tengah (%s)" % lang, BASE % (FORM % form + CENTER % dict(title=title, id="pc", btn=btn)), ["pc"]))
+    CASES.append(("notifikasi kanan atas (%s)" % lang, BASE % (FORM % form + NOTIF % dict(t1=t1, t2=t2, detail=detail, ok=ok)), ["m1", "m2"]))
+CASES += [
+    ("popup tengah + notifikasi bersamaan", BASE % (FORM % F_ID + CENTER % dict(title="【调度】", id="pc", btn="确认")
+        + NOTIF % dict(t1="[A]", t2="[B]", detail="Detail", ok="Mengerti")), ["pc", "m1", "m2"]),
+    ("Lampiran (Indonesia) tidak disentuh", BASE % (FORM % F_ID + ATT % dict(t="Manajemen Lampiran", b="Konfirmasi")), []),
+    ("Lampiran (Mandarin) tidak disentuh", BASE % (FORM % F_ZH + ATT % dict(t="附件管理", b="确定")), []),
+    ("penilaian: hanya tombol X", BASE % (FORM % F_ID + RATE), ["bx"]),
+    ("kotak berisi isian tidak disentuh", BASE % (FORM % F_ID + FORMBOX), []),
+    ("kotak Hapus tidak disentuh", BASE % (FORM % F_ID + DELBOX), []),
+    ("tombol formulir (Cari/Simpan) tidak disentuh", BASE % (FORM % F_ID), []),
+]
 
 with sync_playwright() as pw:
     try:
@@ -47,24 +88,24 @@ with sync_playwright() as pw:
         print("Chrome tidak tersedia, uji dilewati:", str(e)[:120])
         sys.exit(0)
     page = ctx.pages[0] if ctx.pages else ctx.new_page()
+    page.set_viewport_size({"width": 1366, "height": 768})
     JS = automation.Worker.JS_POPUP
-    for name, (html, ids, expect) in CASES.items():
-        page.set_content(HTML)
-        page.evaluate("h => { pop(h); document.querySelectorAll('[data-pop] button').forEach(b => hook(b, b.id)); }", html)
-        got, acts = [], []
-        for _ in range(4):
+    for name, html, want in CASES:
+        page.set_content(html)
+        acts = []
+        for _ in range(8):
             r = page.evaluate(JS)
             if not r:
                 break
             acts.append(r["action"])
+            if r["action"] == "none":
+                break
         clicks = page.evaluate("window.clicks")
-        check("popup: " + name, clicks == ids and acts[:1] == [expect], "klik=%s aksi=%s" % (clicks, acts))
-    # jendela Lampiran tidak boleh disentuh
-    page.set_content(HTML)
-    page.evaluate("""() => { pop('<div data-pop class="el-dialog" style="position:fixed;top:50px;left:50px;width:400px;height:200px;background:#fff"><div>Foto dari paket</div><button class="el-button" id=ba>Konfirmasi</button></div>');
-        document.querySelectorAll('[data-pop] button').forEach(b => hook(b, b.id)); }""")
-    r = page.evaluate(JS)
-    check("Lampiran tidak disentuh", r is None and page.evaluate("window.clicks") == [], str(r))
+        check("popup: " + name, clicks == want, "klik=%s aksi=%s" % (clicks, acts))
+    # mode kering (dry) tidak boleh mengklik
+    page.set_content(BASE % (FORM % F_ID + CENTER % dict(title="【调度】", id="pc", btn="确认")))
+    r = page.evaluate(JS, True)
+    check("mode periksa tidak mengklik", bool(r) and page.evaluate("window.clicks") == [], str(r))
 
     # Chrome hidup / mati
     w = automation.Worker()

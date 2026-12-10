@@ -465,3 +465,10 @@ _add("reset_chrome_done", "Chrome aplikasi sudah diatur ulang (%d proses diakhir
      "App Chrome was reset (%d processes ended). Click 'Open J&T Website' to open it again.",
      "应用的 Chrome 已重置（结束 %d 个进程）。请点击“打开 J&T 网站”重新打开。")
 _add("popup_before", "%d popup ditutup sebelum proses dimulai.", "%d popup(s) closed before starting.", "开始前已关闭 %d 个弹窗。")
+
+_add("retry_periksa_warn",
+     "AWB berstatus PERLU PEMERIKSAAN mungkin SUDAH tersimpan di JMS (hasil simpan belum jelas). "
+     "Mengulangnya bisa membuat registrasi ganda. Periksa dulu di JMS (menu Management Retur).\n\nTetap ulangi?",
+     "Waybills marked NEEDS CHECK may ALREADY be saved in JMS (the save result was unclear). "
+     "Repeating them can create duplicate registrations. Check JMS first (Management Retur menu).\n\nRepeat anyway?",
+     "状态为“需要检查”的运单可能已在 JMS 中保存(保存结果不明确)。重复处理可能造成重复登记。请先在 JMS(退件管理)中检查。\n\n仍要重试吗?")

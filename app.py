@@ -33,7 +33,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.15.1"
+VERSION = "v0.16.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -1100,6 +1100,8 @@ class App(tk.Tk):
         sel = retry_ui.choose_statuses(self, counts)
         if not sel:
             return
+        if core.PERIKSA in sel and not messagebox.askyesno(t("retry_title"), t("retry_periksa_warn")):
+            return
         self.only_awb = {i["awb"] for i in self.items if i["status"] in sel}
         for i in self.items:
             if i["awb"] in self.only_awb:
@@ -1152,6 +1154,10 @@ class App(tk.Tk):
                     st, note, el = self.worker.process_awb(it, factor, self.log)
                     if self.speed_key == "auto":
                         factor = max(0.4, min(2.0, el / 1.5))
+                except automation.PopupBlocked as e:
+                    self.log(str(e))  # AWB belum disentuh: statusnya tidak diubah
+                    self.after(0, lambda m=str(e): messagebox.showwarning(t("process_title"), m))
+                    break
                 except automation.StopRun as e:
                     self.update_item(it, core.PERIKSA, str(e))
                     self.log(str(e))

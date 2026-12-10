@@ -560,7 +560,12 @@ class PrintMixin:
 
     def _print_one2(self, p, resi, test, factor, log, stop):
         d = lambda s: time.sleep(s * factor)
-        self.dismiss_popups()
+        try:
+            self.ensure_no_popup()
+        except Exception as e:
+            if type(e).__name__ == "PopupBlocked":
+                raise PrintStop(str(e))
+            raise
         self._step = "mengisi No. Waybill"
         self._set_waybill(p, resi)
         self._step = "menekan tombol Cari"

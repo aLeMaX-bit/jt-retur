@@ -184,7 +184,16 @@ try:
     # dialog Laporan, Alasan Retur, Ulangi yang Gagal
     import ui_extra, retry_ui
     ui_extra.report_dialog(a); a.update(); shot(tops()[-1], "laporan"); tops()[-1].destroy()
-    ui_extra.reasons_dialog(a); a.update(); shot(tops()[-1], "alasan"); tops()[-1].destroy()
+    ui_extra.reasons_dialog(a); a.update()
+    _d = tops()[-1]; shot(_d, "alasan")
+    _tut = [w for w in kids(_d) if w.__class__.__name__ == "AnimButton" and getattr(w, "_text", "") == _t("rs_close")]
+    _sh = _d.winfo_screenheight()
+    check("Alasan Retur: dialog di dalam layar", _d.winfo_rooty() >= 0 and _d.winfo_rooty() + _d.winfo_height() <= _sh + 2,
+          "y=%s tinggi=%s layar=%s" % (_d.winfo_rooty(), _d.winfo_height(), _sh))
+    check("Alasan Retur: tombol Tutup terlihat", bool(_tut) and _tut[0].winfo_ismapped() and
+          _tut[0].winfo_rooty() + _tut[0].winfo_height() <= _d.winfo_rooty() + _d.winfo_height() + 2,
+          "tombol=%s" % len(_tut))
+    _d.destroy()
     a.speed_dialog(); a.update(); shot(tops()[-1], "kecepatan"); tops()[-1].destroy()
     a.update_settings_dialog(); a.update(); shot(tops()[-1], "update_pengaturan"); tops()[-1].destroy()
     modal("ulangi_gagal", lambda: retry_ui.choose_statuses(a, {"GAGAL": 2, "PERLU PEMERIKSAAN": 1}), 0)

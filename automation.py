@@ -70,6 +70,10 @@ class PhotoMissing(Exception):
     pass
 
 
+class PopupBlocked(StopRun):
+    """Ada popup yang tidak bisa ditutup bot: berhenti SEBELUM mengisi apa pun (AWB tidak disentuh)."""
+
+
 from printbot import PrintMixin
 
 
@@ -244,47 +248,94 @@ class Worker(PrintMixin, threading.Thread):
     # Popup JMS yang menghalangi klik (Penjadwalan, Reminder Over SLA, penilaian DP, pickup, dll).
     # Jendela Attachment Management (附件管理) TIDAK pernah disentuh. Tidak pernah menekan
     # Simpan / Detail / memberi rating.
-    JS_POPUP = """() => {
+    JS_POPUP = """(dry) => {
+        // Mengenali popup dari TAMPILAN (bentuk, letak, warna), bukan dari teks, karena JMS bisa tampil
+        // Mandarin / Inggris / Indonesia / hasil terjemahan Chrome. dry=true: hanya memeriksa, tidak mengklik.
+        const W = innerWidth, H = innerHeight;
         const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
             return r.width > 2 && r.height > 2 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; };
-        const skip = /附件|Foto dari paket|Klik untuk Upload/i;
+        const rgb = c => { const m = /rgba?\\(([^)]+)\\)/.exec(c || ''); if (!m) return null;
+            const p = m[1].split(',').map(x => parseFloat(x)); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+        const red = c => !!c && c.a > 0.5 && c.r >= 150 && c.g <= 110 && c.b <= 110 && c.r - c.g >= 80;
+        const txt = el => (el.innerText || el.textContent || '').replace(/\\s+/g, ' ').trim();
+        const BTN = 'button, .el-button, [role=button], a.btn';
+        const go = (b, action, text) => { if (!dry) b.click(); return {action: action, text: text.slice(0, 160)}; };
+        const DEL = /hapus|delete|remove|删除|移除/i;
+        const RATE = /nilai|penilaian|rating|bintang|peringkat|评价|评分|打分/i;
+        const XSEL = '.el-dialog__headerbtn, .el-message-box__headerbtn, .el-notification__closeBtn, [aria-label=Close], [aria-label=close], .el-icon-close, [class*=close]';
+        const btns = Array.from(document.querySelectorAll(BTN)).filter(vis);
+
+        // 1) Popup di tengah: kotak berisi kalimat + tombol MERAH PENUH di pojok kanan bawah kotak.
+        for (const b of btns) {
+            if (!red(rgb(getComputedStyle(b).backgroundColor))) continue;
+            const br = b.getBoundingClientRect();
+            let box = null, a = b.parentElement;
+            for (let k = 0; a && k < 8; a = a.parentElement, k++) {
+                const r = a.getBoundingClientRect();
+                if (r.width >= 250 && r.width <= 720 && r.height >= 110 && r.height <= 560 && vis(a)) box = a;
+                else if (box && (r.width > 720 || r.height > 560)) break;
+            }
+            if (!box) continue;
+            const r = box.getBoundingClientRect();
+            if (Math.abs((r.left + r.right) / 2 - W / 2) > W * 0.22 || Math.abs((r.top + r.bottom) / 2 - H / 2) > H * 0.3) continue;
+            if (br.right < r.right - r.width * 0.4 || br.bottom < r.bottom - r.height * 0.5) continue;
+            // bukan popup pemberitahuan: jendela Lampiran/unggah, atau kotak yang berisi isian/formulir
+            if (box.querySelector('input[type=file], .el-upload, [class*=upload], input:not([type=hidden]), textarea, select')) continue;
+            if (/附件|Foto dari paket|Klik untuk Upload|Attachment/i.test(txt(box))) continue;
+            const full = txt(box);
+            if (full.replace(txt(b), '').trim().length < 8) continue;   // harus ada kalimat
+            if (DEL.test(full)) continue;
+            if (box.querySelector('.el-rate, [class*=rate], [class*=star]') || RATE.test(full)) {
+                const x = Array.from(box.querySelectorAll(XSEL)).filter(vis)[0];
+                if (x) return go(x, 'x', full);
+                return {action: 'none', text: full.slice(0, 160)};   // penilaian tanpa X: jangan menekan tombol merah
+            }
+            return go(b, 'tombol merah', full);
+        }
+
+        // 2) Notifikasi pojok kanan atas: kartu berisi 2+ tombol; yang PALING KANAN dan berbingkai merah = Mengerti.
+        const cand = [];
+        for (const b of btns) {
+            const r = b.getBoundingClientRect();
+            if (r.top > 320 || r.left < W * 0.6) continue;
+            const s = getComputedStyle(b);
+            const outline = (red(rgb(s.borderTopColor)) && parseFloat(s.borderTopWidth) >= 1) || red(rgb(s.color));
+            if (!outline || red(rgb(s.backgroundColor))) continue;
+            let card = null, a = b.parentElement;
+            for (let k = 0; a && k < 6; a = a.parentElement, k++) {
+                if (a.getBoundingClientRect().width > 480) break;
+                const ib = Array.from(a.querySelectorAll(BTN)).filter(vis);
+                if (ib.length >= 2) { card = {a: a, ib: ib}; break; }
+            }
+            if (!card) continue;
+            const right = x => x.getBoundingClientRect().right;
+            const rm = card.ib.reduce((m, x) => right(x) > right(m) ? x : m);
+            if (rm !== b) continue;
+            cand.push({b: b, top: r.top, text: txt(card.a)});
+        }
+        if (cand.length) { cand.sort((x, y) => x.top - y.top); return go(cand[0].b, 'mengerti', cand[0].text); }
+
+        // 3) Komponen dialog standar (Element UI). Hanya teks tombol yang jelas; X sebagai cadangan.
+        const skip = /附件|Foto dari paket|Klik untuk Upload|Attachment/i;
         let c = Array.from(document.querySelectorAll(
             '.el-message-box, .el-dialog, .el-notification, [role=dialog], [role=alertdialog]'))
-            .filter(vis).filter(el => !skip.test(el.innerText || ''));
+            .filter(vis).filter(el => !skip.test(txt(el)) && !el.querySelector('input[type=file], .el-upload'));
         c = c.filter(a => !c.some(b => b !== a && b.contains(a)));
-        const norm = b => (b.innerText || b.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        const norm = b => txt(b).toLowerCase();
+        const LABS = ['mengerti', 'konfirmasi', 'mengonfirmasi', 'confirm', 'got it', '确认', '确定', '知道了', '我知道了'];
         for (const el of c.reverse()) {
-            const text = (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160);
-            const btns = Array.from(el.querySelectorAll('button, .el-button, [role=button]')).filter(vis);
-            const rating = /nilai|penilaian|rating|bintang/i.test(text);
+            const text = txt(el);
+            const bs = Array.from(el.querySelectorAll(BTN)).filter(vis);
+            const rating = RATE.test(text);
             if (!rating) {
-                for (const lab of ['mengerti', 'konfirmasi', 'tutup', 'close', 'ok', 'oke', 'ya']) {
-                    const b = btns.find(x => norm(x) === lab);
-                    if (b) { b.click(); return {action: lab, text: text}; }
+                for (const lab of LABS) {
+                    const b = bs.find(x => norm(x) === lab);
+                    if (b) return go(b, lab, text);
                 }
             }
-            const x = el.querySelector('.el-dialog__headerbtn, .el-message-box__headerbtn, .el-notification__closeBtn, [aria-label=Close], [aria-label=close], .el-icon-close');
-            if (x) { x.click(); return {action: 'x', text: text}; }
-            const b2 = rating ? null : btns.find(b => /^(konfirmasi|mengerti|tutup|close|ok)/.test(norm(b)));
-            if (b2) { b2.click(); return {action: norm(b2), text: text}; }
-            return {action: 'none', text: text};
-        }
-        // cadangan: popup bertampilan lain (bukan komponen dialog standar) yang melayang di atas halaman
-        let f = Array.from(document.querySelectorAll('body *')).filter(e => {
-            if (!vis(e)) return false;
-            const s = getComputedStyle(e);
-            const t = (e.innerText || '').trim();
-            return s.position === 'fixed' && (parseInt(s.zIndex) || 0) >= 1000 && t.length > 0 && t.length < 700 && !skip.test(t);
-        });
-        f = f.filter(a => !f.some(b => b !== a && a.contains(b)));
-        for (const el of f) {
-            const text = (el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 160);
-            if (/nilai|penilaian|rating|bintang/i.test(text)) continue;
-            const btns = Array.from(el.querySelectorAll('button, .el-button, [role=button]')).filter(vis);
-            for (const lab of ['mengerti', 'konfirmasi']) {
-                const b = btns.find(x => norm(x) === lab);
-                if (b) { b.click(); return {action: lab, text: text}; }
-            }
+            const x = Array.from(el.querySelectorAll(XSEL)).filter(vis)[0];
+            if (x) return go(x, 'x', text);
+            return {action: 'none', text: text.slice(0, 160)};
         }
         return null;
     }"""
@@ -302,6 +353,28 @@ class Worker(PrintMixin, threading.Thread):
                 break
             time.sleep(0.25)
         return total
+
+    def popup_info(self):
+        """Popup yang masih tampak (tanpa mengklik): dict {action, text} atau None."""
+        p = getattr(self, "popup_page", None) or self._page()
+        try:
+            return p.evaluate(self.JS_POPUP, True)
+        except Exception:
+            return None
+
+    def ensure_no_popup(self, secs=8.0):
+        """Pastikan tidak ada popup di depan halaman SEBELUM mengisi apa pun. Bila popup tetap ada, berhenti
+        dengan pesan jelas (jangan mengisi di belakang popup)."""
+        self.settle_popups(2.0)
+        t0 = time.time()
+        r = self.popup_info()
+        while r and time.time() - t0 < secs:
+            self.dismiss_popups()
+            time.sleep(0.4)
+            r = self.popup_info()
+        if r:
+            raise PopupBlocked("Ada popup JMS yang tidak bisa ditutup bot: %s. Tutup popup itu secara manual, "
+                               "lalu tekan Mulai lagi." % (r.get("text") or "")[:90])
 
     def _popup_note(self, r):
         act = r.get("action")
@@ -411,7 +484,7 @@ class Worker(PrintMixin, threading.Thread):
         p = self._page()
         d = lambda s: time.sleep(s * factor)
         awb = item["awb"]
-        self.dismiss_popups()
+        self.ensure_no_popup()
 
         wb = p.locator(SEL["waybill"]).first
         self.retry(lambda: wb.fill(awb, timeout=4000))

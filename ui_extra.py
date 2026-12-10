@@ -58,15 +58,34 @@ def reasons_dialog(app):
     dlg.title(t("rs_title"))
     dlg.configure(bg=pal["bg"])
     dlg.transient(app)
-    dlg.geometry("1000x%d" % min(820, dlg.winfo_screenheight() - 90))
-    dlg.minsize(860, 560)
+    sw, sh = dlg.winfo_screenwidth(), dlg.winfo_screenheight()
+    dw, dh = min(1000, sw - 40), min(820, sh - 110)
+    dlg.geometry("%dx%d+%d+%d" % (dw, dh, max(0, (sw - dw) // 2), max(0, (sh - dh) // 3)))
+    dlg.minsize(min(640, dw), min(400, dh))
+    # Tombol Tutup selalu terlihat di bawah; isi dialog dapat digulir bila layar pendek (mis. 1366x768).
+    bot = tk.Frame(dlg, bg=pal["bg"])
+    bot.pack(side="bottom", fill="x", padx=18, pady=12)
+    AnimButton(bot, t("rs_close"), dlg.destroy, pal, "accent", font=(fam, 10), bg=pal["bg"]).pack(side="right")
+    host = tk.Frame(dlg, bg=pal["bg"])
+    host.pack(side="top", fill="both", expand=True)
+    cv = tk.Canvas(host, bg=pal["bg"], highlightthickness=0, bd=0)
+    vs = widgets_b.ScrollB(host, cv.yview, pal["bg"])
+    cv.configure(yscrollcommand=vs.set)
+    vs.pack(side="right", fill="y")
+    cv.pack(side="left", fill="both", expand=True)
+    body = tk.Frame(cv, bg=pal["bg"])
+    win = cv.create_window((0, 0), window=body, anchor="nw")
+    body.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
+    cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
+    dlg.bind("<MouseWheel>", lambda e: None if isinstance(e.widget, ttk.Treeview)
+             else cv.yview_scroll(-1 if e.delta > 0 else 1, "units"))
     excel_items = []   # alasan unik dari Excel
     persist = lambda: reasons.save(cfg)
 
-    tk.Label(dlg, text=t("rs_hint"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), justify="left", anchor="w",
-             wraplength=940).pack(fill="x", padx=18, pady=(14, 6))
+    tk.Label(body, text=t("rs_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 11), justify="left", anchor="w",
+             wraplength=max(400, dw - 80)).pack(fill="x", padx=18, pady=(14, 6))
 
-    mid = tk.Frame(dlg, bg=pal["bg"])
+    mid = tk.Frame(body, bg=pal["bg"])
     mid.pack(fill="both", expand=True, padx=18)
     mid.columnconfigure(0, weight=1, uniform="a")
     mid.columnconfigure(2, weight=1, uniform="a")
@@ -91,7 +110,7 @@ def reasons_dialog(app):
     rb = tk.Frame(right, bg=pal["field"])
     rb.pack(fill="x")
 
-    cp, pairc = _card(dlg, pal)
+    cp, pairc = _card(body, pal)
     cp.pack(fill="both", expand=True, padx=18, pady=(10, 0))
     tk.Label(pairc, text=t("rs_pairs"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
     f3, tv_p = _tree(pairc, [("k", t("rs_kw_col")), ("j", t("rs_jms_col"))], [420, 420], 3, pal)
@@ -287,7 +306,7 @@ def reasons_dialog(app):
             c._draw()
 
     def make_box(title, mode_key, jms_key, note=False):
-        card, lf = _card(dlg, pal, 12, True)
+        card, lf = _card(body, pal, 12, True)
         card.pack(fill="x", padx=18, pady=(10, 0))
         tk.Label(lf, text=title, bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
         v = tk.StringVar(value=cfg[mode_key])
@@ -311,19 +330,14 @@ def reasons_dialog(app):
 
     make_box(t("rs_empty_box"), "empty_mode", "empty_jms")
     make_box(t("rs_unknown_box"), "unknown_mode", "unknown_jms")
-    tk.Label(dlg, text=t("rs_default_note"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), justify="left", anchor="w",
-             wraplength=940).pack(fill="x", padx=18, pady=(8, 0))
+    tk.Label(body, text=t("rs_default_note"), bg=pal["bg"], fg=pal["sub"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=max(400, dw - 80)).pack(fill="x", padx=18, pady=(8, 12))
 
     def sync_modes():
         for v, vj, mk, jk in boxes.values():
             v.set(cfg[mk])
             vj.set(cfg[jk])
         refresh_combos()
-
-    bot = tk.Frame(dlg, bg=pal["bg"])
-    bot.pack(fill="x", padx=18, pady=14)
-    b = AnimButton(bot, t("rs_close"), dlg.destroy, pal, "accent", font=(fam, 10), bg=pal["bg"])
-    b.pack(side="right")
 
     fill_x()
     fill_j()
