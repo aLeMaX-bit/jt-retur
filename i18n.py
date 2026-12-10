@@ -472,3 +472,17 @@ _add("retry_periksa_warn",
      "Waybills marked NEEDS CHECK may ALREADY be saved in JMS (the save result was unclear). "
      "Repeating them can create duplicate registrations. Check JMS first (Management Retur menu).\n\nRepeat anyway?",
      "状态为“需要检查”的运单可能已在 JMS 中保存(保存结果不明确)。重复处理可能造成重复登记。请先在 JMS(退件管理)中检查。\n\n仍要重试吗?")
+
+_add("net_lost_wait", "Internet terputus saat memproses. Menunggu pemulihan (maks. 5 menit); AWB ini TIDAK dikirim ulang.",
+     "Internet lost while processing. Waiting up to 5 minutes; this waybill will NOT be resubmitted.",
+     "处理时网络中断。最多等待5分钟;此运单不会重复提交。")
+_add("net_back_check", "Internet terputus lalu pulih: hasil simpan belum pasti, periksa AWB ini di JMS (Management Retur) sebelum diulang.",
+     "Internet dropped and recovered: the save result is uncertain, check this waybill in JMS (Management Retur) before repeating.",
+     "网络中断后已恢复:保存结果不确定,重复前请先在 JMS(退件管理)中检查此运单。")
+_add("net_lost_check", "Internet terputus dan belum pulih setelah 5 menit: periksa koneksi, lalu periksa AWB ini di JMS sebelum diulang.",
+     "Internet is still down after 5 minutes: check your connection, then check this waybill in JMS before repeating.",
+     "5分钟后网络仍未恢复:请检查网络,并在重复前先在 JMS 中检查此运单。")
+
+_add("up_no_sha", "Rilis ini tidak memuat sidik jari keamanan (SHA-256), jadi pembaruan otomatis dibatalkan demi keamanan. Halaman rilis akan dibuka: unduh file dari sana secara manual.",
+     "This release has no security fingerprint (SHA-256), so the automatic update was cancelled for safety. The release page will open: download the file manually.",
+     "此版本没有安全指纹(SHA-256),为安全起见已取消自动更新。将打开发布页面,请手动下载。")

@@ -2,7 +2,7 @@ name: Uji GUI (Windows)
 
 on:
   push:
-    branches: ["tampilan-b", "v0.15", "v0.15.1", "v0.16.0"]
+    branches: ["tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2"]
   workflow_dispatch:
 
 jobs:
@@ -14,6 +14,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt pillow
+      - name: Uji logika (laporan, update, port WhatsApp)
+        run: python smoke_logic.py
+        env:
+          PYTHONIOENCODING: utf-8
       - name: Uji popup dan Chrome
         run: python smoke_popup.py
         env:

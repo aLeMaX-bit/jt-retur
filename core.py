@@ -87,8 +87,14 @@ class DB:
         with self.lock:
             return self.c.execute("SELECT status, note FROM awb WHERE awb=?", (awb,)).fetchone()
 
-    def set(self, awb, urut, reason, status, note=""):
+    def set(self, awb, urut, reason, status, note="", touch=True):
+        """touch=False: bila baris sudah ada, hanya urut/alasan yang diperbarui; status, keterangan dan
+        waktu proses (kolom updated) TIDAK diubah, supaya Validasi tidak menggeser tanggal laporan."""
         with self.lock:
+            if not touch and self.c.execute("SELECT 1 FROM awb WHERE awb=?", (awb,)).fetchone():
+                self.c.execute("UPDATE awb SET urut=?, reason=? WHERE awb=?", (urut, reason, awb))
+                self.c.commit()
+                return
             self.c.execute("""INSERT INTO awb(awb,urut,reason,status,note,updated) VALUES(?,?,?,?,?,?)
                 ON CONFLICT(awb) DO UPDATE SET urut=excluded.urut, reason=excluded.reason,
                 status=excluded.status, note=excluded.note, updated=excluded.updated""",
@@ -130,7 +136,8 @@ def validate(rows, folder, db):
         items.append({"urut": i, "awb": r["awb"], "reason": r["reason"], "dropdown": dd, "remark": remark,
                       "photo": photo, "status": status, "note": note})
         if not r["dup"] and not (prev and prev[0] == BERHASIL):
-            db.set(r["awb"], i, r["reason"], status, note)
+            same = bool(prev) and prev[0] == status and (prev[1] or "") == (note or "")
+            db.set(r["awb"], i, r["reason"], status, note, touch=not same)
     return items
 
 
@@ -144,7 +151,7 @@ def report_dates(db):
 def select_rows(db, dates=None, awbs=None, hide_belum=False):
     """dates: None = semua, atau koleksi 'YYYY-MM-DD'. awbs: None atau koleksi AWB (Excel terpilih)."""
     out = []
-    ds = set(dates) if dates else None
+    ds = set(dates) if dates is not None else None   # kumpulan kosong = tidak ada tanggal terpilih = tidak ada data
     aw = set(awbs) if awbs is not None else None
     for r in db.all():
         if ds is not None and (r[5] or "")[:10] not in ds:
@@ -209,3 +216,32 @@ def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
     path = os.path.join(out_dir, "LAPORAN_RETUR_%s.xlsx" % tag)
     wb.save(path)
     return path
+
+
+def cleanup_diagnostics(days=14, max_bytes=1_000_000, keep_bytes=200_000):
+    """Berkas diagnosa (tangkapan layar/HTML halaman JMS, jejak) bisa memuat data pelanggan dan tidak boleh
+    menumpuk: hapus yang lebih tua dari `days` hari; log yang membesar dipangkas ke bagian akhirnya."""
+    import time as _t
+    old = _t.time() - days * 86400
+    try:
+        names = os.listdir(DATA_DIR)
+    except OSError:
+        return
+    for n in names:
+        path = os.path.join(DATA_DIR, n)
+        try:
+            if not os.path.isfile(path):
+                continue
+            low = n.lower()
+            if (low.startswith("debug_") or low.endswith("_diagnosa.json") or low == "print_diagnosa.png") \
+                    and os.path.getmtime(path) < old:
+                os.remove(path)
+            elif low in ("popup_log.txt", "upload_trace.txt", "print_diagnosa.txt", "pod_trace.txt", "error.log") \
+                    and os.path.getsize(path) > max_bytes:
+                with open(path, "rb") as fh:
+                    fh.seek(-keep_bytes, os.SEEK_END)
+                    tail = fh.read()
+                with open(path, "wb") as fh:
+                    fh.write(tail)
+        except OSError:
+            pass

@@ -33,7 +33,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.16.0"
+VERSION = "v0.16.1"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -72,6 +72,7 @@ class App(tk.Tk):
         super().__init__()
         dlg_b.init(self)
         self.db = DB()
+        core.cleanup_diagnostics()
         self.cfg = self.load_cfg()
         self.excel = self.cfg.get("excel", "")
         self.folder = self.cfg.get("folder", "")
@@ -866,6 +867,9 @@ class App(tk.Tk):
                 return webbrowser.open(info.get("page") or "https://github.com/" + self.update_repo)
             if not info.get("asset_url"):
                 return messagebox.showwarning(t("check_update"), t("up_no_asset"))
+            if not info.get("sha256"):
+                messagebox.showwarning(t("check_update"), t("up_no_sha"))
+                return webbrowser.open(info.get("page") or "https://github.com/" + self.update_repo)
             state["busy"] = True
             b_ok.set_enabled(False)
             pb.pack(fill="x", pady=(14, 0), before=bt)
@@ -877,7 +881,7 @@ class App(tk.Tk):
 
             def work():
                 try:
-                    updater.download(info["asset_url"], dest, prog, info.get("sha256", ""))
+                    updater.download(info["asset_url"], dest, prog, info.get("sha256", ""), require_sha256=True)
                     self.after(0, lambda: finish(dest, None))
                 except Exception as ex:
                     msg = str(ex)
@@ -1131,6 +1135,18 @@ class App(tk.Tk):
         self.bar.config(maximum=n, value=0)
         self.worker.submit(lambda: self.run_batch(todo[:n]))
 
+    def _net_note(self, note):
+        """Bila internet terputus saat AWB ini diproses: tunggu pemulihan (maks. 5 menit), jangan kirim ulang,
+        dan beri keterangan jelas supaya pengguna memeriksa status AWB di JMS sebelum mengulang."""
+        try:
+            if self.worker.online():
+                return note
+            self.log(t("net_lost_wait"))
+            back = self.worker.wait_online(self.log)
+        except Exception:
+            return note
+        return note + " | " + (t("net_back_check") if back else t("net_lost_check"))
+
     def run_batch(self, todo):
         factor = SPEED_FACTOR.get(self.speed_key, 1.0)
         try:
@@ -1159,14 +1175,16 @@ class App(tk.Tk):
                     self.after(0, lambda m=str(e): messagebox.showwarning(t("process_title"), m))
                     break
                 except automation.StopRun as e:
-                    self.update_item(it, core.PERIKSA, str(e))
+                    self.update_item(it, core.PERIKSA, self._net_note(str(e)))
                     self.log(str(e))
                     break
                 except Exception as e:
-                    st, note = (core.PERIKSA, "Error: %s" % str(e).splitlines()[0])
+                    st, note = (core.PERIKSA, self._net_note("Error: %s" % str(e).splitlines()[0]))
                     self.update_item(it, st, note)
                     self.log(t("stopped_err", note))
                     break
+                if st == core.PERIKSA:
+                    note = self._net_note(note)
                 self.update_item(it, st, note)
                 self.after(0, lambda v=k: self.bar.config(value=v))
                 if st == core.PERIKSA:

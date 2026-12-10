@@ -62,10 +62,13 @@ def fetch_latest(repo, timeout=10, api_base=API_BASE):
             "size": int(asset.get("size") or 0) if asset else 0, "sha256": sha}
 
 
-def download(url, dest, progress=None, sha256="", timeout=30, allow_http_local=False):
-    """Unduh ke dest (lewat file .part). progress(bytes_done, total). Verifikasi SHA-256 bila ada."""
+def download(url, dest, progress=None, sha256="", timeout=30, allow_http_local=False, require_sha256=False):
+    """Unduh ke dest (lewat file .part). progress(bytes_done, total). Verifikasi SHA-256 bila ada;
+    require_sha256=True: tolak bila sidik jari tidak tersedia (file tidak boleh dipasang tanpa verifikasi)."""
     if not (url.startswith("https://") or allow_http_local):
         raise ValueError("Alamat unduhan harus HTTPS")
+    if require_sha256 and not sha256:
+        raise ValueError("Sidik jari SHA-256 rilis tidak tersedia; pembaruan otomatis dibatalkan")
     os.makedirs(os.path.dirname(dest), exist_ok=True)
     part = dest + ".part"
     h = hashlib.sha256()
@@ -104,6 +107,7 @@ def bat_text(target, new_file, log_file=""):
         "set \"TARGET=%s\"\r\n"
         "set \"NEW=%s\"\r\n"
         "set \"LOG=%s\"\r\n"
+        "for %%%%F in (\"%%TARGET%%\") do set \"IMG=%%%%~nxF\"\r\n"
         "echo %%date%% %%time%% mulai >> \"%%LOG%%\"\r\n"
         "copy /y \"%%TARGET%%\" \"%%TARGET%%.bak\" >nul 2>&1\r\n"
         "for /l %%%%i in (1,1,60) do (\r\n"
@@ -117,6 +121,13 @@ def bat_text(target, new_file, log_file=""):
         "set \"PYINSTALLER_RESET_ENVIRONMENT=1\"\r\n"
         "echo %%date%% %%time%% selesai, membuka aplikasi >> \"%%LOG%%\"\r\n"
         "start \"\" \"%%TARGET%%\"\r\n"
+        "timeout /t 15 /nobreak >nul\r\n"
+        "tasklist /fi \"imagename eq %%IMG%%\" 2>nul | find /i \"%%IMG%%\" >nul\r\n"
+        "if errorlevel 1 (\r\n"
+        "  echo %%date%% %%time%% aplikasi baru tidak berjalan, memulihkan versi lama >> \"%%LOG%%\"\r\n"
+        "  copy /y \"%%TARGET%%.bak\" \"%%TARGET%%\" >nul 2>&1\r\n"
+        "  start \"\" \"%%TARGET%%\"\r\n"
+        ")\r\n"
         "del \"%%~f0\"\r\n"
     ) % (target, new_file, lg)
 

@@ -23,7 +23,6 @@ from pathlib import Path
 import core
 import resi as R
 
-DEBUG_PORT = 9222
 CHROME_PROFILE = Path(core.DATA_DIR) / "chrome-wa"
 TRACE = Path(core.DATA_DIR) / "pod_trace.txt"
 DIAG = Path(core.DATA_DIR) / "pod_diagnosa.json"
@@ -263,9 +262,31 @@ def find_chrome():
     return shutil.which("chrome") or shutil.which("msedge")
 
 
-def port_open(port=None):
+PORT_FILE = CHROME_PROFILE / "dadju_port.txt"
+
+
+def current_port():
+    """Port debug Chrome WhatsApp milik aplikasi ini (dipilih acak saat dibuka, disimpan di profilnya),
+    supaya tidak bentrok dengan Chrome lain yang memakai port tetap seperti 9222."""
     try:
-        with urllib.request.urlopen("http://127.0.0.1:%d/json/version" % (port or DEBUG_PORT), timeout=1.5) as r:
+        return int(PORT_FILE.read_text().strip())
+    except Exception:
+        return None
+
+
+def free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def port_open(port=None):
+    port = port or current_port()
+    if not port:
+        return False
+    try:
+        with urllib.request.urlopen("http://127.0.0.1:%d/json/version" % port, timeout=1.5) as r:
             return r.status == 200
     except Exception:
         return False
@@ -281,7 +302,10 @@ def open_chrome_wa(log):
         log("Chrome/Edge tidak ditemukan di komputer ini.")
         return False
     CHROME_PROFILE.mkdir(parents=True, exist_ok=True)
-    args = [exe, "--remote-debugging-port=%d" % DEBUG_PORT, "--user-data-dir=%s" % CHROME_PROFILE,
+    port = free_port()
+    PORT_FILE.write_text(str(port))
+    args = [exe, "--remote-debugging-port=%d" % port, "--remote-debugging-address=127.0.0.1",
+            "--user-data-dir=%s" % CHROME_PROFILE,
             "--no-first-run", "--no-default-browser-check",
             "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding",
             "--disable-features=CalculateNativeWinOcclusion", "https://web.whatsapp.com"]
@@ -301,7 +325,7 @@ def attach(p, log):
     """Sambung ke tab WhatsApp yang sudah terbuka. Return (browser, page)."""
     if not port_open():
         raise RuntimeError("Chrome WhatsApp belum terbuka. Klik 'Buka Chrome WhatsApp', login, buka grup POD.")
-    browser = p.chromium.connect_over_cdp("http://127.0.0.1:%d" % DEBUG_PORT)
+    browser = p.chromium.connect_over_cdp("http://127.0.0.1:%d" % current_port())
     ctx = browser.contexts[0] if browser.contexts else browser.new_context()
     pages = [pg for pg in ctx.pages if "web.whatsapp.com" in pg.url]
     if not pages:
