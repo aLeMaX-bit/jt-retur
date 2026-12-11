@@ -47,6 +47,8 @@ def no_power_throttle(pid):
         _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
     k = ctypes.windll.kernel32
     k.OpenProcess.restype = wintypes.HANDLE
+    k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
     h = k.OpenProcess(0x0200, False, int(pid))  # PROCESS_SET_INFORMATION
     if not h:
         return False
@@ -130,13 +132,29 @@ class BgGuard:
 
 
 # ---------------------------------------------------------------- jendela
+def _user32():
+    """user32 dengan tipe argumen yang benar (tanpa ini, handle/HWND_TOPMOST=-1 terpotong 32-bit di Windows 64-bit)."""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    H = wintypes.HWND
+    u.IsWindowVisible.argtypes = [H]
+    u.GetWindow.argtypes, u.GetWindow.restype = [H, wintypes.UINT], H
+    u.GetWindowThreadProcessId.argtypes = [H, ctypes.POINTER(wintypes.DWORD)]
+    u.GetClassNameW.argtypes = [H, wintypes.LPWSTR, ctypes.c_int]
+    u.GetWindowTextLengthW.argtypes = [H]
+    u.ShowWindow.argtypes = [H, ctypes.c_int]
+    u.SetWindowPos.argtypes = [H, H, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    return u
+
+
 def _windows(pids):
     """Jendela Chrome tingkat atas (terlihat, tanpa pemilik) milik PID tertentu."""
     if not NT or not pids:
         return []
     import ctypes
     from ctypes import wintypes
-    u = ctypes.windll.user32
+    u = _user32()
     out = []
     pidset = set(pids)
     buf = ctypes.create_unicode_buffer(64)
@@ -174,7 +192,7 @@ def float_windows(hint, on):
     if not NT:
         return 0
     import ctypes
-    u = ctypes.windll.user32
+    u = _user32()
     wins = _windows(profile_pids(hint))
     x0, y0, W, H = _workarea()
     n = 0
@@ -183,9 +201,9 @@ def float_windows(hint, on):
         if on:
             w, h = max(int(W * 0.5), 560), max(int(H * 0.55), 380)
             w, h = min(w, W), min(h, H)
-            ok = u.SetWindowPos(hwnd, -1, x0 + W - w - 8, y0 + H - h - 8, w, h, 0x0040)  # HWND_TOPMOST
+            ok = u.SetWindowPos(hwnd, ctypes.c_void_p(-1), x0 + W - w - 8, y0 + H - h - 8, w, h, 0x0040)  # HWND_TOPMOST
         else:
             w, h = int(W * 0.85), int(H * 0.85)
-            ok = u.SetWindowPos(hwnd, -2, x0 + (W - w) // 2, y0 + (H - h) // 2, w, h, 0x0040)  # NOTOPMOST
+            ok = u.SetWindowPos(hwnd, ctypes.c_void_p(-2), x0 + (W - w) // 2, y0 + (H - h) // 2, w, h, 0x0040)  # NOTOPMOST
         n += 1 if ok else 0
     return n

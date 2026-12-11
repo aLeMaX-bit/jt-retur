@@ -118,6 +118,7 @@ with sync_playwright() as pw:
     wins = keepalive._windows(pids)
     check("keepalive: jendela Chrome aplikasi ditemukan", len(wins) >= 1, str(len(wins)))
     n = keepalive.float_windows(core.PROFILE_DIR, True)
+    print('INFO  float_windows mengubah %s jendela' % n, flush=True)
     time.sleep(0.8)
     r = wintypes.RECT()
     if wins:
@@ -130,18 +131,21 @@ with sync_playwright() as pw:
         keepalive.float_windows(core.PROFILE_DIR, False)
         time.sleep(0.8)
         check("Jendela Normal: tidak lagi di atas", not (u.GetWindowLongW(wins[0], -20) & 0x8))
-    # halaman dianggap terlihat walau jendela di-minimize
-    ctx.add_init_script(keepalive.VISIBLE_JS)
-    page.goto("about:blank"); page.set_content("<p>x</p>")
+    # halaman dianggap terlihat walau jendela di-minimize (bandingkan tanpa dan dengan skrip)
     if wins:
+        page.goto("data:text/html,<p>a</p>")
         u.ShowWindow(wins[0], 6)  # SW_MINIMIZE
         time.sleep(1.2)
         raw = page.evaluate("document.visibilityState")
-        page.goto("data:text/html,<p>y</p>")
-        time.sleep(0.5)
+        u.ShowWindow(wins[0], 9)
+        time.sleep(0.6)
+        ctx.add_init_script(keepalive.VISIBLE_JS)
+        page.goto("data:text/html,<p>b</p>")
+        u.ShowWindow(wins[0], 6)
+        time.sleep(1.2)
         vis = page.evaluate("document.visibilityState")
-        print("INFO  visibilityState saat minimize: halaman lama=%s, halaman baru (dengan skrip)=%s" % (raw, vis), flush=True)
-        check("Halaman tetap 'visible' saat Chrome di-minimize (skrip init)", vis == "visible", "lama=%s baru=%s" % (raw, vis))
+        print("INFO  visibilityState saat minimize: tanpa skrip=%s, dengan skrip=%s" % (raw, vis), flush=True)
+        check("Halaman tetap 'visible' saat Chrome di-minimize (skrip init)", vis == "visible", "tanpa=%s dengan=%s" % (raw, vis))
         u.ShowWindow(wins[0], 9)
 
     # Chrome hidup / mati
