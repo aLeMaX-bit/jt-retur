@@ -486,8 +486,6 @@ class App(tk.Tk):
         btn(t("stop"), self.do_stop)
         btn(t("kill_bot"), self.kill_bots)
         btn(t("reset_chrome"), self.reset_chrome)
-        btn(t("fl_on"), lambda: self.float_chrome("jms", True))
-        btn(t("fl_off"), lambda: self.float_chrome("jms", False))
         btn(t("retry_btn"), self.retry_failed)
         sep()
         btn(t("rp_make"), self.export)
@@ -501,6 +499,7 @@ class App(tk.Tk):
         self.speed_cb.bind("<<ComboboxSelected>>", self.on_speed_pick)
         self.speed_cb.pack(side="right")
         ttk.Label(info, text=t("speed")).pack(side="right", padx=(0, 6))
+        self.float_toggle(info, "retur", "jms")
         pbox, self.lbl_path = ui_b.path_box(info, self.pal("retur"), self.font_family)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
 
@@ -1098,6 +1097,20 @@ class App(tk.Tk):
         except Exception:
             pass
         self.after(5000, self._bg_tick)
+
+    def float_toggle(self, parent, palkey, which, side="right"):
+        """Satu tombol: Jendela Mengambang <-> Jendela Normal (diletakkan di baris Kecepatan agar tabel tidak terdesak)."""
+        pal = self.pal(palkey)
+        st = {"on": False}
+
+        def go():
+            st["on"] = not st["on"]
+            b._text = t("fl_off") if st["on"] else t("fl_on")
+            b._draw()
+            self.float_chrome(which, st["on"])
+        b = AnimButton(parent, t("fl_on"), go, pal, "normal", font=(self.font_family, 10), bg=pal["bg"])
+        b.pack(side=side, padx=(0, 10))
+        return b
 
     def float_chrome(self, which, on):
         hint = core.PROFILE_DIR if which == "jms" else os.path.join(core.DATA_DIR, "chrome-wa")
