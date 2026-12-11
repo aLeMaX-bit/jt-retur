@@ -93,6 +93,11 @@ def find_photo(folder, awb):
         k = (awb + ext).lower()
         if k in files:
             return os.path.join(folder, files[k])
+    for ext in (".jpg", ".jpeg"):  # foto baru yang belum masuk daftar sementara (waktu folder belum berubah)
+        p = os.path.join(folder, awb + ext)
+        if os.path.isfile(p):
+            _PHOTO_CACHE.clear()
+            return p
     return None
 
 
