@@ -205,7 +205,7 @@ try:
     # Format Resi, timer digital, Mode Tahan Latar
     import ui_resi, keepalive, resi as _R
     ui_resi.resi_dialog(a); a.update(); _rd = tops()[-1]; shot(_rd, "format_resi")
-    check("Format Resi: dialog di dalam layar", _rd.winfo_rooty() >= 0 and _rd.winfo_rooty() + _rd.winfo_height() <= _d.winfo_screenheight() + 2)
+    check("Format Resi: dialog di dalam layar", _rd.winfo_rooty() >= 0 and _rd.winfo_rooty() + _rd.winfo_height() <= a.winfo_screenheight() + 2)
     _rd.destroy()
     _pg = a.bar
     _flag = {"on": False}
