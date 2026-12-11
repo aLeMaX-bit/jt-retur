@@ -202,6 +202,37 @@ try:
           _tut[0].winfo_rooty() + _tut[0].winfo_height() <= _d.winfo_rooty() + _d.winfo_height() + 2,
           "tombol=%s" % len(_tut))
     _d.destroy()
+    # Format Resi, timer digital, Mode Tahan Latar
+    import ui_resi, keepalive, resi as _R
+    ui_resi.resi_dialog(a); a.update(); _rd = tops()[-1]; shot(_rd, "format_resi")
+    check("Format Resi: dialog di dalam layar", _rd.winfo_rooty() >= 0 and _rd.winfo_rooty() + _rd.winfo_height() <= _d.winfo_screenheight() + 2)
+    _rd.destroy()
+    _pg = a.bar
+    _flag = {"on": False}
+    _pg.watch(lambda: _flag["on"]); a.update(); time.sleep(0.6); a.update()
+    check("Timer: awal 00:00:00", _pg.tmr.cget("text") == "00:00:00", _pg.tmr.cget("text"))
+    _flag["on"] = True
+    for _ in range(14):
+        a.update(); time.sleep(0.25)
+    _t1 = _pg.tmr.cget("text")
+    check("Timer: menghitung saat bot jalan", _t1 != "00:00:00", _t1)
+    _flag["on"] = False
+    for _ in range(6):
+        a.update(); time.sleep(0.25)
+    _t2 = _pg.tmr.cget("text"); time.sleep(1.3); a.update()
+    check("Timer: berhenti saat bot mati", _pg.tmr.cget("text") == _t2 and _t2 != "00:00:00", "%s -> %s" % (_t2, _pg.tmr.cget("text")))
+    _flag["on"] = True
+    for _ in range(6):
+        a.update(); time.sleep(0.25)
+    check("Timer: mulai lagi dari 0 pada proses berikutnya", _pg.tmr.cget("text") <= "00:00:03", _pg.tmr.cget("text"))
+    _flag["on"] = False
+    shot(a, "timer")
+    check("Timer: ada di tab POD dan Print", hasattr(a.pod_tab.prog, "tmr"))
+    check("Mode Tahan Latar: Dadju bebas dari pembatasan daya", keepalive.no_power_throttle(os.getpid()),
+          "SetProcessInformation (Windows 10/11)")
+    check("Mode Tahan Latar: guard jalan", a.guard is not None and (a.guard.update(True) or True))
+    a.guard.update(False)
+    check("Jendela Mengambang: tanpa Chrome aplikasi -> 0 jendela, tanpa galat", keepalive.float_windows("tidak-ada-profil-ini", True) == 0)
     a.speed_dialog(); a.update(); shot(tops()[-1], "kecepatan"); tops()[-1].destroy()
     a.update_settings_dialog(); a.update(); shot(tops()[-1], "update_pengaturan"); tops()[-1].destroy()
     modal("ulangi_gagal", lambda: retry_ui.choose_statuses(a, {"GAGAL": 2, "PERLU PEMERIKSAAN": 1}), 0)

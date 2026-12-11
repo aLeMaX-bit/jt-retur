@@ -486,3 +486,61 @@ _add("net_lost_check", "Internet terputus dan belum pulih setelah 5 menit: perik
 _add("up_no_sha", "Rilis ini tidak memuat sidik jari keamanan (SHA-256), jadi pembaruan otomatis dibatalkan demi keamanan. Halaman rilis akan dibuka: unduh file dari sana secara manual.",
      "This release has no security fingerprint (SHA-256), so the automatic update was cancelled for safety. The release page will open: download the file manually.",
      "此版本没有安全指纹(SHA-256),为安全起见已取消自动更新。将打开发布页面,请手动下载。")
+
+# ---- v0.17.0: Format Resi, Mode Tahan Latar, Jendela Mengambang
+for _k, _i, _e, _z in [
+    ("rf_menu", "Format Resi...", "Waybill Format...", "运单号格式..."),
+    ("rf_title", "Format Resi", "Waybill Format", "运单号格式"),
+    ("rf_hint", "Atur nomor resi yang dianggap benar. Resi dari Excel dan JMS umumnya pasti benar, jadi mode bawaan tidak memeriksa awalan. "
+                "Mode kedua berguna terutama untuk resi yang dibaca dari WhatsApp.",
+     "Set which waybill numbers count as valid. Waybills from Excel and JMS are normally correct, so the default mode does not check prefixes. "
+     "The second mode is mainly useful for waybills read from WhatsApp.",
+     "设置哪些运单号视为有效。来自 Excel 和 JMS 的运单号通常是正确的，因此默认模式不检查前缀。第二种模式主要适用于从 WhatsApp 读取的运单号。"),
+    ("rf_mode", "Mode", "Mode", "模式"),
+    ("rf_mode_free", "Tidak mengenal awalan (bawaan)", "No prefix check (default)", "不检查前缀（默认）"),
+    ("rf_mode_free_d", "Resi apa adanya diterima (spasi dirapikan, resi kosong ditolak). Di WhatsApp, resi dicari dengan pola umum: 2 huruf + 10 angka, atau 10 angka yang tidak diawali 0.",
+     "Waybills are accepted as they are (spaces tidied, empty ones rejected). In WhatsApp, waybills are found with a general pattern: 2 letters + 10 digits, or 10 digits not starting with 0.",
+     "运单号按原样接受（整理空格，拒绝空值）。在 WhatsApp 中按通用模式查找：2 个字母 + 10 位数字，或不以 0 开头的 10 位数字。"),
+    ("rf_mode_strict", "Awalan diatur", "Prefixes set by me", "按设置的前缀"),
+    ("rf_mode_strict_d", "Hanya resi dengan awalan di daftar yang diterima. Resi lain ditolak dengan keterangan 'Nomor resi salah'.",
+     "Only waybills with a prefix from the lists are accepted. Others are rejected with the note 'Nomor resi salah' (wrong waybill number).",
+     "只接受前缀在列表中的运单号，其他的会被拒绝并提示“Nomor resi salah”（运单号错误）。"),
+    ("rf_letters", "Awalan huruf", "Letter prefixes", "字母前缀"),
+    ("rf_letters_h", "2 huruf, diikuti tepat 10 angka (contoh JY1234567890).", "2 letters followed by exactly 10 digits (e.g. JY1234567890).", "2 个字母加 10 位数字（例如 JY1234567890）。"),
+    ("rf_digits", "Awalan angka", "Digit prefixes", "数字前缀"),
+    ("rf_digits_h", "Resi 10 angka, awalan 1-3 angka (sekarang 13).", "10-digit waybills, 1-3 digit prefix (now 13).", "10 位数字运单号，前缀 1-3 位（目前为 13）。"),
+    ("rf_bad_prefix", "Awalan huruf harus 2 huruf (A-Z); awalan angka harus 1-3 angka.", "Letter prefixes must be 2 letters (A-Z); digit prefixes must be 1-3 digits.", "字母前缀必须为 2 个字母（A-Z）；数字前缀必须为 1-3 位数字。"),
+    ("rf_add", "Tambah", "Add", "添加"),
+    ("rf_del", "Hapus", "Delete", "删除"),
+    ("rf_reset", "Kembalikan Bawaan", "Restore defaults", "恢复默认"),
+    ("rf_reset_ask", "Kembalikan mode dan daftar awalan ke bawaan?", "Restore the mode and prefix lists to the defaults?", "将模式和前缀列表恢复为默认值？"),
+    ("rf_test", "Kotak contoh resi", "Waybill test box", "运单号测试框"),
+    ("rf_test_h", "Tempel satu atau banyak resi (dipisah spasi, koma, atau baris baru), lalu klik Periksa. Hasil dinilai menurut daftar awalan di atas.",
+     "Paste one or more waybills (separated by spaces, commas or new lines), then click Check. Results follow the prefix lists above.",
+     "粘贴一个或多个运单号（用空格、逗号或换行分隔），然后点击检查。结果按上面的前缀列表判断。"),
+    ("rf_check", "Periksa", "Check", "检查"),
+    ("rf_c_resi", "Resi", "Waybill", "运单号"), ("rf_c_res", "Hasil", "Result", "结果"), ("rf_c_note", "Keterangan", "Note", "说明"),
+    ("rf_ok", "Sah", "Valid", "有效"), ("rf_bad", "Salah", "Invalid", "无效"),
+    ("rf_add_this", "Tambahkan awalan ini", "Add this prefix", "添加此前缀"),
+    ("rf_no_sug", "Pilih dulu resi yang salah di tabel. Awalan hanya bisa ditambahkan dari resi berbentuk 2 huruf + 10 angka atau 10 angka.",
+     "First select an invalid waybill in the table. A prefix can only be added from a waybill shaped 2 letters + 10 digits, or 10 digits.",
+     "请先在表格中选择无效的运单号。只能从“2 个字母 + 10 位数字”或“10 位数字”的运单号添加前缀。"),
+    ("rf_add_ask", "Tambahkan awalan '%s' ke daftar yang diizinkan?", "Add the prefix '%s' to the allowed list?", "将前缀“%s”添加到允许列表？"),
+]:
+    _add(_k, _i, _e, _z)
+
+for _k, _i, _e, _z in [
+    ("keep_bg_menu", "Tahan di latar belakang", "Keep running in background", "后台保持运行"),
+    ("keep_bg_on", "Tahan di latar belakang: HIDUP (bot tidak diperlambat Windows dan komputer tidak tidur saat bot bekerja).",
+     "Keep running in background: ON (Windows will not slow the bots and the PC will not sleep while a bot works).",
+     "后台保持运行：已开启（机器人工作时 Windows 不会降速，电脑也不会休眠）。"),
+    ("keep_bg_off", "Tahan di latar belakang: MATI.", "Keep running in background: OFF.", "后台保持运行：已关闭。"),
+    ("fl_on", "Jendela Mengambang", "Floating Window", "悬浮窗口"),
+    ("fl_off", "Jendela Normal", "Normal Window", "恢复窗口"),
+    ("fl_done_on", "Chrome dikecilkan di pojok kanan bawah dan selalu di atas. Bila tampilan situs terlalu sempit, tekan Ctrl dan minus di jendela Chrome sampai 50-67% (diingat Chrome).",
+     "Chrome is now small, bottom-right and always on top. If the site looks too narrow, press Ctrl and minus in Chrome until 50-67% (Chrome remembers it).",
+     "Chrome 已缩小到右下角并置顶。如果网页显示太窄，请在 Chrome 中按 Ctrl 加减号缩放到 50-67%（Chrome 会记住）。"),
+    ("fl_done_off", "Chrome dikembalikan ke ukuran normal.", "Chrome is back to normal size.", "Chrome 已恢复正常大小。"),
+    ("fl_none", "Jendela Chrome aplikasi tidak ditemukan. Buka Chrome-nya dulu.", "The app's Chrome window was not found. Open it first.", "未找到应用的 Chrome 窗口。请先打开。"),
+]:
+    _add(_k, _i, _e, _z)

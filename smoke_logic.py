@@ -107,9 +107,41 @@ check("Foto: tidak memakai foto AWB lain", core.find_photo(ph, "JY3") is None)
 open(os.path.join(ph, "JY4.jpg"), "wb").write(b"x")
 check("Foto: folder yang berubah dibaca ulang", core.find_photo(ph, "JY4") is not None)
 
-check("Resi valid JY + 10 angka", resi_std.is_valid("jy2281623672"))
-check("Resi valid 13 + 8 angka", resi_std.is_valid("1353684258"))
-check("Resi tidak valid ditolak", not resi_std.is_valid("JY22816") and not resi_std.is_valid("ABC1234567890"))
+# ---- v0.17.0: Format Resi (dua mode) ----
+STRICT = {"mode": "strict", "letters": ["JY", "JX", "JD", "JO", "JZ", "JJ"], "digits": ["13"]}
+resi_std.set_cfg(STRICT)
+check("Resi (diatur) valid JY + 10 angka", resi_std.is_valid("jy2281623672"))
+for _p in ("JY", "JX", "JD", "JO", "JZ", "JJ"):
+    check("Resi (diatur) awalan %s" % _p, resi_std.is_valid(_p + "1234567890"))
+check("Resi (diatur) valid 13 + 8 angka", resi_std.is_valid("1353684258"))
+check("Resi (diatur) JY pendek ditolak", not resi_std.is_valid("JY22816"))
+check("Resi (diatur) huruf lain ditolak", not resi_std.is_valid("ABC1234567890") and not resi_std.is_valid("JA1234567890"))
+check("Resi (diatur) 10 angka awalan 14 ditolak sebelum didaftarkan", not resi_std.is_valid("1453684258"))
+check("Resi (diatur) 11/12 tidak dipakai", not resi_std.is_valid("1153684258") and not resi_std.is_valid("1253684258"))
+check("Resi (diatur) alasan 'Nomor resi salah'", "Nomor resi salah" in resi_std.check("1453684258")[1])
+check("Resi (diatur) 9 dan 11 angka ditolak", not resi_std.is_valid("135368425") and not resi_std.is_valid("13536842581"))
+check("Saran awalan dari resi salah", resi_std.suggest_prefix("1453684258") == ("digits", "14") and
+      resi_std.suggest_prefix("jq1234567890") == ("letters", "JQ") and resi_std.suggest_prefix("abc") is None)
+_c14 = dict(STRICT, digits=["13", "14"])
+check("Resi (diatur) awalan 14 diterima setelah ditambahkan", resi_std.is_valid("1453684258", _c14))
+check("Pola WhatsApp (diatur): banyak resi", resi_std.find_all("a JY2401221925, JY2499891042 b 1353684258 1453684258 JQ1234567890") ==
+      ["JY2401221925", "JY2499891042", "1353684258"])
+resi_std.set_cfg({"mode": "free", "letters": STRICT["letters"], "digits": ["13"]})
+check("Resi (bawaan) awalan apa pun diterima", resi_std.is_valid("1453684258") and resi_std.is_valid("JQ1234567890"))
+check("Resi (bawaan) kosong ditolak, spasi dirapikan", not resi_std.is_valid("   ") and resi_std.normalize(" jy 123 ") == "JY123")
+check("Pola WhatsApp (bawaan): banyak resi, awalan baru, telepon diabaikan",
+      resi_std.find_all("JY2401221925\nJY2499891042 1453684258 telp 0812345678 +62 851-1968-1560") ==
+      ["JY2401221925", "JY2499891042", "1453684258"])
+check("Pola WhatsApp (bawaan): bukan bagian angka lebih panjang", resi_std.find_all("12345678901234") == [])
+_cp = os.path.join(tempfile.mkdtemp(), "resi_format.json")
+resi_std.save(dict(STRICT, digits=["13", "14"]), _cp)
+check("Pengaturan resi disimpan dan dibaca ulang", resi_std.load(_cp)["digits"] == ["13", "14"] and resi_std.load(_cp)["mode"] == "strict")
+open(_cp, "w").write("{rusak")
+check("Berkas pengaturan resi rusak -> bawaan", resi_std.load(_cp) == resi_std.default_cfg())
+resi_std.set_cfg(resi_std.default_cfg())
+check("Mode bawaan = tidak mengenal awalan", resi_std.default_cfg()["mode"] == "free")
+import keepalive
+check("keepalive: aman di non-Windows / format waktu", keepalive.float_windows("x", True) in (0,) or os.name == "nt")
 
 import tutorial_text
 try:

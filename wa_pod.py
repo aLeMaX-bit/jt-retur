@@ -217,7 +217,7 @@ def build_plan(rows, folder):
     for i, r in enumerate(rows, 1):
         st, note = ST_TODO, ""
         if not r["valid"]:
-            st, note = ST_BAD, "Format resi tidak sesuai standar J&T (dibaca: '%s')" % r["raw"]
+            st, note = ST_BAD, "%s (dibaca: '%s')" % (r.get("why") or "Nomor resi salah", r["raw"])
         elif r["dup"]:
             st, note = ST_DUP, "Resi ganda di Excel"
         elif folder and photo_file(folder, r["resi"]):

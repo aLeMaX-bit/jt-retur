@@ -133,7 +133,7 @@ def validate(rows, folder, db):
     items = []
     rcfg = reasons.load()
     for i, r in enumerate(rows, 1):
-        valid = resi_std.is_valid(r["awb"])
+        valid, why = resi_std.check(r["awb"])
         if valid:
             r["awb"] = resi_std.normalize(r["awb"])
         dd, err, remark, warn, prob = map_reason(r["reason"], rcfg)
@@ -145,7 +145,7 @@ def validate(rows, folder, db):
         elif r["dup"]:
             status, note = DUPLIKAT, "AWB ganda di Excel"
         elif not valid:
-            status, note = RESI_BURUK, "Format resi tidak sesuai standar J&T"
+            status, note = RESI_BURUK, why or "Nomor resi salah"
         elif err:
             status = err
             note = ("Alasan Excel kosong" if prob.startswith("empty") else "Alasan di Excel: '%s' tidak dikenali" % r["reason"])

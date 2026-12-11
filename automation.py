@@ -6,6 +6,7 @@ import socket
 import time
 import threading
 import queue
+import keepalive
 import subprocess
 from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
 
@@ -177,6 +178,11 @@ class Worker(PrintMixin, threading.Thread):
             if "existing browser session" in msg or "already in use" in msg:
                 raise RuntimeError("Profil Chrome aplikasi masih dipakai. Klik 'Atur Ulang Chrome', lalu coba lagi.")
             raise RuntimeError("Chrome tidak dapat dibuka: " + msg.splitlines()[0])
+        if keepalive.VISIBLE_ON:
+            try:
+                self.ctx.add_init_script(keepalive.VISIBLE_JS)
+            except Exception:
+                pass
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.page.goto(URL)
         return "Website dibuka. Silakan login manual, lalu buka halaman Registrasi Retur."

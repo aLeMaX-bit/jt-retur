@@ -20,7 +20,9 @@ import i18n
 import uitools
 import retry_ui
 import updater
+import keepalive
 import ui_extra
+import ui_resi
 import ui_pod
 import ui_print
 from anim import AnimButton, TabButton
@@ -33,7 +35,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.16.2"
+VERSION = "v0.17.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -98,6 +100,9 @@ class App(tk.Tk):
         self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
         self.update_auto = bool(self.cfg.get("update_auto", True))
         self.update_info = None
+        self.keep_bg = bool(self.cfg.get("keep_bg", True))
+        keepalive.VISIBLE_ON = self.keep_bg
+        self.guard = keepalive.BgGuard((core.PROFILE_DIR, os.path.join(core.DATA_DIR, "chrome-wa")))
         self.items = []
         self.sel = uitools.CellSelection()
         self.menus = []
@@ -113,6 +118,7 @@ class App(tk.Tk):
         self.geometry("1180x700")
         self.minsize(980, 540)
         self.build_all()
+        self.after(5000, self._bg_tick)
         if self.update_auto and updater.valid_repo(self.update_repo):
             self.after(4000, lambda: self.check_update(manual=False))
 
@@ -125,7 +131,7 @@ class App(tk.Tk):
 
     def save_cfg(self):
         self.cfg.update({"excel": self.excel, "folder": self.folder, "lang": i18n.LANG,
-                         "theme": self.theme, "speed_default": self.speed_default,
+                         "theme": self.theme, "keep_bg": self.keep_bg, "speed_default": self.speed_default,
                          "update_repo": self.update_repo, "update_auto": self.update_auto,
                          "tab": self.last_bot_tab, "view": self.view, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
                          "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
@@ -276,7 +282,10 @@ class App(tk.Tk):
         tm.add_radiobutton(label=t("theme_dark"), variable=self.v_theme, value="dark", command=self.change_theme)
         s.add_cascade(label=t("theme"), menu=tm)
         s.add_command(label=t("rs_menu"), command=lambda: ui_extra.reasons_dialog(self))
+        s.add_command(label=t("rf_menu"), command=lambda: ui_resi.resi_dialog(self))
         s.add_command(label=t("speed_menu"), command=self.speed_dialog)
+        self.v_keep = tk.BooleanVar(value=self.keep_bg)
+        s.add_checkbutton(label=t("keep_bg_menu"), variable=self.v_keep, command=self.toggle_keep)
         s.add_command(label=t("update_settings"), command=self.update_settings_dialog)
         self.menu_items.append((t("m_settings"), s))
         self.settings_menu = s
@@ -477,6 +486,8 @@ class App(tk.Tk):
         btn(t("stop"), self.do_stop)
         btn(t("kill_bot"), self.kill_bots)
         btn(t("reset_chrome"), self.reset_chrome)
+        btn(t("fl_on"), lambda: self.float_chrome("jms", True))
+        btn(t("fl_off"), lambda: self.float_chrome("jms", False))
         btn(t("retry_btn"), self.retry_failed)
         sep()
         btn(t("rp_make"), self.export)
@@ -495,6 +506,7 @@ class App(tk.Tk):
 
         self.lbl_sum = ttk.Label(parent, text="", padding=(10, 6))
         self.bar = ui_b.ProgressCard(parent, self.pal("retur"), self.font_family)
+        self.bar.watch(lambda: self.running)
         self.bar.pack(fill="x", padx=10, pady=(4, 4))
 
         self.status = ttk.Label(parent, text="", anchor="w", padding=(6, 2), style="Hint.TLabel")
@@ -1072,6 +1084,28 @@ class App(tk.Tk):
     def any_busy(self):
         pod = self.pod_state.get("thread")
         return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy"))
+
+    # ---------- Mode Tahan Latar / Jendela Mengambang ----------
+    def toggle_keep(self):
+        self.keep_bg = bool(self.v_keep.get())
+        keepalive.VISIBLE_ON = self.keep_bg
+        self.save_cfg()
+        self.log(t("keep_bg_on") if self.keep_bg else t("keep_bg_off"))
+
+    def _bg_tick(self):
+        try:
+            self.guard.update(bool(self.keep_bg and self.any_busy()))
+        except Exception:
+            pass
+        self.after(5000, self._bg_tick)
+
+    def float_chrome(self, which, on):
+        hint = core.PROFILE_DIR if which == "jms" else os.path.join(core.DATA_DIR, "chrome-wa")
+
+        def job():
+            n = keepalive.float_windows(hint, on)
+            self.log(t("fl_done_on" if on else "fl_done_off") if n else t("fl_none"))
+        threading.Thread(target=job, daemon=True).start()
 
     def reset_chrome(self):
         """Atur Ulang Chrome: hentikan bot, buang antrean, akhiri Chrome aplikasi yang macet/tertinggal."""

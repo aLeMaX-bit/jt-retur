@@ -107,6 +107,43 @@ with sync_playwright() as pw:
     r = page.evaluate(JS, True)
     check("mode periksa tidak mengklik", bool(r) and page.evaluate("window.clicks") == [], str(r))
 
+    # ---- v0.17.0: Mode Tahan Latar + Jendela Mengambang di Chrome asli ----
+    import ctypes
+    import keepalive
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    pids = keepalive.profile_pids(core.PROFILE_DIR)
+    check("keepalive: PID Chrome aplikasi ditemukan", len(pids) >= 1, str(pids[:3]))
+    check("keepalive: bebas pembatasan daya untuk Chrome aplikasi", any(keepalive.no_power_throttle(p) for p in pids))
+    wins = keepalive._windows(pids)
+    check("keepalive: jendela Chrome aplikasi ditemukan", len(wins) >= 1, str(len(wins)))
+    n = keepalive.float_windows(core.PROFILE_DIR, True)
+    time.sleep(0.8)
+    r = wintypes.RECT()
+    if wins:
+        u.GetWindowRect(wins[0], ctypes.byref(r))
+        topmost = bool(u.GetWindowLongW(wins[0], -20) & 0x8)
+        _, _, W, H = keepalive._workarea()
+        check("Jendela Mengambang: selalu di atas", topmost)
+        check("Jendela Mengambang: lebih kecil dari layar", (r.right - r.left) <= W * 0.6 + 4 and (r.bottom - r.top) <= H * 0.65 + 4,
+              "%dx%d dari %dx%d" % (r.right - r.left, r.bottom - r.top, W, H))
+        keepalive.float_windows(core.PROFILE_DIR, False)
+        time.sleep(0.8)
+        check("Jendela Normal: tidak lagi di atas", not (u.GetWindowLongW(wins[0], -20) & 0x8))
+    # halaman dianggap terlihat walau jendela di-minimize
+    ctx.add_init_script(keepalive.VISIBLE_JS)
+    page.goto("about:blank"); page.set_content("<p>x</p>")
+    if wins:
+        u.ShowWindow(wins[0], 6)  # SW_MINIMIZE
+        time.sleep(1.2)
+        raw = page.evaluate("document.visibilityState")
+        page.goto("data:text/html,<p>y</p>")
+        time.sleep(0.5)
+        vis = page.evaluate("document.visibilityState")
+        print("INFO  visibilityState saat minimize: halaman lama=%s, halaman baru (dengan skrip)=%s" % (raw, vis), flush=True)
+        check("Halaman tetap 'visible' saat Chrome di-minimize (skrip init)", vis == "visible", "lama=%s baru=%s" % (raw, vis))
+        u.ShowWindow(wins[0], 9)
+
     # Chrome hidup / mati
     w = automation.Worker()
     w.ctx = ctx

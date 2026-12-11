@@ -1,5 +1,6 @@
 """Tampilan B: menu samping gelap, kartu bulat, label status berbentuk pil, progress bar gradien.
 Dibuat dari widget Tkinter biasa (Canvas) tanpa library tambahan."""
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
@@ -161,8 +162,17 @@ class ProgressCard(tk.Frame):
         self.pal, self.max, self.val = pal, 1, 0
         box = RoundBox(self, pal["field"], pal["bg"], radius=18, pad=14, fit=True)
         box.pack(fill="x")
-        self.lbl = tk.Label(box.inner, text="", bg=pal["field"], fg=pal["sub"], anchor="w", font=(font_family, 10))
-        self.lbl.pack(fill="x")
+        top = tk.Frame(box.inner, bg=pal["field"])
+        top.pack(fill="x")
+        # timer digital: mulai saat bot jalan, berhenti saat bot mati / daftar selesai
+        self.tmr = tk.Label(top, text="00:00:00", bg=uitools.lerp_hex(pal["field"], pal["bg"], 0.55), fg=pal["sub"],
+                            font=("Consolas", 18, "bold"), padx=10, pady=1)
+        self.tmr.pack(side="right")
+        self.lbl = tk.Label(top, text="", bg=pal["field"], fg=pal["sub"], anchor="w", font=(font_family, 10))
+        self.lbl.pack(side="left", fill="x", expand=True)
+        self._t0 = None
+        self._elapsed = 0.0
+        self._watch = None
         self.bar = tk.Canvas(box.inner, height=12, bg=pal["field"], highlightthickness=0, bd=0)
         self.bar.pack(fill="x", pady=(8, 0))
         self.bar.bind("<Configure>", lambda e: self._draw())
@@ -175,6 +185,36 @@ class ProgressCard(tk.Frame):
         self._draw()
 
     configure = config
+
+    @staticmethod
+    def fmt(sec):
+        sec = int(max(sec, 0))
+        return "%02d:%02d:%02d" % (sec // 3600, sec // 60 % 60, sec % 60)
+
+    def watch(self, is_running):
+        """Timer mengikuti fungsi is_running(): menghitung dari 0 saat mulai jalan, membeku saat berhenti."""
+        self._watch = is_running
+        self.after(300, self._tick)
+
+    def _tick(self):
+        try:
+            if not self.winfo_exists():
+                return
+            running = bool(self._watch()) if self._watch else False
+            now = time.time()
+            if running and self._t0 is None:
+                self._t0 = now
+            elif not running and self._t0 is not None:
+                self._elapsed = now - self._t0
+                self._t0 = None
+            sec = (now - self._t0) if self._t0 is not None else self._elapsed
+            self.tmr.config(text=self.fmt(sec), fg=self.pal["accent_hi"] if self._t0 is not None else self.pal["sub"])
+        except Exception:
+            pass
+        try:
+            self.after(250, self._tick)
+        except Exception:
+            pass
 
     def set_text(self, text):
         try:

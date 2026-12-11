@@ -55,7 +55,7 @@ def build_plan(rows, printed=()):
     for i, r in enumerate(rows, 1):
         st, note = PR_TODO, ""
         if not r["valid"]:
-            st, note = PR_BAD, "Format resi tidak sesuai standar J&T (dibaca: '%s')" % r["raw"]
+            st, note = PR_BAD, "%s (dibaca: '%s')" % (r.get("why") or "Nomor resi salah", r["raw"])
         elif r["dup"]:
             st, note = PR_DUP, "Resi ganda di Excel"
         elif r["resi"] in printed:
