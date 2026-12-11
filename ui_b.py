@@ -166,7 +166,7 @@ class ProgressCard(tk.Frame):
         top.pack(fill="x")
         # timer digital: mulai saat bot jalan, berhenti saat bot mati / daftar selesai
         self.tmr = tk.Label(top, text="00:00:00", bg=uitools.lerp_hex(pal["field"], pal["bg"], 0.55), fg=pal["sub"],
-                            font=("Consolas", 14, "bold"), padx=8, pady=0)
+                            font=("Consolas", 12, "bold"), padx=8, pady=0)
         self.tmr.pack(side="right")
         self.lbl = tk.Label(top, text="", bg=pal["field"], fg=pal["sub"], anchor="w", font=(font_family, 10))
         self.lbl.pack(side="left", fill="x", expand=True)
@@ -174,7 +174,7 @@ class ProgressCard(tk.Frame):
         self._elapsed = 0.0
         self._watch = None
         self.bar = tk.Canvas(box.inner, height=12, bg=pal["field"], highlightthickness=0, bd=0)
-        self.bar.pack(fill="x", pady=(8, 0))
+        self.bar.pack(fill="x", pady=(5, 0))
         self.bar.bind("<Configure>", lambda e: self._draw())
 
     def config(self, **kw):
