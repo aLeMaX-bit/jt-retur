@@ -44,8 +44,18 @@ jobs:
           if (-not $ok) { throw "Tesseract gagal dipasang" }
           $src = "C:\Program Files\Tesseract-OCR"
           New-Item -ItemType Directory -Force vendor\tesseract\tessdata | Out-Null
-          Copy-Item "$src\tesseract.exe" vendor\tesseract\
-          Copy-Item "$src\*.dll" vendor\tesseract\
+          python tools/prune_tesseract.py "$src" vendor\tesseract
+          $okp = ($LASTEXITCODE -eq 0)
+          if ($okp) {
+            & "vendor\tesseract\tesseract.exe" --version
+            $okp = ($LASTEXITCODE -eq 0)
+          }
+          if (-not $okp) {
+            "Penyaringan DLL gagal; memakai semua DLL Tesseract"
+            Remove-Item vendor\tesseract\*.dll, vendor\tesseract\tesseract.exe -ErrorAction SilentlyContinue
+            Copy-Item "$src\tesseract.exe" vendor\tesseract\
+            Copy-Item "$src\*.dll" vendor\tesseract\
+          }
           Copy-Item "$src\tessdata\configs" vendor\tesseract\tessdata\configs -Recurse
           if (Test-Path "$src\tessdata\tessconfigs") { Copy-Item "$src\tessdata\tessconfigs" vendor\tesseract\tessdata\tessconfigs -Recurse }
           # Data bahasa Inggris versi "fast": sama dengan yang dipakai saat menyetel pembacaan foto POD.
@@ -80,6 +90,34 @@ jobs:
             "Putaran {0}: {1:N1} detik (membuka paket + uji), kode keluar {2}" -f $i, $sw.Elapsed.TotalSeconds, $p.ExitCode
             if (Test-Path $out) { Get-Content $out } else { "Berkas hasil tidak dibuat" }
             if ($p.ExitCode -ne 0) { exit 1 }
+          }
+      - name: Ukur waktu buka aplikasi (v0.17.0 lama vs edisi uji)
+        if: github.ref == 'refs/heads/menu4-uji'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force old | Out-Null
+          gh release download v0.17.0 --pattern "DadjuRetur-Portable.exe" --dir old --clobber
+          $new = (Get-ChildItem dist -Filter "*Portable.exe" | Select-Object -First 1).FullName
+          function Measure-Open($exe, $title) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            Start-Process -FilePath $exe | Out-Null
+            $ok = $false
+            while ($sw.Elapsed.TotalSeconds -lt 120) {
+              Start-Sleep -Milliseconds 250
+              if (Get-Process | Where-Object { $_.MainWindowTitle -like "$title*" }) { $ok = $true; break }
+            }
+            $t = $sw.Elapsed.TotalSeconds
+            Get-Process | Where-Object { $_.Name -like "DadjuRetur*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 3
+            if ($ok) { return $t } else { return -1 }
+          }
+          foreach ($i in 1..2) {
+            $a = Measure-Open (Resolve-Path "old\DadjuRetur-Portable.exe").Path "Dadju Retur v0.17.0"
+            $b = Measure-Open $new "Dadju Retur v0.18.0"
+            "Putaran {0}: aplikasi lama {1:N1} detik; edisi uji {2:N1} detik (-1 berarti jendela tidak muncul)" -f $i, $a, $b
           }
       - name: Pasang Inno Setup
         if: github.ref != 'refs/heads/tampilan-b' && github.ref != 'refs/heads/menu4-uji'

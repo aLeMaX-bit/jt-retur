@@ -755,6 +755,7 @@ def upper_bound(k, n, conf=0.95):
 # ------------------------------------------------------------------ swa-uji (dipakai CI dan tombol Cek Komponen)
 def _synthetic_chat(reply):
     """Gambar chat tiruan (hanya OpenCV): pesan kurir di kanan (hijau), balasan opsional di kiri, bilah input."""
+    _need()
     W, Hh = 1200, 1600
     img = np.full((Hh, W, 3), (200, 230, 240), np.uint8)
     font = cv2.FONT_HERSHEY_SIMPLEX
