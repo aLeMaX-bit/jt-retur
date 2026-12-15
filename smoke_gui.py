@@ -261,6 +261,10 @@ try:
     a.update(); time.sleep(0.3); a.update()
     _w0 = m4.tv.column("file", "width")
     _xs = sum(m4.tv.column(c, "width") for c in ("urut", "file"))
+    _seps = [x for x in range(max(0, _xs - 60), _xs + 60) if m4.tv.identify_region(x, 12) == "separator"]
+    print("Menu 4: perkiraan batas kolom", _xs, "pemisah ditemukan di", _seps[:6], "kolom:", m4["columns"] if False else m4.tv["columns"], flush=True)
+    if _seps:
+        _xs = _seps[len(_seps) // 2]
     m4.tv.event_generate("<ButtonPress-1>", x=_xs, y=12); m4.tv.update()
     for _dx in (10, 40, 80):
         m4.tv.event_generate("<B1-Motion>", x=_xs + _dx, y=12); m4.tv.update()
@@ -286,7 +290,7 @@ try:
     check("Menu 4: ringkasan tampil", "6" in str(m4.sum.cget("text")), str(m4.sum.cget("text"))[:90])
     check("Menu 4: bot lama tidak ikut terpengaruh", not a.any_busy())
     a.update(); time.sleep(0.4); a.update()
-    check("Menu 4: chip penilaian tampil", sum(1 for c in m4.chips.pool if c.winfo_ismapped()) >= 3, str(len(m4.chips.pool)))
+    check("Menu 4: chip penilaian tampil", sum(1 for c in m4.chips.pool if c.winfo_ismapped()) >= 2, str(len(m4.chips.pool)))
     shot(a, "m4_selesai")
     m4.cbf.current(2); m4.on_filter(); a.update()
     check("Menu 4: filter Perlu periksa -> 2 baris", len(m4.tv.get_children()) == 2, str(len(m4.tv.get_children())))

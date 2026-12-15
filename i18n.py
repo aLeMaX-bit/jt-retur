@@ -549,17 +549,11 @@ for _k, _i, _e, _z in [
 for _k, _i, _e, _z in [
     ("tab_podretur", "POD → Retur", "POD → Return", "POD → 退件"),
     ("m4_hint",
-     "Tahap 1: Mode Uji Akurasi. Siapkan satu folder berisi dua subfolder: TOLAK (foto yang penerimanya membalas atau memegang paket) "
-     "dan TIDAK_BISA_DIHUBUNGI (foto yang hanya berisi pesan kurir). Aplikasi membaca setiap foto di komputer ini saja "
-     "(tidak ada foto yang dikirim ke internet) lalu membandingkan hasilnya dengan nama folder. Download POD dan registrasi "
-     "otomatis menyusul setelah angka akurasinya terbukti.",
-     "Stage 1: Accuracy Test mode. Prepare one folder with two subfolders: TOLAK (photos where the recipient replied or holds the "
-     "parcel) and TIDAK_BISA_DIHUBUNGI (photos that only contain courier messages). The app reads every photo on this computer "
-     "only (no photo is sent to the internet) and compares the result with the folder name. POD download and automatic "
-     "registration come after the accuracy is proven.",
-     "第 1 阶段：准确率测试模式。准备一个文件夹，内含两个子文件夹：TOLAK（收件人回复或手持包裹的照片）和 TIDAK_BISA_DIHUBUNGI"
-     "（只有快递员消息的照片）。程序只在本电脑上读取每张照片（不会上传到网络），并将结果与文件夹名称比较。"
-     "POD 下载和自动登记将在准确率得到验证后推出。"),
+     "Uji Akurasi: pilih folder berisi subfolder TOLAK (penerima membalas atau memegang paket) dan TIDAK_BISA_DIHUBUNGI "
+     "(hanya pesan kurir). Foto dibaca di komputer ini saja, tidak dikirim ke internet.",
+     "Accuracy test: pick a folder with subfolders TOLAK (recipient replied or holds the parcel) and TIDAK_BISA_DIHUBUNGI "
+     "(courier messages only). Photos are read on this computer only, never sent online.",
+     "准确率测试：选择含 TOLAK（收件人回复或手持包裹）和 TIDAK_BISA_DIHUBUNGI（仅快递员消息）子文件夹的文件夹。照片仅在本机读取，不会上传。"),
     ("m4_pick", "Pilih Folder Uji", "Select Test Folder", "选择测试文件夹"),
     ("m4_start", "Mulai Uji", "Start Test", "开始测试"),
     ("m4_stop", "Hentikan Uji", "Stop Test", "停止测试"),
@@ -638,15 +632,13 @@ for _k, _i, _e, _z in [
     ("m4_sum_head", "Hasil: %d dari %d foto dianalisis (rata-rata %s detik per foto).",
      "Result: %d of %d photos analysed (average %s seconds per photo).", "结果：已分析 %d / %d 张照片（平均每张 %s 秒）。"),
     ("m4_sum_cls",
-     "%s (%d foto): benar %d, SALAH %d, perlu periksa %d. Laju salah paling tinggi %s%% (keyakinan 95%%).",
-     "%s (%d photos): correct %d, WRONG %d, need check %d. Wrong rate at most %s%% (95%% confidence).",
-     "%s（%d 张）：正确 %d，错误 %d，待检查 %d。错误率最高 %s%%（95%% 置信度）。"),
+     "%s (%d foto): benar %d, SALAH %d, periksa %d. Salah paling tinggi %s%% (95%%).",
+     "%s (%d photos): correct %d, WRONG %d, check %d. Wrong at most %s%% (95%%).",
+     "%s（%d 张）：正确 %d，错误 %d，待检查 %d。错误率最高 %s%%（95%%）。"),
     ("m4_sum_need",
-     "Agar batas salah di bawah 1%% dibutuhkan sedikitnya %d foto per kelompok tanpa satu pun salah. "
-     "Tidak bisa dihubungi otomatis tetap MATI sampai angka itu terbukti.",
-     "To prove a wrong rate below 1%% you need at least %d photos per group without a single mistake. "
-     "Automatic unreachable stays OFF until that is proven.",
-     "要证明错误率低于 1%%，每组至少需要 %d 张照片且全部正确。在此之前，“无法联系”的自动判定保持关闭。"),
+     "Bukti <1%% salah: minimal %d foto per kelompok, semuanya benar. Sampai itu, tidak bisa dihubungi otomatis MATI.",
+     "Proof of <1%% wrong: at least %d photos per group, all correct. Until then, automatic unreachable stays OFF.",
+     "证明错误率低于 1%%：每组至少 %d 张且全部正确。在此之前，“无法联系”自动判定保持关闭。"),
     ("m4_comp_title", "Cek Komponen", "Check Components", "检查组件"),
     ("m4_comp_run", "Memeriksa komponen pembaca foto ...", "Checking the photo reader components ...", "正在检查照片读取组件 ..."),
     ("m4_open_data", "Buka Folder Data", "Open Data Folder", "打开数据文件夹"),
