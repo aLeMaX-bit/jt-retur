@@ -544,3 +544,111 @@ for _k, _i, _e, _z in [
     ("fl_none", "Jendela Chrome aplikasi tidak ditemukan. Buka Chrome-nya dulu.", "The app's Chrome window was not found. Open it first.", "未找到应用的 Chrome 窗口。请先打开。"),
 ]:
     _add(_k, _i, _e, _z)
+
+# ---- Menu 4: POD → Retur (Tahap 1: Mode Uji Akurasi) ----
+for _k, _i, _e, _z in [
+    ("tab_podretur", "POD → Retur", "POD → Return", "POD → 退件"),
+    ("m4_hint",
+     "Tahap 1: Mode Uji Akurasi. Siapkan satu folder berisi dua subfolder: TOLAK (foto yang penerimanya membalas atau memegang paket) "
+     "dan TIDAK_BISA_DIHUBUNGI (foto yang hanya berisi pesan kurir). Aplikasi membaca setiap foto di komputer ini saja "
+     "(tidak ada foto yang dikirim ke internet) lalu membandingkan hasilnya dengan nama folder. Download POD dan registrasi "
+     "otomatis menyusul setelah angka akurasinya terbukti.",
+     "Stage 1: Accuracy Test mode. Prepare one folder with two subfolders: TOLAK (photos where the recipient replied or holds the "
+     "parcel) and TIDAK_BISA_DIHUBUNGI (photos that only contain courier messages). The app reads every photo on this computer "
+     "only (no photo is sent to the internet) and compares the result with the folder name. POD download and automatic "
+     "registration come after the accuracy is proven.",
+     "第 1 阶段：准确率测试模式。准备一个文件夹，内含两个子文件夹：TOLAK（收件人回复或手持包裹的照片）和 TIDAK_BISA_DIHUBUNGI"
+     "（只有快递员消息的照片）。程序只在本电脑上读取每张照片（不会上传到网络），并将结果与文件夹名称比较。"
+     "POD 下载和自动登记将在准确率得到验证后推出。"),
+    ("m4_pick", "Pilih Folder Uji", "Select Test Folder", "选择测试文件夹"),
+    ("m4_start", "Mulai Uji", "Start Test", "开始测试"),
+    ("m4_stop", "Hentikan Uji", "Stop Test", "停止测试"),
+    ("m4_export", "Ekspor Laporan Excel", "Export Excel Report", "导出 Excel 报告"),
+    ("m4_clear", "Ulangi dari Nol", "Start Over", "重新开始"),
+    ("m4_check", "Cek Komponen", "Check Components", "检查组件"),
+    ("m4_c_total", "Total foto", "Total photos", "照片总数"),
+    ("m4_c_ok", "Benar", "Correct", "正确"),
+    ("m4_c_bad", "Salah", "Wrong", "错误"),
+    ("m4_c_chk", "Perlu periksa", "Need check", "待检查"),
+    ("m4_col_no", "No", "No", "序号"),
+    ("m4_col_file", "Berkas", "File", "文件"),
+    ("m4_col_exp", "Seharusnya", "Expected", "应为"),
+    ("m4_col_bot", "Hasil bot", "Bot result", "机器人结果"),
+    ("m4_col_grade", "Penilaian", "Grade", "评定"),
+    ("m4_col_why", "Bukti", "Evidence", "依据"),
+    ("m4_col_sec", "Detik", "Sec", "秒"),
+    ("m4_v_TOLAK", "Tolakan", "Refusal", "拒收"),
+    ("m4_v_TIDAK", "Tidak bisa dihubungi", "Unreachable", "无法联系"),
+    ("m4_v_PERIKSA", "Perlu periksa", "Needs check", "待检查"),
+    ("m4_g_BENAR", "BENAR", "CORRECT", "正确"),
+    ("m4_g_SALAH", "SALAH", "WRONG", "错误"),
+    ("m4_g_PERIKSA", "PERIKSA", "CHECK", "待检查"),
+    ("m4_g_wait", "BELUM", "PENDING", "待处理"),
+    ("m4_ev_balasan", "Ada balasan penerima (sisi kiri)", "Recipient reply found (left side)", "发现收件人回复（左侧）"),
+    ("m4_ev_celah", "Balasan ditemukan di sela pesan kurir", "Reply found between courier messages", "在快递员消息之间发现回复"),
+    ("m4_ev_orang", "Foto penerima memegang paket", "Photo of the recipient holding the parcel", "收件人手持包裹的照片"),
+    ("m4_ev_sepi", "Hanya pesan kurir, sisi kiri kosong", "Only courier messages, left side empty", "只有快递员消息，左侧为空"),
+    ("m4_ev_isi-di-kiri", "Ada coretan di sisi kiri, ragu", "Something on the left side, unsure", "左侧有内容，不确定"),
+    ("m4_ev_panel-tak-dikenal", "Layar chat tidak dikenali", "Chat screen not recognised", "无法识别聊天界面"),
+    ("m4_ev_gagal-baca", "Foto tidak bisa dibaca", "Photo could not be read", "无法读取照片"),
+    ("m4_flt", "Tampilkan:", "Show:", "显示："),
+    ("m4_f_all", "Semua", "All", "全部"),
+    ("m4_f_bad", "Salah", "Wrong", "错误"),
+    ("m4_f_chk", "Perlu periksa", "Need check", "待检查"),
+    ("m4_f_ok", "Benar", "Correct", "正确"),
+    ("m4_w_label", "Kecepatan analisis:", "Analysis speed:", "分析速度："),
+    ("m4_w_1", "Hemat (1 proses)", "Light (1 process)", "节能（1 个进程）"),
+    ("m4_w_2", "Seimbang (2 proses)", "Balanced (2 processes)", "均衡（2 个进程）"),
+    ("m4_w_3", "Cepat (maks. 4 proses)", "Fast (max. 4 processes)", "快速（最多 4 个进程）"),
+    ("m4_path", "Folder uji: %s", "Test folder: %s", "测试文件夹：%s"),
+    ("m4_scan_none",
+     "Folder ini tidak berisi subfolder TOLAK atau TIDAK_BISA_DIHUBUNGI berisi foto. Buat dua subfolder itu, isi dengan foto yang "
+     "jawabannya sudah Anda ketahui, lalu pilih folder induknya.",
+     "This folder has no TOLAK or TIDAK_BISA_DIHUBUNGI subfolder with photos. Create those two subfolders, fill them with photos "
+     "whose answer you know, then select the parent folder.",
+     "该文件夹中没有包含照片的 TOLAK 或 TIDAK_BISA_DIHUBUNGI 子文件夹。请创建这两个子文件夹，放入你已知答案的照片，然后选择它们的上级文件夹。"),
+    ("m4_scan_ok",
+     "Ditemukan %d foto di TOLAK dan %d foto di TIDAK_BISA_DIHUBUNGI (%d sudah punya hasil dari uji sebelumnya).",
+     "Found %d photos in TOLAK and %d photos in TIDAK_BISA_DIHUBUNGI (%d already have results from an earlier test).",
+     "在 TOLAK 中找到 %d 张照片，在 TIDAK_BISA_DIHUBUNGI 中找到 %d 张（其中 %d 张已有之前的结果）。"),
+    ("m4_need_folder", "Pilih folder uji dulu.", "Select the test folder first.", "请先选择测试文件夹。"),
+    ("m4_confirm",
+     "Analisis %d foto di komputer ini? Foto tidak dikirim ke mana pun dan tidak diubah. Hasilnya disimpan, jadi foto yang sama "
+     "tidak dianalisis dua kali.",
+     "Analyse %d photos on this computer? Photos are not sent anywhere and are not changed. Results are saved, so the same "
+     "photo is not analysed twice.",
+     "在本电脑上分析 %d 张照片？照片不会被发送到任何地方，也不会被修改。结果会被保存，同一张照片不会重复分析。"),
+    ("m4_running", "Uji Akurasi masih berjalan.", "The accuracy test is still running.", "准确率测试仍在运行。"),
+    ("m4_nothing",
+     "Semua foto sudah punya hasil. Tekan Ulangi dari Nol bila ingin menganalisis lagi.",
+     "All photos already have results. Press Start Over to analyse again.",
+     "所有照片都已有结果。如需重新分析，请按“重新开始”。"),
+    ("m4_progress", "Menganalisis %d dari %d  ·  %s", "Analysing %d of %d  ·  %s", "正在分析 %d / %d  ·  %s"),
+    ("m4_done", "Selesai: %d foto dianalisis.", "Finished: %d photos analysed.", "完成：已分析 %d 张照片。"),
+    ("m4_stopped", "Dihentikan: %d dari %d foto selesai.", "Stopped: %d of %d photos done.", "已停止：完成 %d / %d 张。"),
+    ("m4_fatal", "Pembaca foto tidak bisa dijalankan: %s", "The photo reader cannot run: %s", "无法运行照片读取组件：%s"),
+    ("m4_export_ok", "Laporan tersimpan:\n%s", "Report saved:\n%s", "报告已保存：\n%s"),
+    ("m4_export_none", "Belum ada hasil untuk diekspor.", "There are no results to export yet.", "还没有可导出的结果。"),
+    ("m4_clear_ask",
+     "Hapus semua hasil uji untuk folder ini dan mulai dari nol?",
+     "Delete all test results for this folder and start over?",
+     "删除此文件夹的所有测试结果并重新开始？"),
+    ("m4_sum_none", "Belum ada hasil. Pilih folder uji lalu tekan Mulai Uji.",
+     "No results yet. Select a test folder and press Start Test.", "还没有结果。请选择测试文件夹并按“开始测试”。"),
+    ("m4_sum_head", "Hasil: %d dari %d foto dianalisis (rata-rata %s detik per foto).",
+     "Result: %d of %d photos analysed (average %s seconds per photo).", "结果：已分析 %d / %d 张照片（平均每张 %s 秒）。"),
+    ("m4_sum_cls",
+     "%s (%d foto): benar %d, SALAH %d, perlu periksa %d. Laju salah paling tinggi %s%% (keyakinan 95%%).",
+     "%s (%d photos): correct %d, WRONG %d, need check %d. Wrong rate at most %s%% (95%% confidence).",
+     "%s（%d 张）：正确 %d，错误 %d，待检查 %d。错误率最高 %s%%（95%% 置信度）。"),
+    ("m4_sum_need",
+     "Agar batas salah di bawah 1%% dibutuhkan sedikitnya %d foto per kelompok tanpa satu pun salah. "
+     "Tidak bisa dihubungi otomatis tetap MATI sampai angka itu terbukti.",
+     "To prove a wrong rate below 1%% you need at least %d photos per group without a single mistake. "
+     "Automatic unreachable stays OFF until that is proven.",
+     "要证明错误率低于 1%%，每组至少需要 %d 张照片且全部正确。在此之前，“无法联系”的自动判定保持关闭。"),
+    ("m4_comp_title", "Cek Komponen", "Check Components", "检查组件"),
+    ("m4_comp_run", "Memeriksa komponen pembaca foto ...", "Checking the photo reader components ...", "正在检查照片读取组件 ..."),
+    ("m4_open_data", "Buka Folder Data", "Open Data Folder", "打开数据文件夹"),
+]:
+    _add(_k, _i, _e, _z)

@@ -1,0 +1,361 @@
+"""Tab 4 POD → Retur (ungu). Tahap 1: panel Mode Uji Akurasi (analisis foto POD di komputer ini saja).
+
+Seluruh keadaan disimpan di app.m4_state agar tidak hilang saat tampilan dibangun ulang (ganti tema atau bahasa).
+Analisis berjalan di utas latar; hasilnya lewat antrean dan diproses di utas utama (tanpa memanggil Tk dari utas lain).
+"""
+import os
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk, filedialog
+
+from dlg_b import messagebox
+
+import i18n
+import m4_logic as M
+import podvision as pv
+import retry_ui
+import ui_b
+import uitools
+import widgets_b
+from anim import AnimButton
+from i18n import t
+
+KEY = "podretur"
+COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
+COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
+COL_W = (50, 300, 150, 150, 110, 330, 70)
+FILTERS = (("m4_f_all", None), ("m4_f_bad", M.SALAH), ("m4_f_chk", M.PERIKSA), ("m4_f_ok", M.BENAR))
+SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
+PUMP_MS = 150
+PUMP_MAX = 60
+
+
+def dec_text(d):
+    return t("m4_v_" + d) if d else ""
+
+
+def grade_text(g, done):
+    return t("m4_g_" + g) if (done and g) else t("m4_g_wait")
+
+
+def why_text(ev):
+    return t("m4_ev_" + ev) if ev else ""
+
+
+class Menu4Tab:
+    def __init__(self, app, page):
+        self.app, self.page = app, page
+        self.st = app.m4_state
+        self.st["gen"] = self.st.get("gen", 0) + 1
+        self.gen = self.st["gen"]
+        try:
+            M.ensure_table(app.db)
+        except Exception:
+            pass
+        self.build()
+        if self.st["folder"] and not self.st["items"]:
+            self.load_folder(self.st["folder"], quiet=True)
+        self.refresh_all()
+        if self.running() or not self.st["q"].empty():
+            self.app.after(PUMP_MS, self._pump, self.gen)
+
+    # ---------------------------------------------------------------- tampilan
+    def btn(self, parent, text, cmd, kind="normal"):
+        b = AnimButton(parent, text, cmd, self.app.pal(KEY), kind, font=(self.app.font_family, 10))
+        if hasattr(parent, "add"):
+            parent.add(b)
+        else:
+            b.pack(side="left", padx=(0, 6), pady=2)
+        return b
+
+    def build(self):
+        pg, pal, fam = self.page, self.app.pal(KEY), self.app.font_family
+        self.cards = ui_b.StatCards(pg, pal, (t("m4_c_total"), t("m4_c_ok"), t("m4_c_bad"), t("m4_c_chk")), fam)
+        self.cards.pack(fill="x", padx=10, pady=(6, 4))
+        hint = ttk.Label(pg, text=t("m4_hint"), style="Hint.TLabel", wraplength=700, justify="left",
+                         padding=(10, 8, 10, 2))
+        hint.pack(fill="x")
+        self._hint = hint
+        hint.bind("<Configure>", lambda e, w=hint: w.configure(wraplength=max(300, e.width - 24)))
+        r1 = ui_b.Flow(pg, pal)
+        r1.pack(fill="x", padx=10, pady=(4, 2))
+        self._r1 = r1
+        self.btn(r1, t("m4_pick"), self.pick_folder)
+        self.btn(r1, t("m4_start"), self.start, "accent")
+        self.btn(r1, t("m4_stop"), self.stop)
+        self.btn(r1, t("kill_bot"), self.app.kill_bots)
+        self.btn(r1, t("m4_clear"), self.clear)
+        self.btn(r1, t("m4_export"), self.export)
+        self.btn(r1, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))
+        self.btn(r1, t("m4_check"), self.check_components)
+        self.btn(r1, t("open_data"), self.app.open_data)
+        info = ttk.Frame(pg, padding=(10, 4, 10, 0))
+        info.pack(fill="x")
+        self.app.reg_hide(KEY, [self.cards], [self._hint, self._r1], info)
+        self.cbw = widgets_b.ComboB(info, pal, (fam, 10), [t(k) for k in SPEEDS], width=22, bg=pal["bg"])
+        self.cbw.current(min(max(int(self.st["workers"]) - 1, 0), len(SPEEDS) - 1))
+        self.cbw.bind("<<ComboboxSelected>>", self.on_workers)
+        self.cbw.pack(side="right")
+        ttk.Label(info, text=t("m4_w_label")).pack(side="right", padx=(10, 6))
+        self.cbf = widgets_b.ComboB(info, pal, (fam, 10), [t(k) for k, _ in FILTERS], width=16, bg=pal["bg"])
+        self.cbf.current(min(max(int(self.st.get("filter", 0)), 0), len(FILTERS) - 1))
+        self.cbf.bind("<<ComboboxSelected>>", self.on_filter)
+        self.cbf.pack(side="right")
+        ttk.Label(info, text=t("m4_flt")).pack(side="right", padx=(10, 6))
+        pbox, self.lbl_path = ui_b.path_box(info, pal, fam)
+        pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.prog = ui_b.ProgressCard(pg, pal, fam)
+        self.prog.pack(fill="x", padx=10, pady=(4, 2))
+        self.prog.watch(self.running)
+        self.prog.set_text(self.st.get("last", ""))
+        self.sum = ttk.Label(pg, text="", justify="left", wraplength=700, padding=(12, 2, 12, 4))
+        self.sum.pack(fill="x")
+        self.sum.bind("<Configure>", lambda e, w=self.sum: w.configure(wraplength=max(300, e.width - 28)))
+        self.status = ttk.Label(pg, text=self.st.get("last", ""), anchor="w", padding=(6, 2), style="Hint.TLabel")
+        self.status.pack(side="bottom", fill="x")
+        card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
+        card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
+        fr = card.inner
+        self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
+        sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
+        self.tv.configure(yscrollcommand=sb.set)
+        for c, k, w in zip(COLS, COL_KEYS, COL_W):
+            self.tv.heading(c, text=t(k), anchor="w")
+            self.tv.column(c, width=w, anchor="w")
+        self.tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        self.cell = retry_ui.attach_copy(self.app, self.tv, self.log)
+        self.chips = ui_b.ChipLayer(self.tv, 4, fam, self.cell.on_press)
+
+    # ------------------------------------------------------------------- data
+    def running(self):
+        th = self.st.get("thread")
+        return bool(th and th.is_alive())
+
+    def log(self, msg):
+        self.st["last"] = msg
+
+        def _set():
+            try:
+                self.prog.set_text(msg)
+                self.status.config(text=msg)
+            except Exception:
+                pass
+        self.app.after(0, _set)
+
+    def row(self, it):
+        done = bool(it["decision"])
+        return (it["n"], it["name"], dec_text(it["label"]), dec_text(it["decision"]),
+                grade_text(it["grade"], done), why_text(it["evidence"]), ("%.1f" % it["secs"]) if done else "")
+
+    def refresh_all(self):
+        self.lbl_path.config(text=t("m4_path", self.st["folder"] or "-"))
+        self.refresh_table()
+
+    def refresh_table(self):
+        flt = FILTERS[min(max(int(self.st.get("filter", 0)), 0), len(FILTERS) - 1)][1]
+        self.tv.delete(*self.tv.get_children())
+        for it in self.st["items"]:
+            if flt and (not it["decision"] or it["grade"] != flt):
+                continue
+            self.tv.insert("", "end", iid="m%d" % it["n"], values=self.row(it))
+        self.refresh_summary()
+
+    def refresh_summary(self):
+        S = M.summarize(self.st["items"])
+        self.cards.set(S["total"], S["ok"], S["bad"], S["chk"])
+        self.prog.config(maximum=max(S["total"], 1), value=S["done"])
+        if not S["done"]:
+            self.sum.config(text=t("m4_sum_none"))
+            return
+        use_comma = i18n.LANG == "id"
+        lines = [t("m4_sum_head", S["done"], S["total"], ("%.1f" % S["avg"]).replace(".", ",") if use_comma
+                   else "%.1f" % S["avg"])]
+        for lab in (M.TOLAK, M.TIDAK):
+            c = S["cls"][lab]
+            if c["done"]:
+                lines.append(t("m4_sum_cls", dec_text(lab), c["done"], c["ok"], c["bad"], c["chk"],
+                               M.pct(c["ub"], use_comma) if c["ub"] is not None else "-"))
+        lines.append(t("m4_sum_need", M.NEED_FOR_1PCT))
+        self.sum.config(text="\n".join(lines))
+
+    def update_item(self, it):
+        try:
+            iid = "m%d" % it["n"]
+            if self.tv.exists(iid):
+                self.tv.item(iid, values=self.row(it))
+                self.tv.see(iid)
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ aksi
+    def title(self):
+        return t("tab_podretur")
+
+    def on_workers(self, _e=None):
+        i = self.cbw.current()
+        if 0 <= i < len(SPEEDS):
+            self.st["workers"] = i + 1
+            self.app.save_cfg()
+
+    def on_filter(self, _e=None):
+        i = self.cbf.current()
+        if 0 <= i < len(FILTERS):
+            self.st["filter"] = i
+            self.refresh_table()
+
+    def pick_folder(self):
+        if self.running():
+            messagebox.showinfo(self.title(), t("m4_running"))
+            return
+        f = filedialog.askdirectory()
+        if f:
+            self.st["folder"] = f
+            self.app.save_cfg()
+            self.load_folder(f)
+
+    def load_folder(self, folder, quiet=False):
+        """Baca isi folder uji dan isi hasil lama dari database (tanpa menganalisis ulang)."""
+        if self.running():
+            return
+        try:
+            items, info = M.scan(folder)
+            for n, it in enumerate(items, 1):
+                it["n"] = n
+            cached = M.load_cached(self.app.db, items) if items else 0
+        except Exception as e:
+            self.app.on_error(self.title(), e)
+            return
+        self.st["items"], self.st["info"] = items, info
+        self.refresh_all()
+        if quiet:
+            return
+        if not items:
+            messagebox.showinfo(self.title(), t("m4_scan_none"))
+        else:
+            self.log(t("m4_scan_ok", info["counts"][M.TOLAK], info["counts"][M.TIDAK], cached))
+
+    def start(self):
+        if self.running():
+            messagebox.showinfo(self.title(), t("m4_running"))
+            return
+        if not self.st["folder"]:
+            messagebox.showinfo(self.title(), t("m4_need_folder"))
+            return
+        self.load_folder(self.st["folder"], quiet=True)     # foto baru di folder ikut terbaca; hasil lama dipertahankan
+        if not self.st["items"]:
+            messagebox.showinfo(self.title(), t("m4_scan_none"))
+            return
+        todo = [it for it in self.st["items"] if not it["decision"]]
+        if not todo:
+            messagebox.showinfo(self.title(), t("m4_nothing"))
+            return
+        uitools.front(self.app)
+        if not messagebox.askyesno(self.title(), t("m4_confirm", len(todo)), parent=self.app):
+            return
+        stop = self.st["stop"]
+        stop.clear()
+        q = queue.Queue()
+        self.st["q"] = q
+        workers = M.worker_count(self.st["workers"])
+        th = threading.Thread(target=M.run_batch, args=(self.st["items"], self.app.db, workers, stop, q), daemon=True)
+        self.st["thread"] = th
+        self.st["t0"] = time.time()
+        th.start()
+        self.log(t("m4_progress", 0, len(todo), ""))
+        self.app.after(PUMP_MS, self._pump, self.gen)
+
+    def stop(self):
+        self.st["stop"].set()
+
+    def _pump(self, gen):
+        """Dipanggil berkala di utas utama selama uji berjalan; menyerap hasil dari antrean."""
+        if gen != self.st.get("gen"):
+            return                       # tampilan sudah dibangun ulang; pompa milik tampilan baru yang melanjutkan
+        q, end, n = self.st["q"], None, 0
+        try:
+            while n < PUMP_MAX:
+                kind, val = q.get_nowait()
+                if kind == "item":
+                    self.update_item(val)
+                    n += 1
+                    done = sum(1 for x in self.st["items"] if x["decision"])
+                    self.log(t("m4_progress", done, len(self.st["items"]), val["name"]))
+                else:
+                    end = (kind, val)
+                    break
+        except queue.Empty:
+            pass
+        if n:
+            self.refresh_summary()
+        if end:
+            self.finish(*end)
+        elif self.running() or not q.empty():
+            self.app.after(PUMP_MS, self._pump, gen)
+        else:
+            self.finish("end", None)      # utas selesai tanpa pesan akhir (tidak seharusnya terjadi)
+
+    def finish(self, kind, msg):
+        done = sum(1 for x in self.st["items"] if x["decision"])
+        total = len(self.st["items"])
+        self.refresh_table()
+        if kind == "fatal":
+            self.log(t("m4_fatal", msg))
+            messagebox.showerror(self.title(), t("m4_fatal", msg)[:600])
+        elif self.st["stop"].is_set():
+            self.log(t("m4_stopped", done, total))
+        else:
+            self.log(t("m4_done", done))
+
+    def clear(self):
+        if self.running():
+            messagebox.showinfo(self.title(), t("m4_running"))
+            return
+        if not self.st["items"]:
+            return
+        if not messagebox.askyesno(self.title(), t("m4_clear_ask"), parent=self.app):
+            return
+        try:
+            M.cache_clear(self.app.db, [it["path"] for it in self.st["items"]])
+        except Exception as e:
+            self.app.on_error(self.title(), e)
+            return
+        self.load_folder(self.st["folder"], quiet=True)
+        self.log("")
+
+    def export(self):
+        if not any(it["decision"] for it in self.st["items"]):
+            messagebox.showinfo(t("report_title"), t("m4_export_none"))
+            return
+        out = filedialog.askdirectory(title=t("export_title"))
+        if not out:
+            return
+        try:
+            p = M.export_xlsx(self.st["items"], M.summarize(self.st["items"]), out, self.st["folder"])
+        except Exception as e:
+            self.app.on_error(t("report_title"), e)
+            return
+        messagebox.showinfo(t("report_title"), t("m4_export_ok", p))
+
+    def check_components(self):
+        self.log(t("m4_comp_run"))
+        rq = queue.Queue()
+
+        def work():
+            try:
+                ok, rep = pv.selftest()
+            except Exception as e:
+                ok, rep = False, ["%s: %s" % (type(e).__name__, e)]
+            rq.put((ok, "\n".join(rep)))
+
+        def poll():
+            try:
+                ok, txt = rq.get_nowait()
+            except queue.Empty:
+                self.app.after(200, poll)
+                return
+            (messagebox.showinfo if ok else messagebox.showerror)(t("m4_comp_title"), txt)
+        threading.Thread(target=work, daemon=True).start()
+        self.app.after(200, poll)

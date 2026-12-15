@@ -1,0 +1,825 @@
+"""Membaca alasan retur dari foto POD (tangkapan layar chat WhatsApp atau SMS).
+
+Hasil analisis sebuah foto:
+  TOLAK    penerima membalas (ada pesan di sisi kiri chat), atau foto penerima memegang paket
+  TIDAK    hanya ada pesan kurir (sisi kanan), tanpa balasan: "Penerima Tidak Dapat Dihubungi"
+  PERIKSA  bukti kurang atau ragu: JANGAN diregistrasi otomatis, serahkan ke pemeriksaan manual
+
+Semua pemrosesan dilakukan di komputer ini. Tidak ada foto yang dikirim ke mana pun; potongan gambar masuk ke
+Tesseract lewat pipa (stdin) dan tidak ditulis ke disk. Dasar metode, parameter, dan batasnya ada di dokumen
+riset proyek (riset_deteksi_balasan_14des.md). Pada 124 foto berlabel hasilnya 0 keputusan otomatis salah, tetapi
+ambangnya disetel pada foto yang sama, jadi ketelitian sebenarnya HARUS diukur lewat Mode Uji Akurasi pada foto
+nyata pengguna.
+
+Modul ini tidak memakai Tkinter. OpenCV dan NumPy dimuat bila ada; bila tidak ada, bagian lain aplikasi tetap
+jalan dan available() melaporkan alasannya.
+"""
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+# OpenCV dan NumPy dimuat saat pertama dipakai (bukan saat aplikasi dibuka) supaya ketiga bot lama tetap cepat dibuka.
+cv2 = np = None
+LIB_ERR = None
+_LOADED = False
+_LLOCK = threading.Lock()
+
+
+def _load_libs():
+    global cv2, np, LIB_ERR, _LOADED
+    if _LOADED:
+        return
+    with _LLOCK:
+        if _LOADED:
+            return
+        try:
+            import cv2 as _cv2
+            import numpy as _np
+            cv2, np = _cv2, _np
+            LIB_ERR = None
+        except Exception as e:  # OpenCV / NumPy tidak ada
+            LIB_ERR = "%s: %s" % (type(e).__name__, e)
+        _LOADED = True
+
+ENGINE_VER = "pv-1.0"
+INK_T = 0.02          # ambang "sepi" pemeriksa isi-kiri (< ini = tidak ada coretan di sisi kiri)
+MAX_SIDE = 1800.0     # semua pembacaan dilakukan pada gambar yang sisi terpanjangnya 1800 px
+CASCADE_FILE = "lbpcascade_frontalface_opencv.xml"
+
+TOLAK, TIDAK, PERIKSA = "TOLAK", "TIDAK", "PERIKSA"
+
+
+class VisionUnavailable(Exception):
+    """Komponen (OpenCV, NumPy, Tesseract) tidak tersedia."""
+
+
+class Cancelled(Exception):
+    """Analisis dihentikan oleh pengguna."""
+
+
+# ------------------------------------------------------------------ Tesseract
+_PLOCK = threading.Lock()
+_PATHS = None
+_USE_FILE = False   # True bila pembacaan lewat stdin gagal di komputer ini dan harus lewat berkas sementara
+
+_NOWIN = {}
+if os.name == "nt":
+    _si = subprocess.STARTUPINFO()
+    _si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    _si.wShowWindow = 0
+    _NOWIN = {"startupinfo": _si, "creationflags": 0x08000000}   # tanpa jendela konsol
+
+
+def _here():
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def _candidates():
+    env = os.environ.get("DADJU_TESSERACT")
+    if env:
+        yield env
+    base = getattr(sys, "_MEIPASS", None)
+    if base:
+        yield os.path.join(base, "tesseract")
+    yield os.path.join(_here(), "vendor", "tesseract")
+    exe = shutil.which("tesseract")
+    if exe:
+        yield exe
+    for pf in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+        if pf:
+            yield os.path.join(pf, "Tesseract-OCR")
+
+
+def _resolve(c):
+    """c = folder atau berkas exe. Kembalikan (exe, folder_tessdata_atau_None), atau None."""
+    exename = "tesseract.exe" if os.name == "nt" else "tesseract"
+    if os.path.isdir(c):
+        exe, base = os.path.join(c, exename), c
+    else:
+        exe, base = c, os.path.dirname(c)
+    if not os.path.isfile(exe):
+        return None
+    td = os.path.join(base, "tessdata")
+    if os.path.isfile(os.path.join(td, "eng.traineddata")):
+        return exe, td
+    if os.name != "nt":   # Linux/macOS: Tesseract sudah tahu lokasi tessdata bawaannya
+        return exe, None
+    return None
+
+
+def tesseract_paths():
+    global _PATHS
+    if _PATHS:
+        return _PATHS
+    with _PLOCK:
+        if _PATHS:
+            return _PATHS
+        for c in _candidates():
+            r = _resolve(c)
+            if r:
+                _PATHS = r
+                return r
+    raise VisionUnavailable("Tesseract (pembaca teks) tidak ditemukan di aplikasi ini.")
+
+
+def available():
+    """(True, versi) bila OpenCV, NumPy, dan Tesseract siap dipakai; kalau tidak (False, alasan)."""
+    _load_libs()
+    if LIB_ERR:
+        return False, "OpenCV/NumPy tidak tersedia (%s)" % LIB_ERR
+    try:
+        exe, _td = tesseract_paths()
+        r = subprocess.run([exe, "--version"], capture_output=True, timeout=30, **_NOWIN)
+        txt = (r.stdout or r.stderr).decode("utf-8", "replace").strip()
+        return True, (txt.splitlines() or ["Tesseract"])[0]
+    except VisionUnavailable as e:
+        return False, str(e)
+    except Exception as e:
+        return False, "Tesseract tidak bisa dijalankan: %s" % e
+
+
+def _need():
+    _load_libs()
+    if LIB_ERR:
+        raise VisionUnavailable("OpenCV/NumPy tidak tersedia (%s)" % LIB_ERR)
+
+
+_COLS = ("level", "page_num", "block_num", "par_num", "line_num", "word_num", "left", "top", "width", "height",
+         "conf", "text")
+
+
+def _parse_tsv(s):
+    """TSV Tesseract -> kamus berisi daftar (bentuknya sama dengan pytesseract.image_to_data DICT:
+    kolom angka dijadikan int(float(x)), jadi 'conf' dibulatkan ke bawah)."""
+    rows = [r.split("\t") for r in s.strip("\r\n").splitlines()]
+    out = {k: [] for k in _COLS}
+    for r in rows[1:]:
+        if len(r) < 12:
+            r = r + [""] * (12 - len(r))
+        for k, v in zip(_COLS, r[:12]):
+            if k == "text":
+                out[k].append(v)
+            else:
+                try:
+                    out[k].append(int(float(v)))
+                except ValueError:
+                    out[k].append(v)
+    return out
+
+
+def _tess_run(cmd, env, data):
+    return subprocess.run(cmd, input=data, capture_output=True, timeout=120, env=env, **_NOWIN)
+
+
+def _tess_tsv(gray, cancel=None, psm=11):
+    """Jalankan Tesseract pada gambar abu-abu; kembalikan kamus TSV. Gambar dikirim lewat stdin (tanpa berkas)."""
+    global _USE_FILE
+    if cancel is not None and cancel():
+        raise Cancelled()
+    exe, td = tesseract_paths()
+    ok, buf = cv2.imencode(".png", np.ascontiguousarray(gray))
+    if not ok:
+        raise RuntimeError("gagal menyiapkan gambar untuk Tesseract")
+    env = dict(os.environ, OMP_THREAD_LIMIT="1")
+    tail = ["--psm", str(psm), "-l", "eng"]
+    if td:
+        tail += ["--tessdata-dir", td]
+        env["TESSDATA_PREFIX"] = td
+    tail.append("tsv")
+    data = buf.tobytes()
+    if not _USE_FILE:
+        r = _tess_run([exe, "stdin", "stdout"] + tail, env, data)
+        out = r.stdout.decode("utf-8", "replace")
+        if r.returncode == 0 and out.strip():
+            return _parse_tsv(out)
+        _USE_FILE = True   # stdin tidak jalan di komputer ini: pakai berkas sementara (dihapus segera)
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".png", prefix="dv_")
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        r = _tess_run([exe, tmp, "stdout"] + tail, env, None)
+    finally:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+    out = r.stdout.decode("utf-8", "replace")
+    if r.returncode != 0 or not out.strip():
+        raise RuntimeError("Tesseract gagal (kode %s): %s" % (r.returncode, r.stderr.decode("utf-8", "replace")[-200:]))
+    return _parse_tsv(out)
+
+
+# ------------------------------------------------------------------ kosakata dan penyaring teks
+VOC = set("""halo kak kakak saya dari j&t jat express mau konfirmasi paket cod dengan nomor resi ke alamat totalnya mohon
+konfirmasinya ya apakah benar pesanan ini milik terima kasih kami akan melakukan proses delivery waybill anda di mohon
+kesediaannya untuk memastikan memesan barang senilai rp bima kab nusa tenggara barat bolo jalan jl lintas rt rw desa
+dusun kec kecamatan kabupaten nusa tenggara""".split())
+IGN = re.compile(r"(?i)^(\d{1,2}[.:]\d{2}|anda|hari|ini|kemarin|senin|selasa|rabu|kamis|jumat|sabtu|minggu|kirim|foto\??|pesan|ketik|diedit|dikirim|\W+|\d+|v|vv|w|x|ok|oke)$")
+BAR = re.compile(r"(?i)(ketik\s*pesan|pesan\s*teks|masukkan\s*pesan|^\W*pesan\s*$)")
+UI = re.compile(r"(?i)^\W*(suara|video|simpan|cari|telusuri|notifikasi|visibilitas media|enkripsi|kunci obrolan|obrolan terbatas|terjemahkan pesan|pesan sementara|pesan tersimpan|edit kontak|nama depan|nama belakang|telepon|panggil|kirim sms|buat kontak baru|tambah ke kontak.*|tambahkan.*|batal|undang ke whatsapp|status saya|sering dihubungi|obrolan terbaru|kontak saya|panggilan video|blokir|baru|sudah ada|kontak tak dikenal|perincian|selesai|kontak baru|nonaktif|tema chat|tunda chat|hanya kirim.*|kelola penyimpanan|rekaman panggilan|daftar panggilan|bersihkan|flash call|whatsapp business|mengirim dengan|ubah|pesan|sibukk?)\W*$")
+KW = re.compile(r"(?i)(notifikasi|enkripsi|terenkripsi|telepon|panggil|kontak|blokir|cari|simpan|suara|video|visibilitas|obrolan|pesan|kirim|batal|undang|status|whatsapp|sms|waybill|express|konfirmasi|paket cod|halo kak|terima kasih)")
+BARF = re.compile(r"(?i)(ketik|masukkan|message|pesan teks)")
+BARS = re.compile(r"(?i)^\W*\w{0,3}\W*pe[sz]a?[a-z]?n\W*$")
+STATUS = re.compile(r"(?i)(telkomsel|indosat|ooredoo|smartfren|\bby\.?u\b|\blte\b|volte|wifi|\b[45]g\b|wib/wita|\bwib\b|\bwita\b)")
+CARRIER = re.compile(r"(?i)(telkomsel|indosat|ooredoo|smartfren|rcs)")
+
+
+def _is_bar_text(t):
+    t = t.strip()
+    return bool(BARS.match(t) or BARF.search(t))
+
+
+# ------------------------------------------------------------------ lapis 1: OCR dasar (templat kurir sebagai jangkar)
+def _score(d):
+    voc = sum(1 for t in d["text"] if re.sub(r"[^\w&]", "", str(t)).lower() in VOC)
+    words = sum(1 for t, c in zip(d["text"], d["conf"]) if str(t).strip() and float(c) >= 35)
+    return (voc, words)
+
+
+def _scale(img):
+    h, w = img.shape[:2]
+    sc = MAX_SIDE / max(h, w)
+    if sc < 1:
+        return cv2.resize(img, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_AREA)
+    if sc > 1.15:
+        return cv2.resize(img, (int(w * sc), int(h * sc)), interpolation=cv2.INTER_CUBIC)
+    return img
+
+
+def _getlines(img, cancel=None):
+    """Baca seluruh baris teks pada gambar (sudah diskalakan). Memakai varian citra yang paling banyak mengenali
+    kata templat kurir; bila templat sedikit terbaca, coba juga saluran warna (teks putih di gelembung berwarna)."""
+    g0 = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    R, B = img[:, :, 2], img[:, :, 0]
+    first = [g0, 255 - g0, cv2.adaptiveThreshold(g0, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 12)]
+    extra = [R, 255 - R, B, 255 - B]
+    best = None
+    for g in first:
+        d = _tess_tsv(g, cancel)
+        s = _score(d)
+        if best is None or s > best[0]:
+            best = (s, d)
+    if best[0][0] < 8:
+        for g in extra:
+            d = _tess_tsv(g, cancel)
+            s = _score(d)
+            if s > best[0]:
+                best = (s, d)
+    d = best[1]
+    L = {}
+    for i, t in enumerate(d["text"]):
+        try:
+            c = int(float(d["conf"][i]))
+        except (TypeError, ValueError):
+            continue
+        t = str(t).strip()
+        if c < 35 or not t:
+            continue
+        k = (d["block_num"][i], d["par_num"][i], d["line_num"][i])
+        L.setdefault(k, []).append(dict(t=t, x=d["left"][i], y=d["top"][i], w=d["width"][i], h=d["height"][i]))
+    lines = []
+    for ws in L.values():
+        ws.sort(key=lambda z: z["x"])
+        x0 = min(z["x"] for z in ws)
+        x1 = max(z["x"] + z["w"] for z in ws)
+        y0 = min(z["y"] for z in ws)
+        y1 = max(z["y"] + z["h"] for z in ws)
+        toks = [re.sub(r"[\d_]", "", re.sub(r"[^\w&]", "", z["t"])).lower() for z in ws]
+        voc = sum(1 for t in toks if t in VOC)
+        lines.append(dict(x0=x0, x1=x1, y0=y0, y1=y1, n=len(ws), voc=voc, text=" ".join(z["t"] for z in ws), toks=toks))
+    return img.shape[1], img.shape[0], lines
+
+
+def _is_tpl(l):
+    return l["n"] >= 3 and l["voc"] / max(1, l["n"]) >= 0.5
+
+
+def _cand_ok(l):
+    if UI.match(l["text"].strip()):
+        return False
+    if re.search(r"(?i)(^\W*log\b|log panggilan|panggilan suara|panggilan video|tidak dijawab|tidak terjawab|sudah dihapus)", l["text"]):
+        return False
+    if all(IGN.match(t) or not t for t in l["toks"]):
+        return False
+    if re.search(r"(?i)ketik|pesan\s*$", l["text"]):
+        return False
+    if sum(len(re.sub(r"[^A-Za-z]", "", t)) for t in l["toks"]) < 4:
+        return False
+    if l["voc"] / max(1, l["n"]) >= 0.5:
+        return False
+    return True
+
+
+def _analyse_lines(W, H, lines):
+    tpl = [l for l in lines if _is_tpl(l)]
+    long_ = [l for l in tpl if (l["x1"] - l["x0"]) > 0.12 * W]
+    panels = []
+    for l in sorted(long_, key=lambda z: z["x0"]):
+        for p in panels:
+            ov = min(p["x1"], l["x1"]) - max(p["x0"], l["x0"])
+            if ov > 0.4 * min(p["x1"] - p["x0"], l["x1"] - l["x0"]):
+                p["ls"].append(l)
+                p["x0"] = min(p["x0"], l["x0"])
+                p["x1"] = max(p["x1"], l["x1"])
+                break
+        else:
+            panels.append(dict(x0=l["x0"], x1=l["x1"], ls=[l]))
+    found = []
+    bars_all = [l for l in lines if BAR.search(l["text"])]
+    for p in panels:
+        xs = sorted(l["x0"] for l in p["ls"])
+        ref = xs[len(xs) // 2]
+        y_top = min(l["y0"] for l in p["ls"])
+        y_last = max(l["y1"] for l in p["ls"])
+        bl = [l for l in bars_all if l["y0"] > y_last - 5 and l["x1"] > p["x0"] - 0.05 * W and l["x0"] < p["x1"]]
+        bars = [l["y0"] for l in bl]
+        y_end = min(bars) if bars else y_last + 0.10 * H
+        left_bound = (min(l["x0"] for l in bl) - 0.06 * W) if bl else None
+        wid = p["x1"] - p["x0"]
+        marg = 0.06 * wid
+        cands = []
+        for l in lines:
+            if l["y0"] < y_top - 5 or l["y0"] > y_end:
+                continue
+            lb = left_bound if left_bound is not None else p["x0"] - 0.25 * wid
+            if l["x0"] < lb or l["x1"] > p["x1"] + 0.03 * W:   # hanya di dalam lebar panelnya sendiri
+                continue
+            if l["x0"] >= ref - marg:
+                continue
+            if not _cand_ok(l):
+                continue
+            cands.append(l)
+        found.append(dict(kind="tpl", ref=ref, x0=p["x0"], x1=p["x1"], ntpl=len(p["ls"]), cands=cands,
+                          hasbar=bool(bl), y_top=y_top, y_end=y_end))
+    # layar chat TANPA templat kurir: dikenali dari bilah input ("Ketik pesan" / "Pesan teks" / "Masukkan pesan")
+    for b in bars_all:
+        strong = [f for f in found if f["kind"] == "tpl" and (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"]))]
+        if any(f["x0"] - 0.05 * W <= b["x0"] <= f["x1"] for f in strong):
+            continue
+        bx = b["x0"]
+        marks = [l for l in lines if l["y1"] < b["y0"] and abs(l["x0"] - bx) < 0.30 * W
+                 and re.search(r"(?i)(hari ini|terenkripsi|end-to-end|kemarin|timer|sementara)", l["text"])]
+        if not marks:
+            found.append(dict(kind="unk", ref=bx, x0=bx, x1=bx, ntpl=0, cands=[]))   # bilah input tanpa panel dikenal
+            continue
+        y_top = min(l["y1"] for l in marks)
+        cands = []
+        for l in lines:
+            if l["y0"] <= y_top or l["y0"] >= b["y0"]:
+                continue
+            if l["x0"] > bx + 0.01 * W or l["x0"] < bx - 0.08 * W:   # pesan masuk rata kiri
+                continue
+            if not _cand_ok(l):
+                continue
+            if re.search(r"(?i)(log panggilan|panggilan suara|panggilan video|tidak dijawab|tidak terjawab|dihapus|terenkripsi|end-to-end|selengkapnya|timer|sementara|hilang dari|obrolan|nomor telepon|bukan kontak|grup yang sama|alat keamanan|blokir|tambah|disimpan|membaca|mendengar|membagikan|orang di)", l["text"]):
+                continue
+            cands.append(l)
+        found.append(dict(kind="bar", ref=bx, x0=bx, x1=bx, ntpl=0, cands=cands, nmarks=len(marks)))
+    return found
+
+
+def _strong(found):
+    return [p for p in found if p["kind"] == "tpl" and (p["ntpl"] >= 5 or (p["ntpl"] >= 3 and p["hasbar"]))]
+
+
+def _decide0(found):
+    good = [f for f in found if (f["kind"] == "tpl" and (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"]))) or f["kind"] == "bar"]
+    if any(f["cands"] for f in good):
+        return "TOLAK"    # ada balasan penerima pada panel yang dikenali
+    if not good or any(f["kind"] == "unk" for f in found):
+        return "?"        # bukti kurang, atau ada layar chat yang tidak dikenali
+    if not any(f["kind"] == "tpl" for f in good):
+        return "?"
+    return "TIDAK"
+
+
+# ------------------------------------------------------------------ lapis 2: OCR "celah" antar pesan kurir
+def _tpl_lines(lines, p):
+    return [l for l in lines if _is_tpl(l) and l["x0"] >= p["x0"] - 8 and l["x1"] <= p["x1"] + 8]
+
+
+def _gaps(lines, p, H):
+    """Baris-baris kosong di luar gelembung templat kurir (tempat balasan penerima mungkin berada)."""
+    tl = sorted(_tpl_lines(lines, p), key=lambda l: l["y0"])
+    ht = float(np.median([l["y1"] - l["y0"] for l in tl])) if tl else 22.0
+    bubs = []
+    for l in tl:
+        if bubs and l["y0"] - bubs[-1][1] < 2.4 * ht:
+            bubs[-1][1] = max(bubs[-1][1], l["y1"])
+        else:
+            bubs.append([l["y0"], l["y1"]])
+    if not bubs:
+        return ht, []
+    occ = [(a - 0.9 * ht, b + 1.9 * ht) for a, b in bubs]
+    gp = []
+    prev = bubs[0][1] + 1.9 * ht
+    for k in range(1, len(bubs)):
+        a = occ[k][0]
+        if a - prev > 1.6 * ht:
+            gp.append((prev, a))
+        prev = occ[k][1]
+    y_end = p["y_end"] if p["hasbar"] else float(H)
+    if y_end - prev > 1.2 * ht:
+        gp.append((prev, y_end))
+    return ht, gp
+
+
+def _strips(a, b, ht):
+    h = 3.6 * ht
+    step = 1.8 * ht
+    if b - a <= h:
+        return [(a, b)]
+    out = []
+    y = a
+    while y < b:
+        out.append((y, min(b, y + h)))
+        if y + h >= b:
+            break
+        y += step
+    return out
+
+
+def _variants(roi):
+    g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+    cl = cv2.createCLAHE(clipLimit=3.0, tileGridSize=(4, 4)).apply(g)
+    return [("g", g), ("inv", 255 - g), ("cl", cl)]
+
+
+def _read_strip(img, x0, x1, y0, y1, ht, cancel, confmin=50):
+    roi = img[int(y0):int(y1), int(x0):int(x1)]
+    if roi.shape[0] < 10 or roi.shape[1] < 30:
+        return []
+    up = 2.0 if ht < 30 else 1.5
+    roi = cv2.resize(roi, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
+    out = []
+    for name, g in _variants(roi):
+        d = _tess_tsv(g, cancel)
+        L = {}
+        for k, t in enumerate(d["text"]):
+            try:
+                c = float(d["conf"][k])
+            except (TypeError, ValueError):
+                continue
+            t = str(t).strip()
+            if not t or c < confmin:
+                continue
+            key = (d["block_num"][k], d["par_num"][k], d["line_num"][k])
+            L.setdefault(key, []).append((t, d["left"][k], d["top"][k], d["width"][k], d["height"][k], c))
+        for ws in L.values():
+            ws.sort(key=lambda z: z[1])
+            xa = min(z[1] for z in ws)
+            xb = max(z[1] + z[3] for z in ws)
+            ya = min(z[2] for z in ws)
+            yb = max(z[2] + z[4] for z in ws)
+            out.append(dict(text=" ".join(z[0] for z in ws), x0=x0 + xa / up, x1=x0 + xb / up, y0=y0 + ya / up,
+                            y1=y0 + yb / up, n=len(ws), conf=min(z[5] for z in ws), var=name))
+    return out
+
+
+def _gap_raw(img, lines, found, W, H, cancel):
+    out = []
+    for p in _strong(found):
+        ht, gp = _gaps(lines, p, H)
+        bw = p["x1"] - p["x0"]
+        xl = max(0, p["ref"] - 0.40 * bw)
+        xr = min(W, p["ref"] + 0.25 * bw)
+        glines = []
+        for gi, (a, b) in enumerate(gp):
+            if b - a < 1.2 * ht:
+                continue
+            for (sa, sb) in _strips(a, b, ht):
+                for c in _read_strip(img, xl, xr, sa, sb, ht, cancel):
+                    c["gap"] = gi
+                    glines.append(c)
+        out.append(dict(ref=p["ref"], x0=p["x0"], x1=p["x1"], bw=bw, ht=ht, gaps=gp, lines=glines,
+                        hasbar=p["hasbar"], y_top=p["y_top"]))
+    return out
+
+
+def _cand_ok2(c, short_conf=85):
+    t = c["text"]
+    if _is_bar_text(t) or STATUS.search(t):
+        return False
+    toks = [re.sub(r"[\d_]", "", re.sub(r"[^\w&]", "", w)).lower() for w in t.split()]
+    toks = [w for w in toks if w]
+    letters = sum(len(re.sub(r"[^A-Za-z]", "", w)) for w in toks)
+    if UI.match(t.strip()):
+        return False
+    if re.search(r"(?i)(log panggilan|panggilan suara|panggilan video|tidak dijawab|tidak terjawab|telepon suara|dihapus|terenkripsi|end-to-end|hari ini|kemarin|sementara)", t):
+        return False
+    if letters < 2:
+        return False
+    if letters < 4 and c["conf"] < short_conf:
+        return False
+    alnum = sum(ch.isalnum() for ch in t)
+    if alnum < 0.6 * len(t.replace(" ", "")):
+        return False
+    if not re.search(r"[aeiouAEIOU]", t):
+        return False
+    voc = sum(1 for w in toks if w in VOC)
+    if voc / max(1, len(toks)) >= 0.5:
+        return False
+    return True
+
+
+def _gap_groups(raw, conf_min=50, lo=0.30, hi=0.06):
+    G = []
+    for p in raw:
+        bars = [c["y0"] for c in p["lines"] if _is_bar_text(c["text"]) and c["conf"] >= 40]
+        bar_y = min(bars) if bars else None
+        for c in p["lines"]:
+            if c["conf"] < conf_min:
+                continue
+            off = (p["ref"] - c["x0"]) / p["bw"]
+            if not (hi <= off <= lo):
+                continue
+            if bar_y is not None and c["y0"] >= bar_y - 0.3 * p["ht"]:
+                continue
+            if not _cand_ok2(c, short_conf=80):
+                continue
+            yc = (c["y0"] + c["y1"]) / 2
+            for g in G:
+                if abs(g["yc"] - yc) < 0.9 * p["ht"] and abs(g["off"] - off) < 0.12:
+                    g["vars"].add(c["var"])
+                    if c["conf"] > g["conf"]:
+                        g["conf"] = c["conf"]
+                        g["text"] = c["text"]
+                    break
+            else:
+                G.append(dict(yc=yc, off=off, vars={c["var"]}, conf=c["conf"], text=c["text"]))
+    return G
+
+
+def _gap_valid(raw, min_vars=3, min_plain=2, min_conf=75):
+    """Calon balasan sah hanya bila ketiga varian citra sepakat dan keyakinannya cukup."""
+    return [g for g in _gap_groups(raw)
+            if len(g["vars"]) >= min_vars and len(g["vars"] & {"g", "inv", "cl"}) >= min_plain and g["conf"] >= min_conf]
+
+
+# ------------------------------------------------------------------ lapis 3: pemeriksa isi-kiri (jaring pengaman)
+def _bar_cut(p):
+    ys = [c["y0"] for c in p["lines"]
+          if c["conf"] >= 40 and (_is_bar_text(c["text"]) or CARRIER.search(c["text"])) and c["y0"] > p["y_top"]]
+    return min(ys) if ys else None
+
+
+def _ink(img, raw, H, k_dil=3, thr=40, band=(0.30, 0.06)):
+    """Kepadatan goresan di pita kiri teks templat, hanya pada baris celah dan di atas bilah input. Nilai kecil
+    (< INK_T) = tidak ada apa-apa di sisi kiri."""
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    k = np.ones((k_dil, k_dil), np.uint8)
+    grad = cv2.dilate(g, k).astype(np.int16) - cv2.erode(g, k).astype(np.int16)
+    best = 0.0
+    for p in raw:
+        bw = p["bw"]
+        x0 = int(max(0, p["ref"] - band[0] * bw))
+        x1 = int(p["ref"] - band[1] * bw)
+        by = _bar_cut(p)
+        for (a, b) in p["gaps"]:
+            a = int(a + 0.2 * p["ht"])
+            b = int(min(b, H) - 0.2 * p["ht"])
+            if by is not None:
+                b = min(b, int(by - 0.8 * p["ht"]))
+            if b - a < 1.2 * p["ht"] or x1 - x0 < 10:
+                continue
+            st = (grad[a:b, x0:x1] > thr)
+            rows = st.mean(axis=1)
+            w = int(2.5 * p["ht"])
+            m = max(rows[j:j + w].mean() for j in range(0, len(rows) - w + 1, 3)) if len(rows) >= w else rows.mean()
+            best = max(best, float(m))
+    return best
+
+
+# ------------------------------------------------------------------ lapis 4: foto penerima memegang paket
+_FACE = {"ready": False, "kind": None, "obj": None}
+
+
+def _load_cascade(path):
+    try:
+        with open(path, "rb") as fh:
+            xml = fh.read().decode("utf-8", "replace")
+        fs = cv2.FileStorage(xml, cv2.FILE_STORAGE_READ | cv2.FILE_STORAGE_MEMORY)   # tahan nama folder non-ASCII
+        c = cv2.CascadeClassifier()
+        if c.read(fs.getFirstTopLevelNode()) and not c.empty():
+            return c
+    except Exception:
+        pass
+    try:
+        c = cv2.CascadeClassifier(path)
+        if not c.empty():
+            return c
+    except Exception:
+        pass
+    return None
+
+
+def _face_detector():
+    if _FACE["ready"]:
+        return _FACE
+    with _PLOCK:
+        if _FACE["ready"]:
+            return _FACE
+        _FACE["ready"] = True
+        base = getattr(sys, "_MEIPASS", _here())
+        for p in (os.path.join(base, "assets", CASCADE_FILE), os.path.join(_here(), "assets", CASCADE_FILE)):
+            if os.path.isfile(p):
+                c = _load_cascade(p)
+                if c is not None:
+                    _FACE.update(kind="cv2", obj=c)
+                    return _FACE
+        try:   # hanya untuk uji di luar aplikasi (scikit-image tidak dibundel)
+            from skimage import data as skdata
+            from skimage.feature import Cascade
+            _FACE.update(kind="skimage", obj=Cascade(skdata.lbp_frontal_face_cascade_filename()))
+        except Exception:
+            pass
+        return _FACE
+
+
+def _person(orig, lines):
+    h, w = orig.shape[:2]
+    s = 480.0 / max(h, w)
+    sm = cv2.resize(orig, (max(1, int(w * s)), max(1, int(h * s))), interpolation=cv2.INTER_AREA)
+    g = cv2.cvtColor(sm, cv2.COLOR_BGR2GRAY)
+    nface = 0
+    det = _face_detector()
+    try:
+        if det["kind"] == "cv2":
+            fs = det["obj"].detectMultiScale(g, scaleFactor=1.2, minNeighbors=4, minSize=(24, 24), maxSize=(300, 300))
+            nface = sum(1 for (_x, _y, fw, _fh) in fs if fw >= 0.10 * max(g.shape))
+        elif det["kind"] == "skimage":
+            fs = det["obj"].detect_multi_scale(img=g, scale_factor=1.2, step_ratio=1, min_size=(24, 24),
+                                               max_size=(300, 300))
+            nface = sum(1 for f in fs if f["width"] >= 0.10 * max(g.shape))
+    except Exception:
+        nface = 0
+    ycc = cv2.cvtColor(sm, cv2.COLOR_BGR2YCrCb)
+    Y, Cr, Cb = ycc[..., 0], ycc[..., 1], ycc[..., 2]
+    m = ((Cr >= 135) & (Cr <= 172) & (Cb >= 85) & (Cb <= 125) & (Y > 50)).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, _lab, st, _ = cv2.connectedComponentsWithStats(m)
+    bigb = max([st[k, cv2.CC_STAT_AREA] for k in range(1, n)], default=0) / m.size
+    ui = sum(1 for l in lines if KW.search(l["text"]))
+    return dict(face=int(nface), skin=float(m.mean()), skinblob=float(bigb), ui=int(ui), face_kind=det["kind"])
+
+
+def _person_ok(p, skin_t=0.06, blob_t=0.03):
+    return p["ui"] <= 1 and (p["face"] >= 1 or (p["skin"] >= skin_t and p["skinblob"] >= blob_t))
+
+
+# ------------------------------------------------------------------ keputusan
+def _result(decision, evidence, t0, **extra):
+    r = dict(decision=decision, evidence=evidence, secs=round(time.time() - t0, 2), engine=ENGINE_VER)
+    r.update(extra)
+    return r
+
+
+def analyse_image(orig, cancel=None, ink_t=INK_T):
+    """orig: gambar BGR (numpy). Urutan keputusan:
+    TOLAK bila OCR dasar menemukan balasan penerima ("balasan"); atau foto orang memegang paket ("orang"); atau OCR
+    celah menemukan balasan ("celah"). TIDAK hanya bila panel kurir kuat dikenali, semua lapis sepi, dan isi-kiri
+    < ink_t ("sepi"). Selain itu PERIKSA ("isi-di-kiri" atau "panel-tak-dikenal")."""
+    _need()
+    t0 = time.time()
+    img = _scale(orig)
+    W, H, lines = _getlines(img, cancel)
+    found = _analyse_lines(W, H, lines)
+    d0 = _decide0(found)
+    strong = _strong(found)
+    info = dict(panels=len(strong))
+    if d0 == "TOLAK":
+        return _result(TOLAK, "balasan", t0, **info)
+    pers = _person(orig, lines)
+    if _person_ok(pers):
+        return _result(TOLAK, "orang", t0, face=pers["face"], skin=round(pers["skin"], 3), **info)
+    raw = _gap_raw(img, lines, found, W, H, cancel) if strong else []
+    if raw and _gap_valid(raw):
+        return _result(TOLAK, "celah", t0, **info)
+    if d0 == "TIDAK":
+        ink = _ink(img, raw, H) if raw else None
+        if ink is not None and ink < ink_t:
+            return _result(TIDAK, "sepi", t0, ink=round(ink, 4), **info)
+        return _result(PERIKSA, "isi-di-kiri", t0, ink=None if ink is None else round(ink, 4), **info)
+    return _result(PERIKSA, "panel-tak-dikenal", t0, **info)
+
+
+def analyse_file(path, cancel=None, ink_t=INK_T):
+    """Analisis satu berkas foto. Tidak pernah melempar kesalahan bacaan: foto rusak atau Tesseract gagal pada
+    foto itu dilaporkan sebagai PERIKSA/"gagal-baca". Yang dilempar hanya VisionUnavailable dan Cancelled."""
+    _need()
+    t0 = time.time()
+    try:
+        orig = read_image(path)
+    except (VisionUnavailable, Cancelled):
+        raise
+    except Exception as e:
+        return _result(PERIKSA, "gagal-baca", t0, error="gambar tidak terbaca: %s" % e)
+    try:
+        return analyse_image(orig, cancel, ink_t)
+    except (VisionUnavailable, Cancelled):
+        raise
+    except Exception as e:
+        return _result(PERIKSA, "gagal-baca", t0, error="%s: %s" % (type(e).__name__, e))
+
+
+def read_image(path):
+    _need()
+    data = np.fromfile(path, dtype=np.uint8)   # tahan nama folder non-ASCII di Windows
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img is None or img.size == 0:
+        raise ValueError("bukan gambar yang bisa dibaca")
+    return img
+
+
+# ------------------------------------------------------------------ statistik untuk Mode Uji Akurasi
+def upper_bound(k, n, conf=0.95):
+    """Batas atas laju salah (k salah dari n). k=0: 1-(1-conf)^(1/n) (rumus tepat; ~3/n). k>0: batas atas Wilson."""
+    if n <= 0:
+        return 1.0
+    if k <= 0:
+        return 1.0 - (1.0 - conf) ** (1.0 / n)
+    z = 1.6448536269514722 if abs(conf - 0.95) < 1e-9 else 1.959963984540054
+    p = k / n
+    den = 1 + z * z / n
+    centre = p + z * z / (2 * n)
+    half = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** 0.5)
+    return min(1.0, (centre + half) / den)
+
+
+# ------------------------------------------------------------------ swa-uji (dipakai CI dan tombol Cek Komponen)
+def _synthetic_chat(reply):
+    """Gambar chat tiruan (hanya OpenCV): pesan kurir di kanan (hijau), balasan opsional di kiri, bilah input."""
+    W, Hh = 1200, 1600
+    img = np.full((Hh, W, 3), (200, 230, 240), np.uint8)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    tpl = ["Halo Kak, saya dari J&T Express.", "Mau konfirmasi paket COD dengan nomor resi",
+           "JY2345678901 ke alamat Bima, Nusa Tenggara Barat.", "Totalnya Rp 150000, mohon konfirmasinya ya.",
+           "Apakah benar pesanan ini milik Kakak?", "Terima kasih"]
+    x0, y = 170, 160
+    cv2.rectangle(img, (x0 - 20, y - 45), (W - 40, y + 60 * len(tpl) - 20), (120, 210, 150), -1)
+    for ln in tpl:
+        cv2.putText(img, ln, (x0, y), font, 1.0, (20, 20, 20), 2, cv2.LINE_AA)
+        y += 60
+    if reply:
+        y += 70
+        cv2.rectangle(img, (40, y - 55), (330, y + 25), (255, 255, 255), -1)
+        cv2.putText(img, "Retur aja dulu", (60, y), font, 1.0, (20, 20, 20), 2, cv2.LINE_AA)
+    cv2.rectangle(img, (0, Hh - 130), (W, Hh), (255, 255, 255), -1)
+    cv2.putText(img, "Ketik pesan", (120, Hh - 60), font, 1.0, (120, 120, 120), 2, cv2.LINE_AA)
+    return img
+
+
+def component_info():
+    """Baris informasi komponen (versi, lokasi Tesseract, pendeteksi wajah) untuk Cek Komponen dan uji paket."""
+    out = ["mesin: %s (INK_T %s)" % (ENGINE_VER, INK_T)]
+    _load_libs()
+    if LIB_ERR:
+        out.append("OpenCV/NumPy: TIDAK ADA (%s)" % LIB_ERR)
+        return out
+    out.append("OpenCV %s, NumPy %s, Python %s%s" % (cv2.__version__, np.__version__, platform.python_version(),
+                                                    " (paket)" if getattr(sys, "frozen", False) else ""))
+    try:
+        exe, td = tesseract_paths()
+        out.append("Tesseract: %s | data: %s" % (exe, td or "(bawaan)"))
+    except VisionUnavailable as e:
+        out.append("Tesseract: TIDAK ADA (%s)" % e)
+    kind = _face_detector()["kind"]
+    out.append("pendeteksi wajah: %s" % ({"cv2": "aktif (OpenCV LBP)", "skimage": "aktif (scikit-image, hanya uji)"}.get(
+        kind, "TIDAK AKTIF, hanya deteksi kulit dipakai untuk foto orang")))
+    return out
+
+
+def selftest():
+    """Uji cepat komponen. Kembalikan (lolos, daftar_baris_laporan)."""
+    rep, ok = [], True
+    av, info = available()
+    rep.append("komponen: %s (%s)" % ("OK" if av else "GAGAL", info))
+    if not av:
+        return False, rep + component_info()
+    rep.extend(component_info())
+    try:
+        _w, _h, ls = _getlines(_scale(_synthetic_chat(True)))
+        ntpl = sum(1 for l in ls if _is_tpl(l))
+        hit = ntpl >= 3
+        rep.append("baca teks tiruan: %s (%d baris templat)" % ("OK" if hit else "GAGAL", ntpl))
+        ok &= hit
+    except Exception as e:
+        rep.append("baca teks tiruan: GAGAL (%s)" % e)
+        return False, rep
+    for reply, want in ((True, TOLAK), (False, TIDAK)):
+        try:
+            r = analyse_image(_synthetic_chat(reply))
+            good = r["decision"] == want
+            rep.append("foto tiruan %s -> %s/%s (%s): %s" % ("dengan balasan" if reply else "tanpa balasan",
+                                                          r["decision"], r["evidence"], r["secs"], "OK" if good else "GAGAL"))
+            ok &= good
+        except Exception as e:
+            rep.append("foto tiruan: GAGAL (%s)" % e)
+            ok = False
+    return ok, rep

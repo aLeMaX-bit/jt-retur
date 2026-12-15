@@ -1,6 +1,8 @@
 """Tampilan desktop J&T Retur by aLeMax (Tkinter): menu, 3 bahasa, tema terang/gelap."""
 import json
 import os
+import queue
+import sys
 import threading
 import time
 import traceback
@@ -25,6 +27,7 @@ import ui_extra
 import ui_resi
 import ui_pod
 import ui_print
+import ui_menu4
 from anim import AnimButton, TabButton
 from i18n import t
 from core import DB, BERHASIL, GAGAL, BELUM
@@ -35,7 +38,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.17.0"
+VERSION = "v0.18.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -91,6 +94,9 @@ class App(tk.Tk):
                           "jeda": float(self.cfg.get("pod_jeda", 3.0))}
         self.print_state = {"items": [], "busy": False, "stop": threading.Event(), "last": "",
                             "excel": self.cfg.get("print_excel", ""), "jeda": float(self.cfg.get("print_jeda", 1.0))}
+        self.m4_state = {"items": [], "thread": None, "stop": threading.Event(), "last": "", "q": queue.Queue(),
+                         "folder": self.cfg.get("m4_folder", ""), "filter": 0, "gen": 0,
+                         "workers": min(max(int(self.cfg.get("m4_workers", 2) or 2), 1), 3)}
         self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
         self.last_bot_tab = self.tab
         v = self.cfg.get("view") or {}
@@ -135,7 +141,8 @@ class App(tk.Tk):
                          "update_repo": self.update_repo, "update_auto": self.update_auto,
                          "tab": self.last_bot_tab, "view": self.view, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
                          "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
-                         "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"]})
+                         "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"],
+                         "m4_folder": self.m4_state["folder"], "m4_workers": self.m4_state["workers"]})
         try:
             json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception:
@@ -404,7 +411,7 @@ class App(tk.Tk):
         self.shell.pack(fill="both", expand=True)
         self.sidebar, nav = ui_b.build_sidebar(self, self.shell, VERSION, self.font_family)
         self.tab_btns = {}
-        icons = {"retur": "📝", "pod": "💬", "print": "🖨"}
+        icons = {"retur": "📝", "pod": "💬", "print": "🖨", "podretur": "⚡"}
         for key in uitools.TABS:
             b = ui_b.NavButton(nav, self.tab_name(key), lambda k=key: self.show_tab(k), self.pal(key),
                                key == self.tab, font=(self.font_family, 11, "bold"), icon=icons[key])
@@ -427,6 +434,8 @@ class App(tk.Tk):
         self.pod_tab = ui_pod.PodTab(self, self.pages["pod"])
         self.banner(self.pages["print"], "print")
         self.print_tab = ui_print.PrintTab(self, self.pages["print"])
+        self.banner(self.pages["podretur"], "podretur")
+        self.menu4_tab = ui_menu4.Menu4Tab(self, self.pages["podretur"])
         self.banner(self.pages["tutorial"], "tutorial")
         self.tutorial = tutorial.TutorialPage(self, self.pages["tutorial"])
         self.apply_view()
@@ -1079,10 +1088,12 @@ class App(tk.Tk):
         self.pause.clear()
         self.pod_state["stop"].set()
         self.print_state["stop"].set()
+        self.m4_state["stop"].set()
 
     def any_busy(self):
         pod = self.pod_state.get("thread")
-        return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy"))
+        m4 = self.m4_state.get("thread")
+        return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy") or (m4 and m4.is_alive()))
 
     # ---------- Mode Tahan Latar / Jendela Mengambang ----------
     def toggle_keep(self):
@@ -1145,6 +1156,7 @@ class App(tk.Tk):
         self.pause.clear()
         self.pod_state["stop"].set()
         self.print_state["stop"].set()
+        self.m4_state["stop"].set()
         self.log(t("kill_done"))
         try:
             messagebox.showinfo(t("kill_bot"), t("kill_done"))
@@ -1260,5 +1272,19 @@ class App(tk.Tk):
         ui_extra.report_dialog(self)
 
 
+def _selftest_vision(outfile):
+    """Uji paket tanpa tampilan: pembaca foto (OpenCV + Tesseract) di dalam .exe. Hasil ditulis ke berkas."""
+    import podvision
+    try:
+        ok, rep = podvision.selftest()
+    except Exception as e:
+        ok, rep = False, ["%s: %s" % (type(e).__name__, e)]
+    with open(outfile, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(rep) + "\nHASIL: %s\n" % ("LOLOS" if ok else "GAGAL"))
+    return 0 if ok else 1
+
+
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--selftest-vision":
+        sys.exit(_selftest_vision(sys.argv[2]))
     App().mainloop()

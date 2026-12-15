@@ -1,0 +1,11 @@
+Komponen pihak ketiga yang dibundel dalam Dadju Retur (Menu POD -> Retur, pembaca foto POD)
+
+- Tesseract OCR (Apache License 2.0) - https://github.com/tesseract-ocr/tesseract
+  Dipakai sebagai program terpisah untuk membaca teks pada foto POD, di komputer pengguna saja.
+- tessdata_fast, data bahasa Inggris eng.traineddata (Apache License 2.0) - https://github.com/tesseract-ocr/tessdata_fast
+- OpenCV (opencv-python-headless, Apache License 2.0) - https://opencv.org
+- NumPy (BSD 3-Clause) - https://numpy.org
+- lbpcascade_frontalface_opencv.xml: pendeteksi wajah LBP dari OpenCV (lisensi BSD OpenCV),
+  salinan yang disertakan paket scikit-image (BSD 3-Clause) - https://scikit-image.org
+
+Foto POD dibaca dan dianalisis di komputer ini saja. Tidak ada foto atau isi chat yang dikirim ke layanan luar.

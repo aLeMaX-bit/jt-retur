@@ -2,7 +2,7 @@ name: Build Dadju Retur (Portable + Installer) dan Rilis
 
 on:
   push:
-    branches: ["main", "tampilan-b"]
+    branches: ["main", "tampilan-b", "menu4-uji"]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -31,16 +31,61 @@ jobs:
           echo "Versi: $V"
       - name: Pasang dependensi
         run: pip install -r requirements.txt
+      - name: Siapkan Tesseract (pembaca teks foto POD)
+        if: hashFiles('podvision.py') != ''
+        shell: pwsh
+        run: |
+          $ok = $false
+          foreach ($i in 1..3) {
+            choco install tesseract -y --no-progress
+            if (Test-Path "C:\Program Files\Tesseract-OCR\tesseract.exe") { $ok = $true; break }
+            Start-Sleep -Seconds 10
+          }
+          if (-not $ok) { throw "Tesseract gagal dipasang" }
+          $src = "C:\Program Files\Tesseract-OCR"
+          New-Item -ItemType Directory -Force vendor\tesseract\tessdata | Out-Null
+          Copy-Item "$src\tesseract.exe" vendor\tesseract\
+          Copy-Item "$src\*.dll" vendor\tesseract\
+          Copy-Item "$src\tessdata\configs" vendor\tesseract\tessdata\configs -Recurse
+          if (Test-Path "$src\tessdata\tessconfigs") { Copy-Item "$src\tessdata\tessconfigs" vendor\tesseract\tessdata\tessconfigs -Recurse }
+          # Data bahasa Inggris versi "fast": sama dengan yang dipakai saat menyetel pembacaan foto POD.
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/4.1.0/eng.traineddata" -OutFile vendor\tesseract\tessdata\eng.traineddata
+          $f = Get-Item vendor\tesseract\tessdata\eng.traineddata
+          "eng.traineddata: {0:N0} byte, SHA256 {1}" -f $f.Length, (Get-FileHash $f.FullName -Algorithm SHA256).Hash
+          if ($f.Length -lt 3000000) { throw "eng.traineddata terlalu kecil" }
+          & "vendor\tesseract\tesseract.exe" --version
+          $n = (Get-ChildItem vendor\tesseract -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+          "Paket Tesseract: {0:N1} MB" -f $n
       - name: Build EXE portabel
         shell: bash
         run: |
-          if [ "$GITHUB_REF" = "refs/heads/tampilan-b" ]; then N="DadjuRetur-B-Portable"; else N="DadjuRetur-Portable"; fi
-          python -m PyInstaller --onefile --noconsole --name "$N" --icon assets/dadju.ico --add-data "assets;assets" app.py
+          if [ "$GITHUB_REF" = "refs/heads/tampilan-b" ]; then N="DadjuRetur-B-Portable"
+          elif [ "$GITHUB_REF" = "refs/heads/menu4-uji" ]; then N="DadjuRetur-Uji-Portable"
+          else N="DadjuRetur-Portable"; fi
+          EXTRA=""
+          if [ -d vendor/tesseract ]; then EXTRA='--add-data vendor/tesseract;tesseract'; fi
+          python -m PyInstaller --onefile --noconsole --name "$N" --icon assets/dadju.ico --add-data "assets;assets" $EXTRA app.py
+      - name: Uji komponen pembaca foto di dalam EXE
+        if: hashFiles('podvision.py') != ''
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter "*Portable.exe" | Select-Object -First 1
+          "Ukuran EXE: {0:N1} MB" -f ($exe.Length / 1MB)
+          $out = Join-Path $env:RUNNER_TEMP "vision.txt"
+          foreach ($i in 1..2) {
+            if (Test-Path $out) { Remove-Item $out }
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $exe.FullName -ArgumentList "--selftest-vision", $out -Wait -PassThru
+            $sw.Stop()
+            "Putaran {0}: {1:N1} detik (membuka paket + uji), kode keluar {2}" -f $i, $sw.Elapsed.TotalSeconds, $p.ExitCode
+            if (Test-Path $out) { Get-Content $out } else { "Berkas hasil tidak dibuat" }
+            if ($p.ExitCode -ne 0) { exit 1 }
+          }
       - name: Pasang Inno Setup
-        if: github.ref != 'refs/heads/tampilan-b'
+        if: github.ref != 'refs/heads/tampilan-b' && github.ref != 'refs/heads/menu4-uji'
         run: choco install innosetup -y --no-progress
       - name: Build pemasang (Setup)
-        if: github.ref != 'refs/heads/tampilan-b'
+        if: github.ref != 'refs/heads/tampilan-b' && github.ref != 'refs/heads/menu4-uji'
         shell: pwsh
         run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVer=${{ steps.ver.outputs.num }}" installer.iss'
       - name: Rilis edisi B (prarilis, terpisah dari rilis utama)
@@ -56,6 +101,20 @@ jobs:
             gh release create "$TAG" "dist/DadjuRetur-B-Portable.exe" --target "$GITHUB_SHA" --prerelease \
               --title "Dadju Retur $TAG (tampilan B, uji coba)" \
               --notes "Edisi uji coba tampilan B (menu samping gelap + kartu ringkasan). Tidak ditawarkan sebagai pembaruan otomatis."
+          fi
+      - name: Rilis edisi uji Menu 4 (prarilis, terpisah dari rilis utama)
+        if: github.ref == 'refs/heads/menu4-uji'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}-uji
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "dist/DadjuRetur-Uji-Portable.exe" --clobber
+          else
+            gh release create "$TAG" "dist/DadjuRetur-Uji-Portable.exe" --target "$GITHUB_SHA" --prerelease \
+              --title "Dadju Retur $TAG (uji Menu 4, Tahap 1)" \
+              --notes "Edisi uji: menu POD → Retur dengan Mode Uji Akurasi. Tidak ditawarkan sebagai pembaruan otomatis. Jalankan dari folder terpisah."
           fi
       - name: Buat Release dan lampirkan EXE (Portable lebih dulu)
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')

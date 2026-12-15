@@ -237,10 +237,112 @@ try:
     a.update_settings_dialog(); a.update(); shot(tops()[-1], "update_pengaturan"); tops()[-1].destroy()
     modal("ulangi_gagal", lambda: retry_ui.choose_statuses(a, {"GAGAL": 2, "PERLU PEMERIKSAAN": 1}), 0)
 
+    # ---------- Menu 4: POD -> Retur (Tahap 1, Uji Akurasi) ----------
+    import cv2 as _cv, numpy as _np
+    import m4_logic as M4, podvision as PV, ui_menu4, uitools
+    check("Menu 4: tab ada dan terdaftar", "podretur" in a.pages and hasattr(a, "menu4_tab") and "podretur" in uitools.TABS)
+    check("Menu 4: nama tab di sidebar", a.tab_name("podretur") == "POD → Retur", a.tab_name("podretur"))
+    check("Menu 4: tidak sibuk saat awal", not a.any_busy())
+    a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "tab_podretur")
+    m4 = a.menu4_tab
+    _root = tempfile.mkdtemp()
+    for _sub in ("TOLAK", "TIDAK_BISA_DIHUBUNGI"):
+        os.makedirs(os.path.join(_root, _sub))
+    for _i in range(2):
+        _cv.imwrite(os.path.join(_root, "TOLAK", "t%d.png" % _i), PV._synthetic_chat(True))
+        _cv.imwrite(os.path.join(_root, "TIDAK_BISA_DIHUBUNGI", "n%d.png" % _i), PV._synthetic_chat(False))
+    _cv.imwrite(os.path.join(_root, "TIDAK_BISA_DIHUBUNGI", "kosong.png"), 255 * _np.ones((600, 400, 3), "uint8"))
+    open(os.path.join(_root, "TOLAK", "rusak.jpg"), "wb").write(b"ini bukan gambar")
+    m4.st["folder"] = _root
+    m4.load_folder(_root); a.update()
+    check("Menu 4: folder uji terbaca (6 foto di tabel)", len(m4.tv.get_children()) == 6, str(len(m4.tv.get_children())))
+    shot(a, "m4_folder")
+    # geser batas kolom Berkas dengan mouse
+    a.update(); time.sleep(0.3); a.update()
+    _w0 = m4.tv.column("file", "width")
+    _xs = sum(m4.tv.column(c, "width") for c in ("urut", "file"))
+    m4.tv.event_generate("<ButtonPress-1>", x=_xs, y=12); m4.tv.update()
+    for _dx in (10, 40, 80):
+        m4.tv.event_generate("<B1-Motion>", x=_xs + _dx, y=12); m4.tv.update()
+    m4.tv.event_generate("<ButtonRelease-1>", x=_xs + 80, y=12); m4.tv.update()
+    _w1 = m4.tv.column("file", "width")
+    check("Menu 4: kolom bisa digeser", _w1 > _w0 + 20, "%s -> %s" % (_w0, _w1))
+    # mulai uji: dialog konfirmasi dijawab Ya
+    modal("m4_konfirmasi", lambda: m4.start(), 0)
+    check("Menu 4: uji dimulai", m4.running() or all(i["decision"] for i in m4.st["items"]))
+    check("Menu 4: any_busy menghitung uji yang berjalan", (not m4.running()) or a.any_busy())
+    _t0 = time.time()
+    while time.time() - _t0 < 180 and (m4.running() or not m4.st["q"].empty() or
+                                       not all(i["decision"] for i in m4.st["items"])):
+        a.update(); time.sleep(0.15)
+    for _ in range(12):
+        a.update(); time.sleep(0.1)
+    _its = m4.st["items"]
+    print("Menu 4: uji 6 foto tiruan selesai dalam %.1f detik" % (time.time() - _t0), flush=True)
+    check("Menu 4: semua foto selesai dianalisis", all(i["decision"] for i in _its))
+    _S = M4.summarize(_its)
+    check("Menu 4: hasil 4 benar, 0 salah, 2 periksa", (_S["ok"], _S["bad"], _S["chk"]) == (4, 0, 2),
+          str((_S["ok"], _S["bad"], _S["chk"])))
+    check("Menu 4: ringkasan tampil", "6" in str(m4.sum.cget("text")), str(m4.sum.cget("text"))[:90])
+    check("Menu 4: bot lama tidak ikut terpengaruh", not a.any_busy())
+    a.update(); time.sleep(0.4); a.update()
+    check("Menu 4: chip penilaian tampil", sum(1 for c in m4.chips.pool if c.winfo_ismapped()) >= 3, str(len(m4.chips.pool)))
+    shot(a, "m4_selesai")
+    m4.cbf.current(2); m4.on_filter(); a.update()
+    check("Menu 4: filter Perlu periksa -> 2 baris", len(m4.tv.get_children()) == 2, str(len(m4.tv.get_children())))
+    m4.cbf.current(0); m4.on_filter(); a.update()
+    check("Menu 4: filter Semua -> 6 baris", len(m4.tv.get_children()) == 6)
+    import retry_ui as _ru
+    _ru.copy_table(a, m4.tv, False, m4.log)
+    check("Menu 4: Salin Semua", "t0.png" in a.clipboard_get() and "kosong.png" in a.clipboard_get())
+    _outd = tempfile.mkdtemp()
+    ui_menu4.filedialog.askdirectory = lambda *a_, **k_: _outd
+    modal("m4_ekspor", lambda: m4.export())
+    _xl = [f for f in os.listdir(_outd) if f.startswith("LAPORAN_UJI_AKURASI") and f.endswith(".xlsx")]
+    check("Menu 4: laporan Excel dibuat", len(_xl) == 1, str(_xl))
+    # Cek Komponen: hasil tampil di dialog setelah uji di utas latar
+    _done = {"v": False}
+
+    def _closer():
+        tl = tops()
+        if not tl:
+            a.after(300, _closer); return
+        shot(tl[-1], "m4_komponen")
+        bs = [w for w in kids(tl[-1]) if w.__class__.__name__ == "AnimButton"]
+        (bs[0].command() if bs else tl[-1].destroy())
+        _done["v"] = True
+    a.after(300, _closer)
+    m4.check_components()
+    _t0 = time.time()
+    while not _done["v"] and time.time() - _t0 < 120:
+        a.update(); time.sleep(0.1)
+    check("Menu 4: Cek Komponen menampilkan hasil", _done["v"])
+    # sembunyikan kartu dan tombol
+    a.toggle_view("cards"); a.update()
+    check("Menu 4: kartu tersembunyi", not m4.cards.winfo_manager())
+    a.toggle_view("btns"); a.update()
+    check("Menu 4: tombol tersembunyi", not m4._r1.winfo_manager())
+    a.toggle_view("cards"); a.toggle_view("btns"); a.update()
+    check("Menu 4: kartu dan tombol kembali", bool(m4.cards.winfo_manager()) and bool(m4._r1.winfo_manager()))
+    # Matikan Bot menghentikan uji; sinyal berhenti dibersihkan lagi
+    a.kill_bots_quiet()
+    check("Menu 4: Matikan Bot mengirim sinyal berhenti", m4.st["stop"].is_set())
+    m4.st["stop"].clear()
+    # bahasa Inggris dan Mandarin
+    for _lg, _nm in (("en", "POD → Return"), ("zh", "POD → 退件")):
+        a.v_lang.set(_lg); a.change_lang(); a.update(); a.show_tab("podretur"); a.update()
+        check("Menu 4: nama tab (%s)" % _lg, a.tab_name("podretur") == _nm, a.tab_name("podretur"))
+        check("Menu 4: hasil bertahan saat ganti bahasa (%s)" % _lg, len(a.menu4_tab.tv.get_children()) == 6)
+        shot(a, "m4_" + _lg)
+    a.v_lang.set("id"); a.change_lang(); a.update()
+
     # tema terang
     a.theme = "light"; a.build_all(); a.update()
     for key in ("retur", "pod"):
         a.show_tab(key); a.update(); time.sleep(0.4); a.update(); shot(a, "terang_" + key)
+    a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "terang_podretur")
+    check("Menu 4: hasil bertahan saat ganti tema", len(a.menu4_tab.tv.get_children()) == 6 and
+          all(i["decision"] for i in a.menu4_tab.st["items"]))
     a.show_tab("tutorial"); a.update(); shot(a, "terang_tutorial")
     a.theme = "dark"; a.build_all(); a.update(); a.show_tab("print"); a.update()
     shot(a, "gelap_print")
