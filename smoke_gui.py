@@ -290,7 +290,7 @@ try:
     check("Menu 4: ringkasan tampil", "6" in str(m4.sum.cget("text")), str(m4.sum.cget("text"))[:90])
     check("Menu 4: bot lama tidak ikut terpengaruh", not a.any_busy())
     a.update(); time.sleep(0.4); a.update()
-    check("Menu 4: chip penilaian tampil", sum(1 for c in m4.chips.pool if c.winfo_ismapped()) >= 2, str(len(m4.chips.pool)))
+    check("Menu 4: chip penilaian tampil", sum(1 for c in m4.chips.pool if c.winfo_ismapped()) >= 2, str(sum(1 for c in m4.chips.pool if c.winfo_ismapped())) + "/" + str(len(m4.chips.pool)))
     shot(a, "m4_selesai")
     m4.cbf.current(2); m4.on_filter(); a.update()
     check("Menu 4: filter Perlu periksa -> 2 baris", len(m4.tv.get_children()) == 2, str(len(m4.tv.get_children())))

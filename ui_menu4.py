@@ -25,7 +25,7 @@ from i18n import t
 KEY = "podretur"
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
-COL_W = (50, 300, 150, 150, 110, 330, 70)
+COL_W = (44, 200, 100, 100, 100, 140, 55)
 FILTERS = (("m4_f_all", None), ("m4_f_bad", M.SALAH), ("m4_f_chk", M.PERIKSA), ("m4_f_ok", M.BENAR))
 SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
 PUMP_MS = 150
