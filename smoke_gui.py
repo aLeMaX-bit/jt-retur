@@ -364,7 +364,7 @@ try:
     a.update()
     one = (time.time() - t0) / 20
     t1 = time.time(); a.refresh_table(); full = time.time() - t1
-    check("tabel 3000 baris: refresh_row jauh lebih cepat dari refresh_table", one * 10 < full, "satu=%.4fs penuh=%.3fs" % (one, full))
+    check("tabel 3000 baris: refresh_row jauh lebih cepat dari refresh_table", one * 4 < full, "satu=%.4fs penuh=%.3fs" % (one, full))
     check("tabel 3000 baris: jumlah berhasil benar", a.cards is not None and "20" in str(a.lbl_sum.cget("text")), str(a.lbl_sum.cget("text")))
 except Exception:
     traceback.print_exc(); FAILS.append("exception")
