@@ -16,8 +16,8 @@ number of negative samples 1500
     <weightTrimRate>0.9500000000000000</weightTrimRate>
     <maxDepth>1</maxDepth>
     <maxWeakCount>100</maxWeakCount></stageParams>
-  <featuhreParams>
-    <maxCatCount>256</maxCatCount></featuhreParams>
+  <featureParams>
+    <maxCatCount>256</maxCatCount></featureParams>
   <stageNum>20</stageNum>
   <stages>
     <!-- stage 0 -->
