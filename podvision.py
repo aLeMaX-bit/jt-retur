@@ -7,9 +7,13 @@ Hasil analisis sebuah foto:
 
 Semua pemrosesan dilakukan di komputer ini. Tidak ada foto yang dikirim ke mana pun; potongan gambar masuk ke
 Tesseract lewat pipa (stdin) dan tidak ditulis ke disk. Dasar metode, parameter, dan batasnya ada di dokumen
-riset proyek (riset_deteksi_balasan_14des.md). Pada 124 foto berlabel hasilnya 0 keputusan otomatis salah, tetapi
-ambangnya disetel pada foto yang sama, jadi ketelitian sebenarnya HARUS diukur lewat Mode Uji Akurasi pada foto
-nyata pengguna.
+riset proyek (riset_deteksi_balasan_14des.md). Pada 155 foto berlabel (124 lama + 31 foto yang salah/ragu pada uji
+pertama di PC pengguna) hasilnya 0 keputusan otomatis salah, tetapi ambangnya disetel pada foto yang sama, jadi
+ketelitian sebenarnya HARUS diukur lewat Mode Uji Akurasi pada foto nyata pengguna.
+
+Lapis pemeriksa (urutan): (1) OCR seluruh foto, templat pesan kurir sebagai jangkar panel; (2) bacaan ulang kotak
+calon balasan; (3) foto orang memegang paket; (4) OCR celah antar pesan kurir dan OCR terarah pada gumpalan tulisan di
+pita kiri; (5) pemeriksa goresan sisi kiri sebagai jaring pengaman untuk keputusan TIDAK.
 
 Modul ini tidak memakai Tkinter. OpenCV dan NumPy dimuat bila ada; bila tidak ada, bagian lain aplikasi tetap
 jalan dan available() melaporkan alasannya.
@@ -46,8 +50,11 @@ def _load_libs():
             LIB_ERR = "%s: %s" % (type(e).__name__, e)
         _LOADED = True
 
-ENGINE_VER = "pv-1.0"
+ENGINE_VER = "pv-1.1"
 INK_T = 0.02          # ambang "sepi" pemeriksa isi-kiri (< ini = tidak ada coretan di sisi kiri)
+EARLY_VOC = 45        # OCR dasar berhenti di varian pertama bila sudah >= segini kata templat terbaca (0 = matikan)
+DARK_MEAN = 110       # rata-rata keabuan di bawah ini dianggap tema gelap
+GATE_INK = 0.01       # OCR celah hanya dijalankan pada celah yang punya goresan >= ini (hemat waktu)
 MAX_SIDE = 1800.0     # semua pembacaan dilakukan pada gambar yang sisi terpanjangnya 1800 px
 CASCADE_FILE = "lbpcascade_frontalface_opencv.xml"
 
@@ -235,6 +242,55 @@ def _is_bar_text(t):
     return bool(BARS.match(t) or BARF.search(t))
 
 
+# Kosakata bilah ketik pesan (WhatsApp, Google Messages, dll.), termasuk potongan hasil baca yang rusak ("pesa").
+_BARCORE = {"pesan", "pesa", "pesn", "esan", "teks", "ketik", "masukkan", "message"}
+_BARWORDS = {"pesan", "pesa", "pesn", "esan", "teks", "ketik", "masukkan", "message", "telkomsel", "indosat", "ooredoo",
+             "smartfren", "rcs", "sms", "mms", "axis", "byu"}
+
+
+def _barlike(t):
+    """True bila SEMUA kata bermakna (>= 3 huruf) pada baris adalah kosakata bilah ketik pesan. Baris seperti
+    "@ _Telkomsel + Pesan teks" atau "@ pesa" adalah bilah input, bukan balasan penerima."""
+    toks = [re.sub(r"[^a-z]", "", w) for w in t.lower().split()]
+    toks = [w for w in toks if len(w) >= 3]
+    return bool(toks) and all(w in _BARWORDS for w in toks) and any(w in _BARCORE for w in toks)
+
+
+# Pemberitahuan sistem WhatsApp/SMS di tengah chat (bukan balasan penerima).
+NOTICE = re.compile(r"(?i)(timer|diperbarui|dinonaktifkan|diaktifkan|hilang dari|kecuali disimpan|bisnis ini|layanan yang aman|"
+                    r"ketuk untuk|selengkapnya|pesan sementara|gagal mengirim|\bsim\s?[12]\b)")
+
+
+def _median(v):
+    v = sorted(v)
+    n = len(v)
+    if not n:
+        return 0.0
+    return float(v[n // 2]) if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2.0
+
+
+def _decoy(lines, b, W, H):
+    """Baris "Pesan" yang sebenarnya label tombol/menu di layar info kontak, riwayat panggilan, atau daftar kontak
+    (bukan bilah ketik pesan sebuah layar chat). Layar menu = banyak label pendek dan hampir tidak ada baris panjang."""
+    weak = re.sub(r"[^a-z]", "", b["text"].lower()) in ("pesan", "pesa", "pesn")
+    if weak and b["y0"] < 0.55 * H:   # label tombol di bagian atas/tengah layar
+        return True
+    cb = (b["x0"] + b["x1"]) / 2.0
+    near = [l for l in lines if l is not b and not _is_tpl(l) and abs((l["x0"] + l["x1"]) / 2.0 - cb) < 0.17 * W]
+    longl = sum(1 for l in near if l["n"] >= 5 and not UI.match(l["text"].strip()) and not KW.search(l["text"]))
+    ui = sum(1 for l in near if UI.match(l["text"].strip()) or KW.search(l["text"]))
+    return weak and ui >= 2 and longl <= 2
+
+
+def _text_ht(tl, ht):
+    """Tinggi teks sebenarnya. Kotak baris OCR sering lebih tinggi dari teksnya (dua baris tergabung); jarak antar baris
+    berurutan lebih dapat dipercaya."""
+    ds = sorted(b["y0"] - a["y0"] for a, b in zip(tl, tl[1:]) if 0 < b["y0"] - a["y0"] < 1.7 * ht)
+    if len(ds) >= 2:
+        return float(min(ht, 1.15 * ds[len(ds) // 2]))
+    return float(ht)
+
+
 # ------------------------------------------------------------------ lapis 1: OCR dasar (templat kurir sebagai jangkar)
 def _score(d):
     voc = sum(1 for t in d["text"] if re.sub(r"[^\w&]", "", str(t)).lower() in VOC)
@@ -257,7 +313,9 @@ def _getlines(img, cancel=None):
     kata templat kurir; bila templat sedikit terbaca, coba juga saluran warna (teks putih di gelembung berwarna)."""
     g0 = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     R, B = img[:, :, 2], img[:, :, 0]
-    first = [g0, 255 - g0, cv2.adaptiveThreshold(g0, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 12)]
+    adapt = cv2.adaptiveThreshold(g0, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 12)
+    dark = float(g0.mean()) < DARK_MEAN   # tema gelap: teks terang di latar gelap, varian terbalik biasanya terbaik
+    first = [255 - g0, g0, adapt] if dark else [g0, 255 - g0, adapt]
     extra = [R, 255 - R, B, 255 - B]
     best = None
     for g in first:
@@ -265,6 +323,8 @@ def _getlines(img, cancel=None):
         s = _score(d)
         if best is None or s > best[0]:
             best = (s, d)
+        if EARLY_VOC and best[0][0] >= EARLY_VOC:   # templat kurir sudah terbaca banyak: varian lain tidak perlu
+            break
     if best[0][0] < 8:
         for g in extra:
             d = _tess_tsv(g, cancel)
@@ -309,6 +369,8 @@ def _cand_ok(l):
         return False
     if re.search(r"(?i)ketik|pesan\s*$", l["text"]):
         return False
+    if _barlike(l["text"]) or NOTICE.search(l["text"]):   # bilah ketik pesan atau pemberitahuan sistem, bukan balasan
+        return False
     if sum(len(re.sub(r"[^A-Za-z]", "", t)) for t in l["toks"]) < 4:
         return False
     if l["voc"] / max(1, l["n"]) >= 0.5:
@@ -331,7 +393,7 @@ def _analyse_lines(W, H, lines):
         else:
             panels.append(dict(x0=l["x0"], x1=l["x1"], ls=[l]))
     found = []
-    bars_all = [l for l in lines if BAR.search(l["text"])]
+    bars_all = [l for l in lines if BAR.search(l["text"]) or _barlike(l["text"])]
     for p in panels:
         xs = sorted(l["x0"] for l in p["ls"])
         ref = xs[len(xs) // 2]
@@ -343,9 +405,18 @@ def _analyse_lines(W, H, lines):
         left_bound = (min(l["x0"] for l in bl) - 0.06 * W) if bl else None
         wid = p["x1"] - p["x0"]
         marg = 0.06 * wid
+        # gelembung kurir = rentang vertikal baris templat; balasan penerima tidak mungkin berada DI DALAM gelembung kurir
+        tl = sorted(_tpl_lines(lines, p), key=lambda z: z["y0"])
+        ht = _text_ht(tl, _median([z["y1"] - z["y0"] for z in tl]) if tl else 22.0)
+        bub = []
+        for z in tl:
+            if bub and z["y0"] - bub[-1][1] < 2.4 * ht:
+                bub[-1][1] = max(bub[-1][1], z["y1"])
+            else:
+                bub.append([z["y0"], z["y1"]])
         cands = []
         for l in lines:
-            if l["y0"] < y_top - 5 or l["y0"] > y_end:
+            if l["y0"] < y_top - 5 or l["y0"] > y_end - (0.6 * ht if bars else 0.0):   # baris bilah itu sendiri bukan kandidat
                 continue
             lb = left_bound if left_bound is not None else p["x0"] - 0.25 * wid
             if l["x0"] < lb or l["x1"] > p["x1"] + 0.03 * W:   # hanya di dalam lebar panelnya sendiri
@@ -354,14 +425,19 @@ def _analyse_lines(W, H, lines):
                 continue
             if not _cand_ok(l):
                 continue
+            yc = (l["y0"] + l["y1"]) / 2.0
+            if any(a - 0.3 * ht <= yc <= b + 0.3 * ht for a, b in bub):   # di dalam gelembung kurir: salah baca templat
+                continue
             cands.append(l)
         found.append(dict(kind="tpl", ref=ref, x0=p["x0"], x1=p["x1"], ntpl=len(p["ls"]), cands=cands,
-                          hasbar=bool(bl), y_top=y_top, y_end=y_end))
+                          hasbar=bool(bl), y_top=y_top, y_end=y_end, ht=ht, barids=[id(z) for z in bl]))
     # layar chat TANPA templat kurir: dikenali dari bilah input ("Ketik pesan" / "Pesan teks" / "Masukkan pesan")
     for b in bars_all:
         strong = [f for f in found if f["kind"] == "tpl" and (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"]))]
-        if any(f["x0"] - 0.05 * W <= b["x0"] <= f["x1"] for f in strong):
+        if any(f["x0"] - 0.05 * W <= b["x0"] <= f["x1"] or id(b) in f["barids"] for f in strong):
             continue
+        if _decoy(lines, b, W, H):
+            continue   # label tombol "Pesan" di layar kontak / riwayat panggilan, bukan layar chat
         bx = b["x0"]
         marks = [l for l in lines if l["y1"] < b["y0"] and abs(l["x0"] - bx) < 0.30 * W
                  and re.search(r"(?i)(hari ini|terenkripsi|end-to-end|kemarin|timer|sementara)", l["text"])]
@@ -388,6 +464,29 @@ def _strong(found):
     return [p for p in found if p["kind"] == "tpl" and (p["ntpl"] >= 5 or (p["ntpl"] >= 3 and p["hasbar"]))]
 
 
+def _confirm_cands(img, found, cancel):
+    """Calon balasan dari OCR dasar dibaca ulang pada kotaknya sendiri (diperbesar, 3 varian citra). Sah bila >= 2 varian
+    membaca teks yang lolos aturan balasan. Mencegah satu salah baca tunggal (ikon, bilah ketik, sisa templat) menjadi
+    keputusan TOLAK."""
+    for f in found:
+        if not f["cands"]:
+            continue
+        for c in sorted(f["cands"], key=lambda z: -(z["x1"] - z["x0"]))[:3]:
+            ht = max(18.0, min(60.0, float(c["y1"] - c["y0"])))
+            rd = _read_strip(img, max(0, c["x0"] - 2 * ht), min(img.shape[1], c["x1"] + 2 * ht),
+                             c["y0"] - 0.3 * ht, c["y1"] + 0.3 * ht, ht, cancel, confmin=45)
+            vs = set()
+            for r in rd:
+                if abs((r["y0"] + r["y1"]) / 2 - (c["y0"] + c["y1"]) / 2) > 1.2 * ht:
+                    continue
+                if _barlike(r["text"]) or NOTICE.search(r["text"]) or not _cand_ok2(r, short_conf=70):
+                    continue
+                vs.add(r["var"])
+            if len(vs) >= 2:
+                return True
+    return False
+
+
 def _decide0(found):
     good = [f for f in found if (f["kind"] == "tpl" and (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"]))) or f["kind"] == "bar"]
     if any(f["cands"] for f in good):
@@ -407,7 +506,7 @@ def _tpl_lines(lines, p):
 def _gaps(lines, p, H):
     """Baris-baris kosong di luar gelembung templat kurir (tempat balasan penerima mungkin berada)."""
     tl = sorted(_tpl_lines(lines, p), key=lambda l: l["y0"])
-    ht = float(np.median([l["y1"] - l["y0"] for l in tl])) if tl else 22.0
+    ht = _text_ht(tl, float(np.median([l["y1"] - l["y0"] for l in tl]))) if tl else 22.0
     bubs = []
     for l in tl:
         if bubs and l["y0"] - bubs[-1][1] < 2.4 * ht:
@@ -425,7 +524,7 @@ def _gaps(lines, p, H):
             gp.append((prev, a))
         prev = occ[k][1]
     y_end = p["y_end"] if p["hasbar"] else float(H)
-    if y_end - prev > 1.2 * ht:
+    if y_end - prev > 0.6 * ht:   # celah terakhir (di atas bilah ketik) boleh pendek: balasan sering tepat di situ
         gp.append((prev, y_end))
     return ht, gp
 
@@ -482,8 +581,27 @@ def _read_strip(img, x0, x1, y0, y1, ht, cancel, confmin=50):
     return out
 
 
-def _gap_raw(img, lines, found, W, H, cancel):
+def _grad(img, k_dil=3):
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    k = np.ones((k_dil, k_dil), np.uint8)
+    return cv2.dilate(g, k).astype(np.int16) - cv2.erode(g, k).astype(np.int16)
+
+
+def _band_ink(grad, a, b, x0, x1, ht, thr=40):
+    """Kepadatan goresan terbesar (jendela setinggi ~2,5 baris) di pita [x0,x1] pada baris a..b."""
+    a, b, x0, x1 = max(0, int(a)), min(grad.shape[0], int(b)), max(0, int(x0)), min(grad.shape[1], int(x1))
+    if b - a < 0.6 * ht or x1 - x0 < 10:
+        return 0.0
+    rows = (grad[a:b, x0:x1] > thr).mean(axis=1)
+    w = int(2.5 * ht)
+    if len(rows) >= w:
+        return float(max(rows[j:j + w].mean() for j in range(0, len(rows) - w + 1, 3)))
+    return float(rows.mean())
+
+
+def _gap_raw(img, lines, found, W, H, cancel, gate=GATE_INK):
     out = []
+    grad = _grad(img) if gate else None
     for p in _strong(found):
         ht, gp = _gaps(lines, p, H)
         bw = p["x1"] - p["x0"]
@@ -491,8 +609,10 @@ def _gap_raw(img, lines, found, W, H, cancel):
         xr = min(W, p["ref"] + 0.25 * bw)
         glines = []
         for gi, (a, b) in enumerate(gp):
-            if b - a < 1.2 * ht:
+            if b - a < 0.6 * ht:
                 continue
+            if gate and _band_ink(grad, a + 0.2 * ht, b - 0.2 * ht, p["ref"] - 0.30 * bw, p["ref"] - 0.06 * bw, ht) < gate:
+                continue   # celah ini bersih di sisi kiri: tidak ada yang perlu dibaca
             for (sa, sb) in _strips(a, b, ht):
                 for c in _read_strip(img, xl, xr, sa, sb, ht, cancel):
                     c["gap"] = gi
@@ -504,7 +624,7 @@ def _gap_raw(img, lines, found, W, H, cancel):
 
 def _cand_ok2(c, short_conf=85):
     t = c["text"]
-    if _is_bar_text(t) or STATUS.search(t):
+    if _is_bar_text(t) or STATUS.search(t) or _barlike(t) or NOTICE.search(t):
         return False
     toks = [re.sub(r"[\d_]", "", re.sub(r"[^\w&]", "", w)).lower() for w in t.split()]
     toks = [w for w in toks if w]
@@ -556,6 +676,85 @@ def _gap_groups(raw, conf_min=50, lo=0.30, hi=0.06):
     return G
 
 
+def _blobs(grad, raw, H, W):
+    """Gumpalan goresan berbentuk teks (kata/baris yang menyatu) di pita kiri pada baris celah."""
+    out = []
+    for p in raw:
+        bw, ht, ref = p["bw"], p["ht"], p["ref"]
+        x0 = int(max(0, ref - 0.32 * bw))
+        x1 = int(ref - 0.03 * bw)
+        by = _bar_cut(p)
+        for (a, b) in p["gaps"]:
+            a = int(max(0, a + 0.1 * ht))
+            b = int(min(b, H) - 0.1 * ht)
+            if by is not None:
+                b = min(b, int(by - 0.5 * ht))
+            if b - a < 0.6 * ht or x1 - x0 < 10:
+                continue
+            m = (grad[a:b, x0:x1] > 40).astype(np.uint8) * 255
+            k = cv2.getStructuringElement(cv2.MORPH_RECT, (max(3, int(1.2 * ht)), max(3, int(0.35 * ht))))
+            cl = cv2.morphologyEx(m, cv2.MORPH_CLOSE, k)
+            n, _lab, st, _c = cv2.connectedComponentsWithStats(cl)
+            for i in range(1, n):
+                x, y, w, h, ar = (int(v) for v in st[i])
+                dens = float((m[y:y + h, x:x + w] > 0).mean())
+                if h < 0.5 * ht or w < 1.0 * ht or h > 6.0 * ht or dens < 0.30:
+                    continue
+                out.append(dict(x=x0 + x, y=a + y, w=w, h=h, area=ar, ht=ht, x1p=p["x1"]))
+    out.sort(key=lambda z: -z["area"])
+    return out
+
+
+def _clean_reply(d):
+    """Teks hasil baca -> (teks tanpa jam/angka, keyakinan terendah) atau None."""
+    ws = []
+    for t, c in zip(d["text"], d["conf"]):
+        t = str(t).strip()
+        try:
+            c = float(c)
+        except (TypeError, ValueError):
+            continue
+        if not t or c < 0:
+            continue
+        if len(re.sub(r"[^A-Za-z]", "", t)) < 2:   # jam, angka, tanda baca, ikon
+            continue
+        ws.append((t, c))
+    if not ws:
+        return None
+    return " ".join(w for w, _c in ws), min(c for _w, c in ws)
+
+
+def _blob_reply(img, raw, H, W, cancel):
+    """Balasan penerima ditemukan bila sebuah gumpalan di pita kiri dibaca sebagai kata yang sah oleh >= 3 dari 4 varian
+    citra (abu-abu, terbalik, Otsu, Otsu terbalik). Gumpalan dibaca sendirian (dipotong ketat), jadi jauh lebih andal
+    daripada membaca seluruh celah. Hanya dijalankan pada celah yang punya goresan."""
+    grad = _grad(img)
+    for b in _blobs(grad, raw, H, W)[:3]:
+        ht = b["ht"]
+        x0 = int(max(0, b["x"] - 0.6 * ht))
+        x1 = int(min(W, b["x"] + b["w"] + 6 * ht, b["x1p"] + 0.03 * W))
+        y0 = int(max(0, b["y"] - 0.5 * ht))
+        y1 = int(min(H, b["y"] + b["h"] + 0.5 * ht))
+        roi = img[y0:y1, x0:x1]
+        if roi.shape[0] < 8 or roi.shape[1] < 20:
+            continue
+        up = 3.0 if ht < 40 else 2.0
+        roi = cv2.resize(roi, None, fx=up, fy=up, interpolation=cv2.INTER_CUBIC)
+        g = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
+        _t, ot = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY | cv2.THRESH_OTSU)
+        psm = 7 if b["h"] <= 1.8 * ht else 6
+        ok = 0
+        for v in (g, 255 - g, ot, 255 - ot):
+            v = cv2.copyMakeBorder(v, 12, 12, 12, 12, cv2.BORDER_REPLICATE)
+            r = _clean_reply(_tess_tsv(v, cancel, psm=psm))
+            if r and r[1] >= 45 and _cand_ok2(dict(text=r[0], conf=r[1]), short_conf=60) \
+                    and sum(len(re.sub(r"[^A-Za-z]", "", w)) for w in r[0].split()) >= 3:
+                ok += 1
+        if ok >= 3:
+            return True
+    return False
+
+
 def _gap_valid(raw, min_vars=3, min_plain=2, min_conf=75):
     """Calon balasan sah hanya bila ketiga varian citra sepakat dan keyakinannya cukup."""
     return [g for g in _gap_groups(raw)
@@ -586,13 +785,9 @@ def _ink(img, raw, H, k_dil=3, thr=40, band=(0.30, 0.06)):
             b = int(min(b, H) - 0.2 * p["ht"])
             if by is not None:
                 b = min(b, int(by - 0.8 * p["ht"]))
-            if b - a < 1.2 * p["ht"] or x1 - x0 < 10:
+            if b - a < 0.6 * p["ht"] or x1 - x0 < 10:
                 continue
-            st = (grad[a:b, x0:x1] > thr)
-            rows = st.mean(axis=1)
-            w = int(2.5 * p["ht"])
-            m = max(rows[j:j + w].mean() for j in range(0, len(rows) - w + 1, 3)) if len(rows) >= w else rows.mean()
-            best = max(best, float(m))
+            best = max(best, _band_ink(grad, a, b, x0, x1, p["ht"], thr))
     return best
 
 
@@ -693,17 +888,23 @@ def analyse_image(orig, cancel=None, ink_t=INK_T):
     d0 = _decide0(found)
     strong = _strong(found)
     info = dict(panels=len(strong))
+    doubt = False
     if d0 == "TOLAK":
-        return _result(TOLAK, "balasan", t0, **info)
+        if _confirm_cands(img, found, cancel):
+            return _result(TOLAK, "balasan", t0, **info)
+        doubt = True   # OCR dasar melihat sesuatu di kiri tetapi bacaan ulang tidak sepakat: jangan putuskan sendiri
+        for f in found:
+            f["cands"] = []
+        d0 = _decide0(found)
     pers = _person(orig, lines)
     if _person_ok(pers):
         return _result(TOLAK, "orang", t0, face=pers["face"], skin=round(pers["skin"], 3), **info)
     raw = _gap_raw(img, lines, found, W, H, cancel) if strong else []
-    if raw and _gap_valid(raw):
+    if raw and (_blob_reply(img, raw, H, W, cancel) or _gap_valid(raw)):
         return _result(TOLAK, "celah", t0, **info)
-    if d0 == "TIDAK":
+    if d0 == "TIDAK" or (doubt and d0 != "?"):
         ink = _ink(img, raw, H) if raw else None
-        if ink is not None and ink < ink_t:
+        if ink is not None and ink < ink_t and not doubt:
             return _result(TIDAK, "sepi", t0, ink=round(ink, 4), **info)
         return _result(PERIKSA, "isi-di-kiri", t0, ink=None if ink is None else round(ink, 4), **info)
     return _result(PERIKSA, "panel-tak-dikenal", t0, **info)
