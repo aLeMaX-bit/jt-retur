@@ -583,6 +583,7 @@ for _k, _i, _e, _z in [
     ("m4_ev_orang", "Foto penerima memegang paket", "Photo of the recipient holding the parcel", "收件人手持包裹的照片"),
     ("m4_ev_sepi", "Hanya pesan kurir, sisi kiri kosong", "Only courier messages, left side empty", "只有快递员消息，左侧为空"),
     ("m4_ev_isi-di-kiri", "Ada coretan di sisi kiri, ragu", "Something on the left side, unsure", "左侧有内容，不确定"),
+    ("m4_ev_balasan-resi-lain", "Balasan untuk resi lain, periksa", "Reply belongs to another waybill, check", "回复属于其他运单，请检查"),
     ("m4_ev_panel-tak-dikenal", "Layar chat tidak dikenali", "Chat screen not recognised", "无法识别聊天界面"),
     ("m4_ev_gagal-baca", "Foto tidak bisa dibaca", "Photo could not be read", "无法读取照片"),
     ("m4_flt", "Tampilkan:", "Show:", "显示："),

@@ -28,6 +28,7 @@ EVID_ID = {"balasan": "Ada balasan penerima (sisi kiri)",
            "orang": "Foto penerima memegang paket",
            "sepi": "Hanya pesan kurir, sisi kiri kosong",
            "isi-di-kiri": "Ada coretan di sisi kiri, ragu",
+           "balasan-resi-lain": "Balasan untuk resi lain, periksa",
            "panel-tak-dikenal": "Layar chat tidak dikenali",
            "gagal-baca": "Foto tidak bisa dibaca"}
 

@@ -11,7 +11,9 @@ riset proyek (riset_deteksi_balasan_14des.md). Pada 155 foto berlabel (124 lama 
 pertama di PC pengguna) hasilnya 0 keputusan otomatis salah, tetapi ambangnya disetel pada foto yang sama, jadi
 ketelitian sebenarnya HARUS diukur lewat Mode Uji Akurasi pada foto nyata pengguna.
 
-Lapis pemeriksa (urutan): (1) OCR seluruh foto, templat pesan kurir sebagai jangkar panel; (2) bacaan ulang kotak
+Aturan SOP POD J&T (pv-1.2): balasan yang berada DI ATAS pesan kurir pertama untuk resi yang sama dianggap milik resi lain
+dan diabaikan; bila resi tidak diberikan dan ada balasan seperti itu, hasilnya PERIKSA (balasan-resi-lain). Lapis pemeriksa
+(urutan): (1) OCR seluruh foto, templat pesan kurir sebagai jangkar panel; (2) bacaan ulang kotak
 calon balasan; (3) foto orang memegang paket; (4) OCR celah antar pesan kurir dan OCR terarah pada gumpalan tulisan di
 pita kiri; (5) pemeriksa goresan sisi kiri sebagai jaring pengaman untuk keputusan TIDAK.
 
@@ -50,7 +52,7 @@ def _load_libs():
             LIB_ERR = "%s: %s" % (type(e).__name__, e)
         _LOADED = True
 
-ENGINE_VER = "pv-1.1"
+ENGINE_VER = "pv-1.2"
 INK_T = 0.02          # ambang "sepi" pemeriksa isi-kiri (< ini = tidak ada coretan di sisi kiri)
 EARLY_VOC = 45        # OCR dasar berhenti di varian pertama bila sudah >= segini kata templat terbaca (0 = matikan)
 DARK_MEAN = 110       # rata-rata keabuan di bawah ini dianggap tema gelap
@@ -430,7 +432,7 @@ def _analyse_lines(W, H, lines):
                 continue
             cands.append(l)
         found.append(dict(kind="tpl", ref=ref, x0=p["x0"], x1=p["x1"], ntpl=len(p["ls"]), cands=cands,
-                          hasbar=bool(bl), y_top=y_top, y_end=y_end, ht=ht, barids=[id(z) for z in bl]))
+                          hasbar=bool(bl), y_top=y_top, y_end=y_end, ht=ht, barids=[id(z) for z in bl], bub=bub))
     # layar chat TANPA templat kurir: dikenali dari bilah input ("Ketik pesan" / "Pesan teks" / "Masukkan pesan")
     for b in bars_all:
         strong = [f for f in found if f["kind"] == "tpl" and (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"]))]
@@ -458,6 +460,76 @@ def _analyse_lines(W, H, lines):
             cands.append(l)
         found.append(dict(kind="bar", ref=bx, x0=bx, x1=bx, ntpl=0, cands=cands, nmarks=len(marks)))
     return found
+
+
+_RESI_RE = re.compile(r"[J1I][A-Z¥Y][0-9OIl]{9,10}")
+
+
+def _resi_tokens(text):
+    """Nomor resi (dua huruf + sepuluh angka) di dalam teks OCR; dikembalikan sebagai string sepuluh angka."""
+    t = re.sub(r"[^A-Za-z0-9¥]", "", text or "").upper()
+    out = set()
+    for m in _RESI_RE.findall(t):
+        d = m[2:].replace("O", "0").replace("I", "1").replace("L", "1")
+        if len(d) == 10 and d.isdigit():
+            out.add(d)
+        elif len(d) == 9 and d.isdigit():
+            out.add(d)
+    return out
+
+
+def _same_resi(a, b):
+    if len(a) != len(b):
+        return False
+    return sum(1 for x, y in zip(a, b) if x != y) <= 2
+
+
+def _scope(found, lines, W, resi=None):
+    """Tetapkan lingkup resi pada tiap panel kurir: balasan hanya dihitung bila berada DI BAWAH pesan kurir pertama
+    yang memuat resi POD (resi dari keterangan foto bila diberikan; bila tidak, resi yang ada di pesan kurir
+    TERAKHIR). Balasan di atasnya milik resi lain (SOP POD: satu POD = satu resi). Kembalikan True bila ada panel
+    yang dipersempit."""
+    target_given = None
+    if resi:
+        r = re.sub(r"\D", "", str(resi))[-10:]
+        target_given = {r} if len(r) >= 9 else None
+    any_scoped = False
+    for f in found:
+        f.pop("y_min", None)
+        if f["kind"] != "tpl" or not (f["ntpl"] >= 5 or (f["ntpl"] >= 3 and f["hasbar"])):
+            continue
+        bub, ht = f.get("bub") or [], f["ht"]
+        if len(bub) < 2:
+            continue
+        bw = f["x1"] - f["x0"]
+        sets = []
+        for a, b in bub:
+            toks = set()
+            for l in lines:
+                if l["y0"] >= a - 0.4 * ht and l["y1"] <= b + 0.4 * ht and l["x0"] >= f["ref"] - 0.10 * bw \
+                        and l["x1"] <= f["x1"] + 0.05 * W:
+                    toks |= _resi_tokens(l["text"])
+            sets.append(toks)
+        if target_given:
+            target = target_given
+        else:   # tanpa resi: resi di pesan terakhir ditambah resi yang diulang di >= 2 pesan (kurir menghubungi berkali-kali)
+            cnt = {}
+            for st in sets:
+                for t in st:
+                    cnt[t] = sum(1 for z in sets if any(_same_resi(t, u) for u in z))
+            target = set(sets[-1]) | {t for t, c in cnt.items() if c >= 2}
+        if not target:
+            continue
+        start = None
+        for k, st in enumerate(sets):
+            if any(_same_resi(t, u) for t in st for u in target):
+                start = k
+                break
+        if start is None or start == 0:
+            continue
+        f["y_min"] = bub[start][0] - 0.9 * ht
+        any_scoped = True
+    return any_scoped
 
 
 def _strong(found):
@@ -503,7 +575,7 @@ def _tpl_lines(lines, p):
     return [l for l in lines if _is_tpl(l) and l["x0"] >= p["x0"] - 8 and l["x1"] <= p["x1"] + 8]
 
 
-def _gaps(lines, p, H):
+def _gaps(lines, p, H, y_cap=None):
     """Baris-baris kosong di luar gelembung templat kurir (tempat balasan penerima mungkin berada)."""
     tl = sorted(_tpl_lines(lines, p), key=lambda l: l["y0"])
     ht = _text_ht(tl, float(np.median([l["y1"] - l["y0"] for l in tl]))) if tl else 22.0
@@ -524,8 +596,13 @@ def _gaps(lines, p, H):
             gp.append((prev, a))
         prev = occ[k][1]
     y_end = p["y_end"] if p["hasbar"] else float(H)
+    if y_cap is not None:
+        y_end = min(y_end, float(y_cap) - 0.2 * ht)
     if y_end - prev > 0.6 * ht:   # celah terakhir (di atas bilah ketik) boleh pendek: balasan sering tepat di situ
         gp.append((prev, y_end))
+    ym = p.get("y_min")
+    if ym is not None:   # lingkup resi: balasan di atas pesan kurir pertama untuk resi ini milik resi lain
+        gp = [(max(a, ym), b) for a, b in gp if b - max(a, ym) > 0.6 * ht]
     return ht, gp
 
 
@@ -584,7 +661,48 @@ def _read_strip(img, x0, x1, y0, y1, ht, cancel, confmin=50):
 def _grad(img, k_dil=3):
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     k = np.ones((k_dil, k_dil), np.uint8)
-    return cv2.dilate(g, k).astype(np.int16) - cv2.erode(g, k).astype(np.int16)
+    gr = cv2.dilate(g, k).astype(np.int16) - cv2.erode(g, k).astype(np.int16)
+    # merah / merah muda jenuh: ikon "pesan gagal terkirim" dan garis pemisah kolase, bukan tulisan penerima
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = (((hh < 12) | (hh > 160)) & (ss > 110) & (vv > 90)).astype(np.uint8)
+    if red.any():
+        red = cv2.dilate(red, np.ones((5, 5), np.uint8))
+        gr[red > 0] = 0
+    return gr
+
+
+def _left_edge(gray, x_lo, x_hi, y0, y1):
+    """Tepi kiri panel chat: kolom yang berupa garis tegak lurus hampir setinggi panel (pemisah kolase, tepi
+    tangkapan layar tetangga). Kembalikan x tepat di kanan garis itu, atau None."""
+    x_lo, x_hi, y0, y1 = max(3, int(x_lo)), int(x_hi), max(0, int(y0)), min(gray.shape[0], int(y1))
+    if x_hi - x_lo < 6 or y1 - y0 < 100:
+        return None
+    g = cv2.GaussianBlur(gray[y0:y1], (3, 3), 0).astype(np.int16)
+    d = np.abs(g[:, x_lo + 2:x_hi + 2] - g[:, x_lo - 2:x_hi - 2])
+    frac = (d > 28).mean(axis=0)
+    xs = np.where(frac >= 0.80)[0]
+    if len(xs) == 0:
+        return None
+    return x_lo + int(xs.max()) + 3
+
+
+def _bar_top(gray, xa, xb, y_start, ht):
+    """Tepi atas bilah ketik di dasar panel yang teksnya tak terbaca/terpotong: lompatan abu-abu median baris yang
+    diikuti daerah rata sampai dasar. Kembalikan y atau None."""
+    H = gray.shape[0]
+    y_start = max(0, int(y_start))
+    xa, xb = max(0, int(xa)), min(gray.shape[1], int(xb))
+    if H - y_start < 2.0 * ht or xb - xa < 60:
+        return None
+    m = np.median(gray[y_start:, xa:xb], axis=1).astype(np.float32)
+    k = 3
+    for y in range(k, len(m) - 2 * k):
+        if abs(float(m[y + k:y + 2 * k].mean()) - float(m[y - k:y].mean())) >= 10:
+            below = m[y + k:len(m) - 2]
+            if len(below) >= 4 and float(below.max() - below.min()) <= 9 and len(below) <= 7.0 * ht:
+                return y_start + y
+    return None
 
 
 def _band_ink(grad, a, b, x0, x1, ht, thr=40):
@@ -601,24 +719,31 @@ def _band_ink(grad, a, b, x0, x1, ht, thr=40):
 
 def _gap_raw(img, lines, found, W, H, cancel, gate=GATE_INK):
     out = []
-    grad = _grad(img) if gate else None
+    grad = _grad(img)
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     for p in _strong(found):
-        ht, gp = _gaps(lines, p, H)
         bw = p["x1"] - p["x0"]
-        xl = max(0, p["ref"] - 0.40 * bw)
+        ht0, gp0 = _gaps(lines, p, H)
+        xe = _left_edge(gray, p["ref"] - 0.55 * bw, p["ref"] - 0.12 * bw, p["y_top"], p["y_end"] if p["hasbar"] else H)
+        yb = None
+        if gp0 and not p["hasbar"] and gp0[-1][1] >= float(H) - 1:
+            yb = _bar_top(gray, (xe or (p["ref"] - 0.30 * bw)), p["x1"], gp0[-1][0], ht0)
+        ht, gp = _gaps(lines, p, H, yb)
+        xl = max(0, p["ref"] - 0.40 * bw, xe or 0)
         xr = min(W, p["ref"] + 0.25 * bw)
+        bx0 = max(p["ref"] - 0.30 * bw, xe or 0)
         glines = []
         for gi, (a, b) in enumerate(gp):
             if b - a < 0.6 * ht:
                 continue
-            if gate and _band_ink(grad, a + 0.2 * ht, b - 0.2 * ht, p["ref"] - 0.30 * bw, p["ref"] - 0.06 * bw, ht) < gate:
+            if gate and _band_ink(grad, a + 0.2 * ht, b - 0.2 * ht, bx0, p["ref"] - 0.06 * bw, ht) < gate:
                 continue   # celah ini bersih di sisi kiri: tidak ada yang perlu dibaca
             for (sa, sb) in _strips(a, b, ht):
                 for c in _read_strip(img, xl, xr, sa, sb, ht, cancel):
                     c["gap"] = gi
                     glines.append(c)
         out.append(dict(ref=p["ref"], x0=p["x0"], x1=p["x1"], bw=bw, ht=ht, gaps=gp, lines=glines,
-                        hasbar=p["hasbar"], y_top=p["y_top"]))
+                        hasbar=p["hasbar"], y_top=p["y_top"], xe=xe, ybar=yb))
     return out
 
 
@@ -681,7 +806,7 @@ def _blobs(grad, raw, H, W):
     out = []
     for p in raw:
         bw, ht, ref = p["bw"], p["ht"], p["ref"]
-        x0 = int(max(0, ref - 0.32 * bw))
+        x0 = int(max(0, ref - 0.32 * bw, p.get("xe") or 0))
         x1 = int(ref - 0.03 * bw)
         by = _bar_cut(p)
         for (a, b) in p["gaps"]:
@@ -771,13 +896,11 @@ def _bar_cut(p):
 def _ink(img, raw, H, k_dil=3, thr=40, band=(0.30, 0.06)):
     """Kepadatan goresan di pita kiri teks templat, hanya pada baris celah dan di atas bilah input. Nilai kecil
     (< INK_T) = tidak ada apa-apa di sisi kiri."""
-    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    k = np.ones((k_dil, k_dil), np.uint8)
-    grad = cv2.dilate(g, k).astype(np.int16) - cv2.erode(g, k).astype(np.int16)
+    grad = _grad(img, k_dil)
     best = 0.0
     for p in raw:
         bw = p["bw"]
-        x0 = int(max(0, p["ref"] - band[0] * bw))
+        x0 = int(max(0, p["ref"] - band[0] * bw, p.get("xe") or 0))
         x1 = int(p["ref"] - band[1] * bw)
         by = _bar_cut(p)
         for (a, b) in p["gaps"]:
@@ -875,42 +998,62 @@ def _result(decision, evidence, t0, **extra):
     return r
 
 
-def analyse_image(orig, cancel=None, ink_t=INK_T):
-    """orig: gambar BGR (numpy). Urutan keputusan:
-    TOLAK bila OCR dasar menemukan balasan penerima ("balasan"); atau foto orang memegang paket ("orang"); atau OCR
-    celah menemukan balasan ("celah"). TIDAK hanya bila panel kurir kuat dikenali, semua lapis sepi, dan isi-kiri
-    < ink_t ("sepi"). Selain itu PERIKSA ("isi-di-kiri" atau "panel-tak-dikenal")."""
-    _need()
+def _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, use_scope):
     t0 = time.time()
-    img = _scale(orig)
-    W, H, lines = _getlines(img, cancel)
     found = _analyse_lines(W, H, lines)
+    scoped = _scope(found, lines, W, resi) if use_scope else False
+    if scoped:
+        for f in found:
+            ym = f.get("y_min")
+            if ym is not None:
+                f["cands"] = [c for c in f["cands"] if (c["y0"] + c["y1"]) / 2.0 >= ym]
     d0 = _decide0(found)
     strong = _strong(found)
     info = dict(panels=len(strong))
+    if scoped:
+        info["lingkup"] = 1
     doubt = False
     if d0 == "TOLAK":
         if _confirm_cands(img, found, cancel):
-            return _result(TOLAK, "balasan", t0, **info)
+            return _result(TOLAK, "balasan", t0, **info), scoped
         doubt = True   # OCR dasar melihat sesuatu di kiri tetapi bacaan ulang tidak sepakat: jangan putuskan sendiri
         for f in found:
             f["cands"] = []
         d0 = _decide0(found)
     pers = _person(orig, lines)
     if _person_ok(pers):
-        return _result(TOLAK, "orang", t0, face=pers["face"], skin=round(pers["skin"], 3), **info)
+        return _result(TOLAK, "orang", t0, face=pers["face"], skin=round(pers["skin"], 3), **info), scoped
     raw = _gap_raw(img, lines, found, W, H, cancel) if strong else []
     if raw and (_blob_reply(img, raw, H, W, cancel) or _gap_valid(raw)):
-        return _result(TOLAK, "celah", t0, **info)
+        return _result(TOLAK, "celah", t0, **info), scoped
     if d0 == "TIDAK" or (doubt and d0 != "?"):
         ink = _ink(img, raw, H) if raw else None
         if ink is not None and ink < ink_t and not doubt:
-            return _result(TIDAK, "sepi", t0, ink=round(ink, 4), **info)
-        return _result(PERIKSA, "isi-di-kiri", t0, ink=None if ink is None else round(ink, 4), **info)
-    return _result(PERIKSA, "panel-tak-dikenal", t0, **info)
+            return _result(TIDAK, "sepi", t0, ink=round(ink, 4), **info), scoped
+        return _result(PERIKSA, "isi-di-kiri", t0, ink=None if ink is None else round(ink, 4), **info), scoped
+    return _result(PERIKSA, "panel-tak-dikenal", t0, **info), scoped
 
 
-def analyse_file(path, cancel=None, ink_t=INK_T):
+def analyse_image(orig, cancel=None, ink_t=INK_T, resi=None):
+    """orig: gambar BGR (numpy). resi: nomor resi POD (dari keterangan foto) bila diketahui. Urutan keputusan:
+    TOLAK bila OCR dasar menemukan balasan penerima ("balasan"); atau foto orang memegang paket ("orang"); atau OCR
+    celah menemukan balasan ("celah"). TIDAK hanya bila panel kurir kuat dikenali, semua lapis sepi, dan isi-kiri
+    < ink_t ("sepi"). Selain itu PERIKSA ("isi-di-kiri" atau "panel-tak-dikenal").
+    Lingkup resi (SOP POD): balasan di atas pesan kurir pertama untuk resi POD diabaikan. Tanpa resi, hasil yang
+    berubah dari TOLAK menjadi TIDAK karena lingkup ini tidak diputuskan sendiri ("balasan-resi-lain")."""
+    _need()
+    t0 = time.time()
+    img = _scale(orig)
+    W, H, lines = _getlines(img, cancel)
+    res, scoped = _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, True)
+    if scoped and not resi and res["decision"] == TIDAK:
+        res0, _ = _analyse_core(img, orig, W, H, lines, cancel, ink_t, None, False)
+        if res0["decision"] == TOLAK and res0["evidence"] in ("balasan", "celah"):
+            return _result(PERIKSA, "balasan-resi-lain", t0, panels=res.get("panels"))
+    return res
+
+
+def analyse_file(path, cancel=None, ink_t=INK_T, resi=None):
     """Analisis satu berkas foto. Tidak pernah melempar kesalahan bacaan: foto rusak atau Tesseract gagal pada
     foto itu dilaporkan sebagai PERIKSA/"gagal-baca". Yang dilempar hanya VisionUnavailable dan Cancelled."""
     _need()
@@ -922,7 +1065,7 @@ def analyse_file(path, cancel=None, ink_t=INK_T):
     except Exception as e:
         return _result(PERIKSA, "gagal-baca", t0, error="gambar tidak terbaca: %s" % e)
     try:
-        return analyse_image(orig, cancel, ink_t)
+        return analyse_image(orig, cancel, ink_t, resi)
     except (VisionUnavailable, Cancelled):
         raise
     except Exception as e:
