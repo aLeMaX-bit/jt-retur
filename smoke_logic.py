@@ -217,6 +217,39 @@ if pv.LIB_ERR is None:
     except ImportError:
         print("lewati uji wajah (scikit-image tidak terpasang)")
 
+if pv.LIB_ERR is None:
+    # pv-1.3: fungsi bantu baru pada lapis pemeriksa coretan kiri (diuji dengan gambar tiruan, tanpa Tesseract)
+    import numpy as _np
+    import cv2 as _cv3
+    _rng = _np.random.RandomState(7)
+    _g = (_np.full((400, 600), 20, _np.uint8) + _rng.randint(0, 4, (400, 600)).astype(_np.uint8))
+    _g[:, 200:] += 20   # tepi panel: latar kiri gelap, kanan lebih terang, setinggi panel
+    _e = pv._left_edge_soft(_g, 150, 260, 0, 400)
+    check("Menu 4: tepi kolase halus terdeteksi", _e is not None and 195 < _e < 240, str(_e))
+    _g2 = (_np.full((400, 600), 20, _np.uint8) + _rng.randint(0, 4, (400, 600)).astype(_np.uint8))
+    _g2[100:180, 200:] += 20   # hanya setinggi satu gelembung (balasan): BUKAN tepi panel
+    check("Menu 4: gelembung pendek bukan tepi panel", pv._left_edge_soft(_g2, 150, 260, 0, 400) is None)
+    check("Menu 4: latar rata bukan tepi panel", pv._left_edge_soft(_g2[:, :190], 20, 150, 0, 400) is None)
+    check("Menu 4: 'etik pesan' dikenali sebagai bilah", pv._barlike("etik pesan") and pv._barlike("tik pesan") and pv._barlike("Ketik pesan"))
+    check("Menu 4: balasan biasa bukan bilah", not pv._barlike("iya benar om") and not pv._barlike("Retur") and not pv._barlike("tolak"))
+    _im = _np.full((300, 300, 3), 90, _np.uint8)
+    _im[150:, :] = 245   # kotak bilah (putih) mulai y=150
+    _pt = pv._pill_top(_im, dict(x0=100, x1=200, y0=200), 20.0)
+    check("Menu 4: tepi atas kotak bilah terukur", _pt is not None and 146 <= _pt <= 152, str(_pt))
+    # gambar 1000x1000: batas "komponen kecil" = 5% sisi terpanjang = 50 px
+    _ic = _np.full((1000, 1000, 3), 235, _np.uint8)
+    _cv3.circle(_ic, (500, 500), 20, (150, 150, 230), 3)   # cincin merah muda pucat (BGR) seukuran ikon "gagal terkirim"
+    _n1 = int((pv._grad(_ic)[440:560, 440:560] > 40).sum())
+    check("Menu 4: ikon merah pucat kecil tidak jadi coretan", _n1 == 0, str(_n1))
+    _bl = _np.full((1000, 1000, 3), 235, _np.uint8)
+    _bl[300:600, 300:600] = (150, 150, 230)   # blok merah muda BESAR (misal foto): tepinya tetap terhitung
+    _n2 = int((pv._grad(_bl) > 40).sum())
+    check("Menu 4: blok merah muda besar tetap terhitung", _n2 > 0, str(_n2))
+    _tx = _np.full((1000, 1000, 3), 235, _np.uint8)
+    _cv3.putText(_tx, "iya", (300, 500), _cv3.FONT_HERSHEY_SIMPLEX, 2.0, (20, 20, 20), 4)
+    _n3 = int((pv._grad(_tx) > 40).sum())
+    check("Menu 4: tulisan hitam tetap terhitung", _n3 > 0, str(_n3))
+
 if _av:
     import cv2 as _cv
     import queue as _queue

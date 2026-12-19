@@ -17,6 +17,14 @@ dan diabaikan; bila resi tidak diberikan dan ada balasan seperti itu, hasilnya P
 calon balasan; (3) foto orang memegang paket; (4) OCR celah antar pesan kurir dan OCR terarah pada gumpalan tulisan di
 pita kiri; (5) pemeriksa goresan sisi kiri sebagai jaring pengaman untuk keputusan TIDAK.
 
+Perbaikan pv-1.3 (hanya jaring pengaman isi-di-kiri dan pengukuran waktu; keputusan TOLAK tidak disentuh):
+(a) "detik per foto" kini dihitung sejak berkas dibuka (pv-1.2 melewatkan baca berkas + OCR dasar, jadi angkanya terlalu
+kecil); (b) sisa kata "etik pesan" / "tik pesan" dihitung sebagai bilah ketik; (c) ikon merah kecil (pesan gagal terkirim)
+tidak lagi dihitung sebagai goresan; (d) tepi kolase yang halus atau putus-putus ikut dicari (_left_edge_soft); (e) celah
+dipotong di atas kotak bilah ketik (_pill_top). JANGAN mempersempit batas kanan pita kiri (_band_x1): pada panel sempit
+tulisan balasan asli mulai hanya 20-40 px di kiri tulisan templat, dan percobaan mempersempitnya membuang goresan balasan
+asli (foto TOLAK jadi "sepi"). Hasil di sandbox: 214 foto pengguna 181 benar, 33 periksa, 0 salah; 155 foto 128/27/0.
+
 Modul ini tidak memakai Tkinter. OpenCV dan NumPy dimuat bila ada; bila tidak ada, bagian lain aplikasi tetap
 jalan dan available() melaporkan alasannya.
 """
@@ -52,7 +60,7 @@ def _load_libs():
             LIB_ERR = "%s: %s" % (type(e).__name__, e)
         _LOADED = True
 
-ENGINE_VER = "pv-1.2"
+ENGINE_VER = "pv-1.3"
 INK_T = 0.02          # ambang "sepi" pemeriksa isi-kiri (< ini = tidak ada coretan di sisi kiri)
 EARLY_VOC = 45        # OCR dasar berhenti di varian pertama bila sudah >= segini kata templat terbaca (0 = matikan)
 DARK_MEAN = 110       # rata-rata keabuan di bawah ini dianggap tema gelap
@@ -247,7 +255,8 @@ def _is_bar_text(t):
 # Kosakata bilah ketik pesan (WhatsApp, Google Messages, dll.), termasuk potongan hasil baca yang rusak ("pesa").
 _BARCORE = {"pesan", "pesa", "pesn", "esan", "teks", "ketik", "masukkan", "message"}
 _BARWORDS = {"pesan", "pesa", "pesn", "esan", "teks", "ketik", "masukkan", "message", "telkomsel", "indosat", "ooredoo",
-             "smartfren", "rcs", "sms", "mms", "axis", "byu"}
+             "smartfren", "rcs", "sms", "mms", "axis", "byu",
+             "etik", "tik", "keti", "ketk", "ktik"}   # "Ketik pesan" yang huruf depannya hilang pada bacaan OCR
 
 
 def _barlike(t):
@@ -666,6 +675,15 @@ def _grad(img, k_dil=3):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     hh, ss, vv = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     red = (((hh < 12) | (hh > 160)) & (ss > 110) & (vv > 90)).astype(np.uint8)
+    # ikon "pesan gagal terkirim" sering pucat (garis tipis, jenuh rendah): komponen merah KECIL (seukuran ikon) juga dibuang.
+    # Komponen besar (foto orang, bingkai) tidak ikut, jadi balasan berupa foto tetap terhitung.
+    soft = (((hh < 12) | (hh > 160)) & (ss > 60) & (vv > 120)).astype(np.uint8)
+    if soft.any():
+        n, lab, stt, _c = cv2.connectedComponentsWithStats(soft)
+        lim = 0.05 * max(img.shape[:2])
+        small = [i for i in range(1, n) if stt[i, 2] <= lim and stt[i, 3] <= lim]
+        if small:
+            red = red | np.isin(lab, small).astype(np.uint8)
     if red.any():
         red = cv2.dilate(red, np.ones((5, 5), np.uint8))
         gr[red > 0] = 0
@@ -685,6 +703,56 @@ def _left_edge(gray, x_lo, x_hi, y0, y1):
     if len(xs) == 0:
         return None
     return x_lo + int(xs.max()) + 3
+
+
+def _left_edge_soft(gray, x_lo, x_hi, y0, y1):
+    """Tepi kiri panel yang halus: lompatan warna latar (putih -> krem, hitam -> abu tua) yang konsisten pada hampir
+    seluruh tinggi panel walau kontrasnya kecil atau garisnya putus-putus. Balasan penerima hanya setinggi beberapa
+    baris, jadi tidak pernah memenuhi syarat 80% tinggi. Kembalikan x tepat di kanan tepi, atau None."""
+    x_lo, x_hi, y0, y1 = max(12, int(x_lo)), int(x_hi), max(0, int(y0)), min(gray.shape[0], int(y1))
+    if x_hi - x_lo < 12 or y1 - y0 < 120 or x_hi + 12 > gray.shape[1]:
+        return None
+    g = cv2.GaussianBlur(gray[y0:y1], (5, 5), 0).astype(np.float32)
+    cs = np.cumsum(np.pad(g, ((0, 0), (1, 0))), axis=1)
+    xs = np.arange(x_lo, x_hi)
+    right = (cs[:, xs + 10] - cs[:, xs + 2]) / 8.0
+    left = (cs[:, xs - 2] - cs[:, xs - 10]) / 8.0
+    d = right - left
+    med = np.median(d, axis=0)
+    sg = np.sign(med)
+    frac = ((d * sg) >= 4.0).mean(axis=0)
+    ok = (np.abs(med) >= 5.0) & (frac >= 0.80)
+    if not ok.any():
+        return None
+    k = int(np.argmax(np.where(ok, frac + 0.001 * np.abs(med), -1.0)))
+    j = k
+    for t in range(k + 1, min(len(xs), k + 25)):   # garis tipis: terdeteksi di kedua sisinya, ambil sisi kanan
+        if ok[t]:
+            j = t
+    return int(xs[j]) + 8   # sisakan jarak: garis putus-putus/kabur melebar beberapa piksel di kanan tepinya
+
+
+def _pill_top(img, bline, ht):
+    """Tepi atas kotak bilah input (lengkung 'pil') yang berada di atas teks bilah. Diukur dari warna isi kotak naik
+    sampai warna berubah. Kembalikan y, atau None bila tidak jelas."""
+    H, W = img.shape[:2]
+    x = int((bline["x0"] + bline["x1"]) / 2)
+    y0 = int(bline["y0"])
+    if y0 - 4 < 0 or x < 3 or x + 3 > W:
+        return None
+    col = img[:, x - 2:x + 3].astype(np.float32).mean(axis=1)
+    ref = col[y0 - 3]
+    for y in range(y0 - 3, max(0, y0 - int(3.5 * ht)), -1):
+        if float(np.linalg.norm(col[y] - ref)) > 18.0:
+            return y
+    return None
+
+
+def _band_x1(ref, bw, ht, x0):
+    """Tepi kanan pita kiri (tetap ref - 6% lebar gelembung). Pada panel sempit teks balasan penerima justru dimulai
+    hanya 20-40 piksel di kiri teks templat, jadi pita TIDAK boleh dipersempit untuk menghindari garis tepi gelembung
+    (dicoba di pv-1.3: ink foto TOLAK jatuh dari 0,06 menjadi 0,003)."""
+    return max(ref - 0.06 * bw, x0 + 0.10 * bw)
 
 
 def _bar_top(gray, xa, xb, y_start, ht):
@@ -724,7 +792,12 @@ def _gap_raw(img, lines, found, W, H, cancel, gate=GATE_INK):
     for p in _strong(found):
         bw = p["x1"] - p["x0"]
         ht0, gp0 = _gaps(lines, p, H)
-        xe = _left_edge(gray, p["ref"] - 0.55 * bw, p["ref"] - 0.12 * bw, p["y_top"], p["y_end"] if p["hasbar"] else H)
+        ye_ = p["y_end"] if p["hasbar"] else H
+        xe = _left_edge(gray, p["ref"] - 0.55 * bw, p["ref"] - 0.12 * bw, p["y_top"], ye_)
+        if xe is None:
+            xe = _left_edge_soft(gray, p["ref"] - 0.55 * bw, p["ref"] - 0.12 * bw, p["y_top"], ye_)
+        if xe is not None and p["ref"] - xe < 0.10 * bw:
+            xe = None   # tepi terlalu dekat ke gelembung: tidak ada ruang untuk balasan, jangan percaya
         yb = None
         if gp0 and not p["hasbar"] and gp0[-1][1] >= float(H) - 1:
             yb = _bar_top(gray, (xe or (p["ref"] - 0.30 * bw)), p["x1"], gp0[-1][0], ht0)
@@ -732,18 +805,26 @@ def _gap_raw(img, lines, found, W, H, cancel, gate=GATE_INK):
         xl = max(0, p["ref"] - 0.40 * bw, xe or 0)
         xr = min(W, p["ref"] + 0.25 * bw)
         bx0 = max(p["ref"] - 0.30 * bw, xe or 0)
+        bx1 = _band_x1(p["ref"], bw, ht, bx0)
+        yend = p["y_end"] if p["hasbar"] else None
+        ycut = None
+        if yend is not None:
+            bl_ = [l for l in lines if abs(l["y0"] - yend) < 1.0 and l["x1"] > p["x0"] - 0.05 * W and l["x0"] < p["x1"]]
+            pt_ = _pill_top(img, bl_[0], ht) if bl_ else None
+            ycut = (pt_ - 0.3 * ht) if pt_ is not None else (yend - 1.5 * ht)
         glines = []
         for gi, (a, b) in enumerate(gp):
             if b - a < 0.6 * ht:
                 continue
-            if gate and _band_ink(grad, a + 0.2 * ht, b - 0.2 * ht, bx0, p["ref"] - 0.06 * bw, ht) < gate:
+            bb = b - 0.2 * ht if ycut is None else min(b - 0.2 * ht, ycut)
+            if gate and _band_ink(grad, a + 0.2 * ht, bb, bx0, bx1, ht) < gate:
                 continue   # celah ini bersih di sisi kiri: tidak ada yang perlu dibaca
             for (sa, sb) in _strips(a, b, ht):
                 for c in _read_strip(img, xl, xr, sa, sb, ht, cancel):
                     c["gap"] = gi
                     glines.append(c)
         out.append(dict(ref=p["ref"], x0=p["x0"], x1=p["x1"], bw=bw, ht=ht, gaps=gp, lines=glines,
-                        hasbar=p["hasbar"], y_top=p["y_top"], xe=xe, ybar=yb))
+                        hasbar=p["hasbar"], y_top=p["y_top"], xe=xe, ybar=yb, yend=yend, ycut=ycut))
     return out
 
 
@@ -809,11 +890,14 @@ def _blobs(grad, raw, H, W):
         x0 = int(max(0, ref - 0.32 * bw, p.get("xe") or 0))
         x1 = int(ref - 0.03 * bw)
         by = _bar_cut(p)
+        yc = p.get("ycut")
         for (a, b) in p["gaps"]:
             a = int(max(0, a + 0.1 * ht))
             b = int(min(b, H) - 0.1 * ht)
             if by is not None:
                 b = min(b, int(by - 0.5 * ht))
+            if yc is not None:
+                b = min(b, int(yc))
             if b - a < 0.6 * ht or x1 - x0 < 10:
                 continue
             m = (grad[a:b, x0:x1] > 40).astype(np.uint8) * 255
@@ -901,13 +985,16 @@ def _ink(img, raw, H, k_dil=3, thr=40, band=(0.30, 0.06)):
     for p in raw:
         bw = p["bw"]
         x0 = int(max(0, p["ref"] - band[0] * bw, p.get("xe") or 0))
-        x1 = int(p["ref"] - band[1] * bw)
+        x1 = int(_band_x1(p["ref"], bw, p["ht"], x0))
         by = _bar_cut(p)
+        yc = p.get("ycut")
         for (a, b) in p["gaps"]:
             a = int(a + 0.2 * p["ht"])
             b = int(min(b, H) - 0.2 * p["ht"])
             if by is not None:
                 b = min(b, int(by - 0.8 * p["ht"]))
+            if yc is not None:   # tepi atas kotak bilah input (lengkung, ikon emoji/plus) tidak dihitung sebagai coretan
+                b = min(b, int(yc))
             if b - a < 0.6 * p["ht"] or x1 - x0 < 10:
                 continue
             best = max(best, _band_ink(grad, a, b, x0, x1, p["ht"], thr))
@@ -998,8 +1085,8 @@ def _result(decision, evidence, t0, **extra):
     return r
 
 
-def _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, use_scope):
-    t0 = time.time()
+def _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, use_scope, t0=None):
+    t0 = t0 or time.time()
     found = _analyse_lines(W, H, lines)
     scoped = _scope(found, lines, W, resi) if use_scope else False
     if scoped:
@@ -1045,9 +1132,9 @@ def analyse_image(orig, cancel=None, ink_t=INK_T, resi=None):
     t0 = time.time()
     img = _scale(orig)
     W, H, lines = _getlines(img, cancel)
-    res, scoped = _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, True)
+    res, scoped = _analyse_core(img, orig, W, H, lines, cancel, ink_t, resi, True, t0)
     if scoped and not resi and res["decision"] == TIDAK:
-        res0, _ = _analyse_core(img, orig, W, H, lines, cancel, ink_t, None, False)
+        res0, _ = _analyse_core(img, orig, W, H, lines, cancel, ink_t, None, False, t0)
         if res0["decision"] == TOLAK and res0["evidence"] in ("balasan", "celah"):
             return _result(PERIKSA, "balasan-resi-lain", t0, panels=res.get("panels"))
     return res
@@ -1065,7 +1152,9 @@ def analyse_file(path, cancel=None, ink_t=INK_T, resi=None):
     except Exception as e:
         return _result(PERIKSA, "gagal-baca", t0, error="gambar tidak terbaca: %s" % e)
     try:
-        return analyse_image(orig, cancel, ink_t, resi)
+        r = analyse_image(orig, cancel, ink_t, resi)
+        r["secs"] = round(time.time() - t0, 2)   # seluruh waktu: baca berkas + OCR + keputusan
+        return r
     except (VisionUnavailable, Cancelled):
         raise
     except Exception as e:
