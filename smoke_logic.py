@@ -321,5 +321,110 @@ if _av:
 else:
     print("LEWATI uji mesin foto: komponen belum lengkap di komputer ini (%s)" % _why, flush=True)
 
+# ---------------------------------------------------------------- Menu 4 Tahap 2: Daftar Resi (aturan resi 4 keadaan, Excel, manual)
+import re as _re2
+import resi as R2
+import m4_list as L2
+R2.set_cfg(R2.default_cfg())
+_cases = [("JY2281623672", "valid"), ("jy2281623672", "valid"), ("1328162367", "valid"), ("*JY2281623672*", "valid"),
+          ("JY22816236", "tidak_lengkap"), ("JY228162367", "tidak_lengkap"), ("132816236", "tidak_lengkap"),
+          ("J2281623672", "tidak_lengkap"), ("JY22816236721", "tidak_valid"), ("JYX2281623672", "tidak_valid"),
+          ("0812345678", "tidak_valid"), ("081234567890", "tidak_valid"), ("6281234567890", "tidak_valid"),
+          ("JY2281?23672", "tidak_terbaca"), ("JY2281623672?", "tidak_terbaca"), ("JY-2281623672", "tidak_terbaca"),
+          ("JY22816236O2", "tidak_terbaca"), ("13281623O7", "tidak_terbaca"), ("J02281623672", "tidak_terbaca"),
+          ("2026-12-19", None), ("12.500.000", None), ("No", None), ("Resi", None), ("12", None), ("1328162", None),
+          ("POD2026", None), ("", None)]
+_bad = [(tok, st, R2.state_of(tok) or None) for tok, st in _cases if (R2.state_of(tok) or None) != st]
+check("Tahap 2: klasifikasi resi (%d kasus)" % len(_cases), not _bad, str(_bad))
+check("Tahap 2: saran perbaikan hanya usulan", R2.classify("JY22816236O2")["suggest"] == "JY2281623602" and
+      R2.classify("JY-2281623672")["suggest"] == "JY2281623672" and R2.classify("JY228162367?")["suggest"] == "")
+_r = R2.parse_text("JY2281623672\nJY2281623673, JY2281623674;JY2281623675\tJY2281623676 \"JY2281623677\" 'JY2281623678'")
+check("Tahap 2: tujuh pemisah (Enter, spasi, koma, titik koma, tab, tanda petik)",
+      [e["resi"] for e in _r["items"]] == ["JY22816236%02d" % i for i in range(72, 79)], str(len(_r["items"])))
+_r = R2.parse_text("JY2281623672 JY2281623672 jy2281623672\nJY2281623672")
+check("Tahap 2: ganda dibuang, satu tersisa", len(_r["items"]) == 1 and _r["dups"] == 3 and _r["items"][0]["n"] == 4)
+check("Tahap 2: dua resi menyatu dipecah", [e["resi"] for e in R2.parse_text("JY2281623672JY2281623673")["items"]] ==
+      ["JY2281623672", "JY2281623673"])
+check("Tahap 2: 11 angka tidak dipecah", [e["state"] for e in R2.parse_text("JY22816236721")["items"]] == ["tidak_valid"])
+check("Tahap 2: awalan terpisah spasi disambung hanya bila terdaftar",
+      [e["resi"] for e in R2.parse_text("JY 2281623672")["items"]] == ["JY2281623672"] and
+      [e["resi"] for e in R2.parse_text("No 1328162367")["items"]] == ["1328162367"])
+check("Tahap 2: daftar bernomor dan kalimat", [e["resi"] for e in R2.parse_text("1. JY2281623672\n2. 1328162367\nResi: JY2281623673, ya")["items"]] ==
+      ["JY2281623672", "1328162367", "JY2281623673"])
+_big = R2.parse_text("\n".join("JY%010d" % (2281000000 + i) for i in range(1000)))
+check("Tahap 2: 1.000 resi terbaca", len(_big["items"]) == 1000 and R2.count_states(_big["items"])["valid"] == 1000)
+R2.set_cfg({"mode": R2.MODE_STRICT, "letters": ["JY"], "digits": ["13"]})
+check("Tahap 2: mode awalan diatur -> awalan lain tidak valid",
+      R2.classify("JZ2281623672")["code"] == "prefix_letters" and R2.classify("1428162367")["code"] == "prefix_digits" and
+      R2.state_of("JY2281623672") == "valid")
+R2.set_cfg(R2.default_cfg())
+check("Tahap 2: semua resi valid juga lolos aturan lama (check/find_all)",
+      all(R2.check(e["resi"])[0] and R2.find_all(e["resi"]) == [e["resi"]] for e in _big["items"][:50]))
+# berkas
+import openpyxl as _ox2
+_dd = tempfile.mkdtemp()
+_wb2 = _ox2.Workbook(); _ws2 = _wb2.active
+_ws2.append(["No", "Nama", "Resi"])
+for _i, _v in enumerate(["JY2281623672", 1328162367, 1328162368.0, "JY2281623672", "JY22816236", "JY 2281623673"], 1):
+    _ws2.append([_i, "Budi", _v])
+_xp2 = os.path.join(_dd, "r.xlsx"); _wb2.save(_xp2)
+_rf = R2.read_resi_file(_xp2)
+check("Tahap 2: Excel: kolom resi terdeteksi (C), angka dan spasi dirapikan",
+      _rf["column"] == "C" and [e["resi"] for e in _rf["items"]] ==
+      ["JY2281623672", "1328162367", "1328162368", "JY22816236", "JY2281623673"] and _rf["dups"] == 1, str(_rf["column"]))
+_cp = os.path.join(_dd, "c.csv"); open(_cp, "w", encoding="utf-8").write("Resi;Nama\nJY2281623672;A\nJY2281623673;B\n")
+check("Tahap 2: CSV titik koma", len(R2.read_resi_file(_cp)["items"]) == 2)
+_tp = os.path.join(_dd, "t.txt"); open(_tp, "w", encoding="utf-8").write("JY2281623672\r\nJY2281623673\r\n")
+check("Tahap 2: TXT", len(R2.read_resi_file(_tp)["items"]) == 2)
+_xl = os.path.join(_dd, "old.xls"); open(_xl, "wb").write(b"x")
+try:
+    R2.read_resi_file(_xl); _xls_ok = False
+except ValueError as _e2:
+    _xls_ok = str(_e2) == "xls"
+check("Tahap 2: .xls lama ditolak dengan sandi 'xls'", _xls_ok)
+# daftar tersimpan dan riwayat pusat
+_db2 = core.DB(os.path.join(tempfile.mkdtemp(), "m4l.db"))
+_A = L2.ActiveList(_db2)
+_A.create("Uji", R2.parse_text("JY2281623672 JY2281623673 JY22816236 JY2281?23672 081234567890"), L2.SRC_MANUAL)
+_S = _A.summary()
+check("Tahap 2: ringkasan daftar", (_S["total"], _S["valid"], _S["tidak_valid"], _S["tidak_lengkap"], _S["tidak_terbaca"]) == (5, 2, 1, 1, 1), str(_S))
+_ad = _A.add_text("JY2281623673, JY2281623680\n1328162367")
+check("Tahap 2: tambah ke daftar (2 baru, 1 sudah ada)", (_ad["added"], _ad["existed"]) == (2, 1))
+_db2.set("JY2281623672", 1, "x", core.BERHASIL, "")
+_db2.set("1328162367", 2, "x", core.BELUM, "")
+_A.refresh()
+check("Tahap 2: yang BERHASIL dilewati, BELUM bukan riwayat",
+      _A.is_done("JY2281623672") and "1328162367" not in _A.hist and "1328162367" in _A.ready() and "JY2281623672" not in _A.ready(), str(_A.ready()))
+_ed = _A.edit("JY22816236", "JY2281623690")
+check("Tahap 2: ubah resi (tetap di posisi, jadi valid)", _ed["ok"] and [i["resi"] for i in _A.items].index("JY2281623690") == 2)
+_ed = _A.edit("JY2281?23672", "JY2281623673")
+check("Tahap 2: ubah jadi resi yang sudah ada -> digabung", _ed["ok"] and _ed["merged"])
+check("Tahap 2: buang yang bermasalah", _A.remove_problems() == 1 and _A.summary()["problems"] == 0)
+check("Tahap 2: hapus terpilih", _A.remove(["JY2281623673", "TIDAKADA"]) == 1)
+_lid2 = L2.create_list(_db2, "", R2.parse_text("1328162368 1328162369")["items"], L2.SRC_EXCEL)
+_ls = L2.all_lists(_db2)
+check("Tahap 2: daftar tersimpan (2 daftar, nama bawaan Excel)", len(_ls) == 2 and any(x["nama"].startswith("Excel ") for x in _ls), str(_ls))
+_B = L2.ActiveList(_db2, _lid2)
+R2.set_cfg({"mode": R2.MODE_STRICT, "letters": ["JY"], "digits": ["12"]}); _B.refresh()
+_strict_bad = all(i["state"] == "tidak_valid" for i in _B.items)
+R2.set_cfg(R2.default_cfg()); _B.refresh()
+check("Tahap 2: aturan Format Resi yang berubah langsung berlaku pada daftar tersimpan",
+      _strict_bad and all(i["state"] == "valid" for i in _B.items))
+check("Tahap 2: ganti nama dan hapus daftar", _B.rename("B baru") and L2.list_info(_db2, _lid2)["nama"] == "B baru" and
+      (_B.delete() or True) and L2.list_info(_db2, _lid2) is None and len(L2.all_lists(_db2)) == 1)
+_xo = L2.export_xlsx(_A.items, _A.hist, tempfile.mkdtemp(), _A.name)
+_wbx = _ox2.load_workbook(_xo)
+check("Tahap 2: ekspor daftar Excel (2 lembar)", _wbx.sheetnames == ["Ringkasan", "Daftar"] and _wbx["Daftar"].max_row == len(_A.items) + 1)
+# terjemahan
+_pre = ("m4l_", "m4w_", "m4s_")
+_nk = [k for k in i18n.STR["id"] if k.startswith(_pre)]
+check("Tahap 2: kunci terjemahan Daftar Resi ada (%d)" % len(_nk), len(_nk) >= 100)
+_miss = [(lg, k) for lg in ("en", "zh") for k in _nk if not i18n.STR[lg].get(k, "").strip()]
+check("Tahap 2: tiga bahasa lengkap", not _miss, str(_miss[:5]))
+_ph = [k for k in _nk if len({len(_re2.findall(r"%[sd]", i18n.STR[lg][k])) for lg in ("id", "en", "zh")}) != 1]
+check("Tahap 2: jumlah %-penampung sama di tiga bahasa", not _ph, str(_ph))
+check("Tahap 2: setiap kode alasan resi punya terjemahan", all("m4w_" + c in i18n.STR["id"] for c in R2.WHY_ID if c != "ok"))
+check("Tahap 2: keadaan resi punya label", all("m4l_s_" + st in i18n.STR["id"] for st in R2.STATES))
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)

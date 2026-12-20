@@ -94,9 +94,11 @@ class App(tk.Tk):
                           "jeda": float(self.cfg.get("pod_jeda", 3.0))}
         self.print_state = {"items": [], "busy": False, "stop": threading.Event(), "last": "",
                             "excel": self.cfg.get("print_excel", ""), "jeda": float(self.cfg.get("print_jeda", 1.0))}
+        _m4_lid = self.cfg.get("m4_list_id", 0)
         self.m4_state = {"items": [], "thread": None, "stop": threading.Event(), "last": "", "q": queue.Queue(),
                          "folder": self.cfg.get("m4_folder", ""), "filter": 0, "gen": 0,
-                         "workers": min(max(int(self.cfg.get("m4_workers", 2) or 2), 1), 3)}
+                         "workers": min(max(int(self.cfg.get("m4_workers", 2) or 2), 1), 3),
+                         "sec": self.cfg.get("m4_sec", "list"), "list_id": _m4_lid if isinstance(_m4_lid, int) else 0}
         self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
         self.last_bot_tab = self.tab
         v = self.cfg.get("view") or {}
@@ -142,7 +144,8 @@ class App(tk.Tk):
                          "tab": self.last_bot_tab, "view": self.view, "pod_group": self.pod_group, "pod_excel": self.pod_state["excel"],
                          "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
                          "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"],
-                         "m4_folder": self.m4_state["folder"], "m4_workers": self.m4_state["workers"]})
+                         "m4_folder": self.m4_state["folder"], "m4_workers": self.m4_state["workers"],
+                         "m4_sec": self.m4_state.get("sec", "list"), "m4_list_id": self.m4_state.get("list_id", 0)})
         try:
             json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception:

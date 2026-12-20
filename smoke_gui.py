@@ -245,6 +245,10 @@ try:
     check("Menu 4: tidak sibuk saat awal", not a.any_busy())
     a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "tab_podretur")
     m4 = a.menu4_tab
+    check("Menu 4: dua bagian (Daftar Resi, Uji Akurasi)", set(m4.sec_btns) == {"list", "uji"} and m4.list_sec is not None)
+    shot(a, "tab_podretur_daftar")
+    m4.show_section("uji"); a.update(); time.sleep(0.3); a.update()
+    check("Menu 4: bagian Uji Akurasi terlihat", m4.tv.winfo_ismapped() and not m4.list_sec.tv.winfo_ismapped())
     _root = tempfile.mkdtemp()
     for _sub in ("TOLAK", "TIDAK_BISA_DIHUBUNGI"):
         os.makedirs(os.path.join(_root, _sub))
@@ -332,11 +336,157 @@ try:
     a.kill_bots_quiet()
     check("Menu 4: Matikan Bot mengirim sinyal berhenti", m4.st["stop"].is_set())
     m4.st["stop"].clear()
+    # ---------- Menu 4: Tahap 2, Daftar Resi (Excel + Input Resi Manual + Daftar Tersimpan) ----------
+    import json as _json4
+    import core as _core4
+    import m4_list as L4
+    import ui_menu4_list as UL4
+    import openpyxl as _ox4
+    _ask0, _yn0, _warn0 = dlg_b.simpledialog.askstring, dlg_b.messagebox.askyesno, dlg_b.messagebox.showwarning
+    try:
+        m4.show_section("list"); a.update(); time.sleep(0.4); a.update()
+        sec = m4.list_sec
+        check("Daftar Resi: bagian terlihat, Uji Akurasi tersembunyi", sec.tv.winfo_ismapped() and not m4.f_uji.winfo_ismapped())
+        check("Daftar Resi: awalnya kosong", len(sec.tv.get_children()) == 0 and sec.act.id is None)
+        shot(a, "m4_daftar_kosong")
+        # --- Excel: hanya kolom resi dibaca; ganda dibuang; 4 keadaan
+        _d4 = tempfile.mkdtemp()
+        _wb4 = _ox4.Workbook(); _ws4 = _wb4.active
+        _ws4.append(["No. Waybill", "Alasan"])
+        for _r4 in ("JY2281623672", "JY2281623673", "1328162367", "JY22816236", "JY2281623672", "JY2281?23672"):
+            _ws4.append([_r4, "x"])
+        _xp4 = os.path.join(_d4, "resi_uji.xlsx"); _wb4.save(_xp4)
+        UL4.filedialog.askopenfilename = lambda *a_, **k_: _xp4
+        sec.pick_excel(); a.update()
+        check("Daftar Resi: Excel dibaca (5 baris, 1 ganda dibuang)", len(sec.tv.get_children()) == 5, str(len(sec.tv.get_children())))
+        check("Daftar Resi: daftar aktif bernama sesuai berkas", sec.act.name.startswith("resi_uji "), sec.act.name)
+        _cv4 = [v.cget("text") for v in sec.cards.vals]
+        check("Daftar Resi: kartu angka (5 total, 3 valid, 2 bermasalah, 0 berhasil)", _cv4 == ["5", "3", "2", "0"], str(_cv4))
+        _st4 = str(sec.status.cget("text"))
+        check("Daftar Resi: status Excel tampil", "kolom A" in _st4 and "5 resi" in _st4 and "1 ganda" in _st4, _st4[:120])
+        _vals4 = [sec.tv.item(i)["values"] for i in sec.tv.get_children()]
+        check("Daftar Resi: keadaan tiap baris", [str(v[2]) for v in _vals4] ==
+              ["Valid", "Valid", "Valid", "Tidak lengkap", "Tidak terbaca"], str([v[2] for v in _vals4]))
+        check("Daftar Resi: keterangan alasan terisi", "Kurang 2 angka" in str(_vals4[3][3]) and "tidak terbaca" in str(_vals4[4][3]),
+              str([v[3] for v in _vals4]))
+        sec.cbf.current(3); sec.on_filter(); a.update()
+        check("Daftar Resi: filter Tidak lengkap -> 1 baris", len(sec.tv.get_children()) == 1)
+        sec.cbf.current(0); sec.on_filter(); a.update()
+        check("Daftar Resi: filter Semua -> 5 baris", len(sec.tv.get_children()) == 5)
+        # --- riwayat database pusat: BERHASIL dilewati
+        a.db.set("JY2281623672", 1, "x", _core4.BERHASIL, "")
+        sec.act.refresh(); sec.refresh_all(); a.update()
+        _vals4 = [sec.tv.item(i)["values"] for i in sec.tv.get_children()]
+        check("Daftar Resi: riwayat BERHASIL tampil", "dilewati" in str(_vals4[0][4]), str(_vals4[0]))
+        _cv4 = [v.cget("text") for v in sec.cards.vals]
+        check("Daftar Resi: kartu 'sudah berhasil' = 1", _cv4[3] == "1", str(_cv4))
+        check("Daftar Resi: siap proses = 2 (valid tanpa yang berhasil)", len(sec.act.ready()) == 2, str(sec.act.ready()))
+        shot(a, "m4_daftar_isi")
+        # --- Input Resi Manual
+        sec.open_manual(); a.update()
+        md = sec._manual
+        check("Daftar Resi: Input Resi Manual terbuka", md is not None and bool(md.dlg.winfo_exists()))
+        md.txt.insert("1.0", 'JY2281623680, JY2281623681;1328162368 "JY2281623682"\tJY2281623680 JY22816 xx')
+        md.parse(); a.update()
+        check("Daftar Resi: pratinjau manual (5 baris, 1 ganda, 1 diabaikan)",
+              len(md.tv.get_children()) == 5 and md.res["dups"] == 1 and md.res["ignored"] == 1,
+              "%d %s" % (len(md.tv.get_children()), {k: md.res[k] for k in ("dups", "ignored")}))
+        check("Daftar Resi: hitungan manual tampil", "5 resi" in str(md.lbl.cget("text")), str(md.lbl.cget("text")))
+        shot(md.dlg, "m4_manual")
+        md.tidy(); a.update()
+        check("Daftar Resi: Rapikan = satu resi per baris", md.text().strip().splitlines()[0] == "JY2281623680" and len(md.text().strip().splitlines()) == 5)
+        md.drop_bad(); a.update()
+        check("Daftar Resi: Buang yang Bermasalah", len(md.text().strip().splitlines()) == 4 and "JY22816" not in md.text().split())
+        md.v_name.set("Uji manual")
+        md.save_new(); a.update()
+        check("Daftar Resi: simpan sebagai daftar baru", sec.act.name == "Uji manual" and len(sec.act.items) == 4, "%s %d" % (sec.act.name, len(sec.act.items)))
+        check("Daftar Resi: kotak manual tertutup", not md.dlg.winfo_exists())
+        check("Daftar Resi: daftar baru tampil di tabel", len(sec.tv.get_children()) == 4)
+        sec.open_manual(); a.update(); md = sec._manual
+        md.txt.insert("1.0", "JY2281623690 JY2281623680"); md.parse()
+        md.append(); a.update()
+        check("Daftar Resi: tambah ke daftar aktif (1 baru, 1 sudah ada)", len(sec.act.items) == 5 and "sudah ada" in str(sec.status.cget("text")),
+              "%d %s" % (len(sec.act.items), sec.status.cget("text")))
+        # lebih dari 1.000 ditolak
+        _warn4 = []
+        dlg_b.messagebox.showwarning = lambda *a_, **k_: _warn4.append(a_)
+        sec.open_manual(); a.update(); md = sec._manual
+        md.txt.insert("1.0", "\n".join("JY%010d" % (2282000000 + i) for i in range(1001))); md.parse(); a.update()
+        _n4 = len(L4.all_lists(a.db))
+        md.save_new(); a.update()
+        check("Daftar Resi: lebih dari 1.000 resi ditolak", len(_warn4) == 1 and len(L4.all_lists(a.db)) == _n4 and bool(md.dlg.winfo_exists()))
+        md.close(); a.update()
+        dlg_b.messagebox.showwarning = _warn0
+        # tepat 1.000 resi diterima
+        sec.open_manual(); a.update(); md = sec._manual
+        md.txt.insert("1.0", "\n".join("JY%010d" % (2283000000 + i) for i in range(1000))); md.parse(); a.update()
+        md.v_name.set("Seribu"); md.save_new(); a.update()
+        check("Daftar Resi: tepat 1.000 resi tersimpan dan tampil", sec.act.name == "Seribu" and len(sec.tv.get_children()) == 1000)
+        # kembali ke daftar manual 5 resi
+        sec.open_saved(); a.update(); sv = sec._saved
+        check("Daftar Resi: Daftar Tersimpan memuat 3 daftar", len(sv.tv.get_children()) == 3, str(len(sv.tv.get_children())))
+        shot(sv.dlg, "m4_tersimpan")
+        _pick4 = [i for i, x in sv.rows.items() if x["nama"] == "Uji manual"][0]
+        sv.tv.selection_set(_pick4); sv.open(); a.update()
+        check("Daftar Resi: buka daftar tersimpan", sec.act.name == "Uji manual" and len(sec.tv.get_children()) == 5)
+        check("Daftar Resi: Daftar Tersimpan tertutup setelah buka", not sv.dlg.winfo_exists())
+        # --- ubah dan hapus
+        dlg_b.simpledialog.askstring = lambda *a_, **k_: "JY2281623699"
+        _iid4 = sec.tv.get_children()[1]; _old4 = sec._iid[_iid4]
+        sec.tv.selection_set(_iid4); sec.edit_selected(); a.update()
+        _rs4 = [i["resi"] for i in sec.act.items]
+        check("Daftar Resi: ubah resi", "JY2281623699" in _rs4 and _old4 not in _rs4 and _rs4.index("JY2281623699") == 1, str(_rs4))
+        dlg_b.messagebox.askyesno = lambda *a_, **k_: True
+        _n5 = len(sec.act.items)
+        sec.tv.selection_set(sec.tv.get_children()[:2]); sec.delete_selected(); a.update()
+        check("Daftar Resi: hapus terpilih (2 baris)", len(sec.act.items) == _n5 - 2 and len(sec.tv.get_children()) == _n5 - 2)
+        sec.act.add_text("JY22816236"); sec.refresh_all()
+        check("Daftar Resi: resi bermasalah ikut tercatat", sec.act.summary()["problems"] == 1)
+        sec.delete_problems(); a.update()
+        check("Daftar Resi: hapus yang bermasalah", sec.act.summary()["problems"] == 0)
+        # --- ganti nama dan hapus daftar tersimpan
+        sec.open_saved(); a.update(); sv = sec._saved
+        dlg_b.simpledialog.askstring = lambda *a_, **k_: "Nama Baru"
+        sv.tv.selection_set([i for i, x in sv.rows.items() if x["nama"] == "Seribu"][0]); sv.rename(); a.update()
+        check("Daftar Resi: ganti nama daftar", any(x["nama"] == "Nama Baru" for x in L4.all_lists(a.db)))
+        sv.tv.selection_set([i for i, x in sv.rows.items() if x["nama"] == "Nama Baru"][0]); sv.delete(); a.update()
+        check("Daftar Resi: hapus daftar tersimpan", [x["nama"] for x in L4.all_lists(a.db)].count("Nama Baru") == 0 and len(L4.all_lists(a.db)) == 2)
+        sv.close(); a.update()
+        # --- ingat daftar aktif di config
+        a.save_cfg()
+        _cfg4 = _json4.load(open(_core4.CONFIG_PATH, encoding="utf-8"))
+        check("Daftar Resi: daftar aktif dan bagian diingat di config", _cfg4.get("m4_list_id") == sec.act.id and _cfg4.get("m4_sec") == "list",
+              str((_cfg4.get("m4_list_id"), _cfg4.get("m4_sec"))))
+        # --- ekspor Excel
+        UL4.filedialog.askdirectory = lambda *a_, **k_: _d4
+        modal("m4l_ekspor", lambda: sec.export())
+        _xo4 = [f for f in os.listdir(_d4) if f.startswith("DAFTAR_RESI_") and f.endswith(".xlsx")]
+        check("Daftar Resi: ekspor Excel dibuat", len(_xo4) == 1, str(_xo4))
+        # --- tombol kartu/tombol tersembunyi juga berlaku di bagian ini
+        a.toggle_view("cards"); a.update()
+        check("Daftar Resi: kartu tersembunyi", not sec.cards.winfo_manager())
+        a.toggle_view("btns"); a.update()
+        check("Daftar Resi: tombol tersembunyi", not sec._r1.winfo_manager())
+        a.toggle_view("cards"); a.toggle_view("btns"); a.update()
+        check("Daftar Resi: kartu dan tombol kembali", bool(sec.cards.winfo_manager()) and bool(sec._r1.winfo_manager()))
+        # --- kosongkan daftar
+        sec.clear_list(); a.update()
+        check("Daftar Resi: kosongkan daftar", len(sec.act.items) == 0 and len(sec.tv.get_children()) == 0 and sec.act.id is not None)
+        # buka lagi daftar 4 resi agar uji ganti bahasa/tema membawa isi
+        sec.open_list([x["id"] for x in L4.all_lists(a.db) if x["nama"].startswith("resi_uji")][0]); a.update()
+        check("Daftar Resi: buka daftar Excel lagi (5 resi)", len(sec.tv.get_children()) == 5)
+    finally:
+        dlg_b.simpledialog.askstring, dlg_b.messagebox.askyesno, dlg_b.messagebox.showwarning = _ask0, _yn0, _warn0
+    m4.show_section("uji"); a.update(); time.sleep(0.3); a.update()
+    check("Menu 4: kembali ke bagian Uji Akurasi", m4.tv.winfo_ismapped() and not sec.tv.winfo_ismapped() and a.m4_state["sec"] == "uji")
     # bahasa Inggris dan Mandarin
     for _lg, _nm in (("en", "POD → Return"), ("zh", "POD → 退件")):
         a.v_lang.set(_lg); a.change_lang(); a.update(); a.show_tab("podretur"); a.update()
         check("Menu 4: nama tab (%s)" % _lg, a.tab_name("podretur") == _nm, a.tab_name("podretur"))
         check("Menu 4: hasil bertahan saat ganti bahasa (%s)" % _lg, len(a.menu4_tab.tv.get_children()) == 6)
+        check("Daftar Resi: isi bertahan saat ganti bahasa (%s)" % _lg, a.menu4_tab.list_sec is not None and
+              len(a.menu4_tab.list_sec.tv.get_children()) == 5, str(len(a.menu4_tab.list_sec.tv.get_children())))
+        a.menu4_tab.show_section("list"); a.update(); shot(a, "m4_daftar_" + _lg); a.menu4_tab.show_section("uji"); a.update()
         shot(a, "m4_" + _lg)
     a.v_lang.set("id"); a.change_lang(); a.update()
 
@@ -345,6 +495,9 @@ try:
     for key in ("retur", "pod"):
         a.show_tab(key); a.update(); time.sleep(0.4); a.update(); shot(a, "terang_" + key)
     a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "terang_podretur")
+    a.menu4_tab.show_section("list"); a.update(); time.sleep(0.3); a.update(); shot(a, "terang_m4_daftar")
+    check("Daftar Resi: isi bertahan saat ganti tema", len(a.menu4_tab.list_sec.tv.get_children()) == 5)
+    a.menu4_tab.show_section("uji"); a.update()
     check("Menu 4: hasil bertahan saat ganti tema", len(a.menu4_tab.tv.get_children()) == 6 and
           all(i["decision"] for i in a.menu4_tab.st["items"]))
     a.show_tab("tutorial"); a.update(); shot(a, "terang_tutorial")

@@ -19,10 +19,17 @@ import retry_ui
 import ui_b
 import uitools
 import widgets_b
-from anim import AnimButton
+from anim import AnimButton, TabButton
 from i18n import t
 
+try:                      # bagian Daftar Resi (Tahap 2): kegagalan memuatnya tidak boleh merusak tab lain
+    import ui_menu4_list
+    _LIST_ERR = None
+except Exception as _e_list:
+    ui_menu4_list, _LIST_ERR = None, _e_list
+
 KEY = "podretur"
+SECTIONS = (("list", "m4s_list"), ("uji", "m4s_uji"))     # bagian tab: Daftar Resi (Tahap 2) dan Uji Akurasi (Tahap 1)
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
 COL_W = (44, 200, 100, 100, 100, 140, 55)
@@ -30,6 +37,18 @@ FILTERS = (("m4_f_all", None), ("m4_f_bad", M.SALAH), ("m4_f_chk", M.PERIKSA), (
 SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
 PUMP_MS = 150
 PUMP_MAX = 60
+
+
+def _log_error(exc):
+    """Catat galat bagian Daftar Resi di error.log (folder data), tanpa kotak pesan."""
+    try:
+        import traceback
+        import core
+        with open(os.path.join(core.DATA_DIR, "error.log"), "a", encoding="utf-8") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + "Menu 4 Daftar Resi\n" +
+                    "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)) + "\n")
+    except Exception:
+        pass
 
 
 def dec_text(d):
@@ -54,12 +73,56 @@ class Menu4Tab:
             M.ensure_table(app.db)
         except Exception:
             pass
+        self.build_sections()
         self.build()
+        self.build_list_section()
+        self.show_section(self.st.get("sec", "list"), save=False)
         if self.st["folder"] and not self.st["items"]:
             self.load_folder(self.st["folder"], quiet=True)
         self.refresh_all()
         if self.running() or not self.st["q"].empty():
             self.app.after(PUMP_MS, self._pump, self.gen)
+
+    # ---------------------------------------------------------------- bagian tab (Daftar Resi | Uji Akurasi)
+    def build_sections(self):
+        """Dua bagian dalam satu tab ungu. Panel Uji Akurasi lama dipasang apa adanya di bingkai f_uji."""
+        pal, fam = self.app.pal(KEY), self.app.font_family
+        bar = tk.Frame(self.page, bg=pal["bg"])
+        bar.pack(fill="x", padx=10, pady=(6, 0))
+        self.sec_btns = {}
+        for key, tk_ in SECTIONS:
+            b = TabButton(bar, t(tk_), lambda k=key: self.show_section(k), pal, False, font=(fam, 11, "bold"))
+            b.pack(side="left", padx=(0, 6))
+            self.sec_btns[key] = b
+        self.f_list = ttk.Frame(self.page)
+        self.f_uji = ttk.Frame(self.page)
+
+    def build_list_section(self):
+        """Bagian Daftar Resi. Bila gagal dibangun, hanya bagian ini yang kosong; tab lain dan Uji Akurasi tetap jalan."""
+        self.list_sec = None
+        try:
+            if ui_menu4_list is None:
+                raise _LIST_ERR or RuntimeError("ui_menu4_list")
+            self.list_sec = ui_menu4_list.ListSection(self.app, self.f_list)
+        except Exception as e:
+            _log_error(e)
+            for w in self.f_list.winfo_children():
+                w.destroy()
+            ttk.Label(self.f_list, text=t("m4l_error", "%s: %s" % (type(e).__name__, str(e)[:160])),
+                      wraplength=700, justify="left", padding=16).pack(fill="x")
+
+    def show_section(self, sec, save=True):
+        if sec not in dict(SECTIONS):
+            sec = "list"
+        self.st["sec"] = sec
+        for k, b in self.sec_btns.items():
+            b.active = (k == sec)
+            b.configure(bg=b._bg(False), fg=b._fg())
+        self.f_list.pack_forget()
+        self.f_uji.pack_forget()
+        (self.f_list if sec == "list" else self.f_uji).pack(fill="both", expand=True)
+        if save:
+            self.app.save_cfg()
 
     # ---------------------------------------------------------------- tampilan
     def btn(self, parent, text, cmd, kind="normal"):
@@ -71,7 +134,7 @@ class Menu4Tab:
         return b
 
     def build(self):
-        pg, pal, fam = self.page, self.app.pal(KEY), self.app.font_family
+        pg, pal, fam = self.f_uji, self.app.pal(KEY), self.app.font_family
         self.cards = ui_b.StatCards(pg, pal, (t("m4_c_total"), t("m4_c_ok"), t("m4_c_bad"), t("m4_c_chk")), fam)
         self.cards.pack(fill="x", padx=10, pady=(6, 4))
         hint = ttk.Label(pg, text=t("m4_hint"), style="Hint.TLabel", wraplength=700, justify="left",
