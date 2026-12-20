@@ -246,6 +246,9 @@ try:
     a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "tab_podretur")
     m4 = a.menu4_tab
     check("Menu 4: dua bagian (Daftar Resi, Uji Akurasi)", set(m4.sec_btns) == {"list", "uji"} and m4.list_sec is not None)
+    _row = m4.sec_btns["list"].master
+    check("Menu 4: tombol bagian ada di baris judul (hemat tinggi)",
+          any(c.winfo_class() == "Label" and "POD" in str(c.cget("text")) for c in _row.winfo_children()))
     shot(a, "tab_podretur_daftar")
     m4.show_section("uji"); a.update(); time.sleep(0.3); a.update()
     check("Menu 4: bagian Uji Akurasi terlihat", m4.tv.winfo_ismapped() and not m4.list_sec.tv.winfo_ismapped())
@@ -260,6 +263,7 @@ try:
     m4.st["folder"] = _root
     m4.load_folder(_root); a.update()
     check("Menu 4: folder uji terbaca (6 foto di tabel)", len(m4.tv.get_children()) == 6, str(len(m4.tv.get_children())))
+    check("Menu 4: tabel Uji Akurasi muat minimal satu baris penuh", m4.tv.winfo_height() >= 80, str(m4.tv.winfo_height()))
     shot(a, "m4_folder")
     # geser batas kolom Berkas dengan mouse
     a.update(); time.sleep(0.3); a.update()
@@ -348,6 +352,7 @@ try:
         sec = m4.list_sec
         check("Daftar Resi: bagian terlihat, Uji Akurasi tersembunyi", sec.tv.winfo_ismapped() and not m4.f_uji.winfo_ismapped())
         check("Daftar Resi: awalnya kosong", len(sec.tv.get_children()) == 0 and sec.act.id is None)
+        check("Daftar Resi: tabel muat minimal satu baris penuh", sec.tv.winfo_height() >= 80, str(sec.tv.winfo_height()))
         shot(a, "m4_daftar_kosong")
         # --- Excel: hanya kolom resi dibaca; ganda dibuang; 4 keadaan
         _d4 = tempfile.mkdtemp()

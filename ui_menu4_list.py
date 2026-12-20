@@ -25,7 +25,7 @@ from ui_extra import _card, _tree
 KEY = "podretur"
 COLS = ("n", "resi", "state", "why", "hist")
 COL_KEYS = ("m4l_col_no", "m4l_col_resi", "m4l_col_state", "m4l_col_why", "m4l_col_hist")
-COL_W = (50, 170, 120, 340, 170)
+COL_W = (46, 140, 100, 250, 175)     # jumlah 711: muat di jendela terkecil; kolom Keterangan melebar bila ada ruang
 FILTERS = (L.F_ALL,) + R.STATES + (L.F_DONE,)
 FILTER_KEYS = ("m4l_f_all", "m4l_s_valid", "m4l_s_tidak_valid", "m4l_s_tidak_lengkap", "m4l_s_tidak_terbaca", "m4l_f_done")
 SHOW_MAX = L.MAX_MANUAL + 1      # tabel pratinjau Input Resi Manual cukup sampai di atas batas
@@ -145,7 +145,7 @@ class ListSection:
         self.tv.configure(yscrollcommand=sb.set)
         for c, k, w in zip(COLS, COL_KEYS, COL_W):
             self.tv.heading(c, text=t(k), anchor="w")
-            self.tv.column(c, width=w, anchor="w")
+            self.tv.column(c, width=w, minwidth=40, anchor="w", stretch=(c == "why"))
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         for tag, col in tag_colors(pal).items():

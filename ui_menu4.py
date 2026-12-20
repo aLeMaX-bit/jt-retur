@@ -84,15 +84,31 @@ class Menu4Tab:
             self.app.after(PUMP_MS, self._pump, self.gen)
 
     # ---------------------------------------------------------------- bagian tab (Daftar Resi | Uji Akurasi)
+    def _banner_row(self):
+        """Baris judul halaman (☰, judul, Kartu, Tombol) yang dibuat app.banner() tepat sebelum tab ini."""
+        try:
+            for w in self.page.winfo_children():
+                if isinstance(w, tk.Frame) and any(isinstance(c, tk.Label) for c in w.winfo_children()):
+                    return w
+        except Exception:
+            pass
+        return None
+
     def build_sections(self):
-        """Dua bagian dalam satu tab ungu. Panel Uji Akurasi lama dipasang apa adanya di bingkai f_uji."""
+        """Dua bagian dalam satu tab ungu. Panel Uji Akurasi lama dipasang apa adanya di bingkai f_uji.
+        Tombol pemilih bagian dipasang di baris judul (hemat tinggi: tabel Uji Akurasi tidak jadi lebih pendek)."""
         pal, fam = self.app.pal(KEY), self.app.font_family
-        bar = tk.Frame(self.page, bg=pal["bg"])
-        bar.pack(fill="x", padx=10, pady=(6, 0))
+        row = self._banner_row()
+        if row is not None:
+            host, first_pad, pady = row, (18, 0), 5
+        else:   # cadangan: baris sendiri di atas isi tab
+            host, first_pad, pady = tk.Frame(self.page, bg=pal["bg"]), (0, 0), 9
+            host.pack(fill="x", padx=10, pady=(6, 0))
         self.sec_btns = {}
-        for key, tk_ in SECTIONS:
-            b = TabButton(bar, t(tk_), lambda k=key: self.show_section(k), pal, False, font=(fam, 11, "bold"))
-            b.pack(side="left", padx=(0, 6))
+        for i, (key, tk_) in enumerate(SECTIONS):
+            b = TabButton(host, t(tk_), lambda k=key: self.show_section(k), pal, False, font=(fam, 10, "bold"))
+            b.configure(padx=16, pady=pady)
+            b.pack(side="left", padx=first_pad if i == 0 else (6, 0))
             self.sec_btns[key] = b
         self.f_list = ttk.Frame(self.page)
         self.f_uji = ttk.Frame(self.page)
