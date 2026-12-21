@@ -245,7 +245,9 @@ try:
     check("Menu 4: tidak sibuk saat awal", not a.any_busy())
     a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "tab_podretur")
     m4 = a.menu4_tab
-    check("Menu 4: dua bagian (Daftar Resi, Uji Akurasi)", set(m4.sec_btns) == {"list", "uji"} and m4.list_sec is not None)
+    check("Menu 4: empat bagian (Daftar Resi, Proses, Daftar Periksa, Uji Akurasi)",
+          set(m4.sec_btns) == {"list", "run", "check", "uji"} and m4.list_sec is not None and m4.run_sec is not None and
+          m4.check_sec is not None)
     _row = m4.sec_btns["list"].master
     check("Menu 4: tombol bagian ada di baris judul (hemat tinggi)",
           any(c.winfo_class() == "Label" and "POD" in str(c.cget("text")) for c in _row.winfo_children()))
@@ -482,6 +484,307 @@ try:
         check("Daftar Resi: buka daftar Excel lagi (5 resi)", len(sec.tv.get_children()) == 5)
     finally:
         dlg_b.simpledialog.askstring, dlg_b.messagebox.askyesno, dlg_b.messagebox.showwarning = _ask0, _yn0, _warn0
+    # ---------- Menu 4: Tahap 2, Proses dari folder foto + Daftar Periksa (bot JMS tiruan, foto tiruan) ----------
+    import threading as _thr
+    import cv2 as _cv5
+    import m4_ctl as CTL5
+    import m4_run as RUN5
+    import resi as _R5
+    import ui_menu4_run as UR5
+    import podvision as PV5
+
+    class FW:
+        """Bot Registrasi Retur tiruan: perintah jalan di utas sendiri, hasil per resi bisa diatur."""
+
+        def __init__(self):
+            self.script, self.calls, self.gate, self.page_ok = {}, [], None, True
+            self.in_call = _thr.Event()
+            self.cleared = 0
+
+        def submit(self, fn):
+            _thr.Thread(target=fn, daemon=True).start()
+
+        def clear_queue(self):
+            self.cleared += 1
+            return 0
+
+        def diagnose(self):
+            d = {"Judul": "JMS", "URL": "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManageAdd"}
+            for k in ("waybill", "search", "clear", "reason", "attach_area", "save_new"):
+                d[k] = "TERDETEKSI" if self.page_ok else "TIDAK DITEMUKAN"
+            return d
+
+        def online(self):
+            return True
+
+        def wait_online(self, log):
+            return True
+
+        def settle_popups(self, secs=3.0):
+            return 0
+
+        def process_awb(self, job, factor, log):
+            self.calls.append((job["awb"], job["dropdown"], os.path.basename(job["photo"])))
+            self.in_call.set()
+            if self.gate is not None:
+                self.gate.wait(60)
+            v = self.script.get(job["awb"], (_core4.BERHASIL, "1: Permintaan Berhasil"))
+            time.sleep(0.05)
+            return v[0], v[1], 1.0
+
+    def _wait(cond, timeout=150):
+        t_ = time.time()
+        while time.time() - t_ < timeout:
+            a.update()
+            if cond():
+                return True
+            time.sleep(0.08)
+        return False
+
+    _yn1, _inf1, _wrn1 = dlg_b.messagebox.askyesno, dlg_b.messagebox.showinfo, dlg_b.messagebox.showwarning
+    _fd1, _of1, _w1, _pv1 = UR5.filedialog.askdirectory, UR5.open_file, a.worker, PV5.analyse_file
+    _msg5 = {"yn": [], "info": [], "warn": []}
+    _ans5 = []
+
+    def _yn(*a_, **k_):
+        _msg5["yn"].append(a_)
+        return _ans5.pop(0) if _ans5 else True
+
+    dlg_b.messagebox.askyesno = _yn
+    dlg_b.messagebox.showinfo = lambda *a_, **k_: (_msg5["info"].append(a_), "ok")[1]
+    dlg_b.messagebox.showwarning = lambda *a_, **k_: (_msg5["warn"].append(a_), "ok")[1]
+    _prev_lid = sec.act.id
+    try:
+        _fw = FW()
+        a.worker = _fw
+        RS = ["JY23456789%02d" % i for i in range(1, 8)]
+        _pf = tempfile.mkdtemp()
+        _cv5.imwrite(os.path.join(_pf, RS[0] + ".jpg"), PV5._synthetic_chat(True))          # foto tiruan sungguhan (mesin nyata)
+        for _r in (RS[1], RS[2], RS[3], RS[5], RS[6]):
+            open(os.path.join(_pf, _r + ".jpg"), "wb").write(b"foto-" + _r.encode())      # RS[4] sengaja tanpa foto
+        _real_an = PV5.analyse_file
+        _canned = {RS[1]: PV5.TOLAK, RS[2]: PV5.TIDAK, RS[3]: PV5.PERIKSA, RS[5]: PV5.TOLAK, RS[6]: PV5.TOLAK}
+
+        def _an5(path, cancel=None, ink_t=None, resi=None):
+            if resi == RS[0]:
+                return _real_an(path, cancel, resi=resi)
+            return {"decision": _canned[resi], "evidence": "balasan" if _canned[resi] == PV5.TOLAK else "sepi", "secs": 0.2}
+
+        PV5.analyse_file = _an5
+        sec.act.create("Proses uji", _R5.parse_text(" ".join(RS)), L4.SRC_MANUAL)
+        sec.persist(); sec.refresh_all()
+        m4.show_section("run"); a.update(); time.sleep(0.3); a.update()
+        run, chk, ctl = m4.run_sec, m4.check_sec, CTL5.get(a)
+        check("Proses: bagian terlihat, bagian lain tersembunyi", run.tv.winfo_ismapped() and not sec.tv.winfo_ismapped() and
+              not m4.f_uji.winfo_ismapped() and not chk.tv.winfo_ismapped() and a.m4_state["sec"] == "run")
+        check("Proses: empat tombol bagian muat di baris judul (tidak menimpa tombol kanan)", all(b.winfo_ismapped() for b in m4.sec_btns.values()))
+        _rowf = m4.sec_btns["list"].master
+        _rights = [c.winfo_rootx() for c in _rowf.winfo_children() if c.winfo_ismapped() and c.pack_info().get("side") == "right"]
+        _lastb = m4.sec_btns["uji"]
+        check("Proses: tombol bagian terakhir berakhir sebelum tombol kanan baris judul", not _rights or
+              _lastb.winfo_rootx() + _lastb.winfo_width() <= min(_rights) + 2,
+              "akhir=%s kanan=%s" % (_lastb.winfo_rootx() + _lastb.winfo_width(), min(_rights) if _rights else None))
+        check("Proses: tabel muat minimal satu baris penuh", run.tv.winfo_height() >= 80, str(run.tv.winfo_height()))
+        check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"))
+        check("Proses: kartu awal (7 total, 0 berhasil, 0 gagal, 7 belum selesai)", [v.cget("text") for v in run.cards.vals] == ["7", "0", "0", "7"],
+              str([v.cget("text") for v in run.cards.vals]))
+        shot(a, "m4_proses_awal")
+        # tanpa folder: Mulai Proses ditolak dengan pesan
+        _n0 = len(_msg5["info"])
+        run.start_all(); a.update()
+        check("Proses: tanpa folder foto, Mulai Proses ditolak dengan pesan", len(_msg5["info"]) == _n0 + 1 and "Folder Foto" in str(_msg5["info"][-1]) and not ctl.busy(),
+              str(_msg5["info"][-1:]))
+        # pilih folder
+        UR5.filedialog.askdirectory = lambda *a_, **k_: _pf
+        run.pick_folder(); a.update()
+        check("Proses: folder dipilih dan diingat di config", a.m4_state["pod_folder"] == _pf and
+              _json4.load(open(_core4.CONFIG_PATH, encoding="utf-8")).get("m4_pod_folder") == _pf)
+        check("Proses: rencana dibaca (1 foto hilang), tabel pusat belum diubah", [i["state"] for i in ctl.items].count(RUN5.FOTO_HILANG) == 1 and
+              a.db.get(RS[4]) is None, str([i["state"] for i in ctl.items]))
+        check("Proses: baris foto hilang diberi label", "Foto tidak ditemukan" in str(run.tv.item(RS[4])["values"][4]), str(run.tv.item(RS[4])["values"]))
+        # ---- Mulai Proses: analisis (satu foto sungguhan) lalu daftar; resi ke-6 hasilnya tidak jelas -> berhenti
+        _fw.script[RS[1]] = (_core4.TIDAK_BISA, "Informasi paket tidak muncul")
+        _fw.script[RS[5]] = (_core4.PERIKSA, "Hasil simpan tidak jelas")
+        _ans5[:] = [False, True]                        # "uji 5 pertama?" -> Tidak; "mulai?" -> Ya
+        _t0 = time.time()
+        run.start_all(); a.update()
+        check("Proses: Mulai Proses menjalankan fase analisis dan bot lain terhitung sibuk", ctl.busy() and a.any_busy())
+        check("Proses: dua pertanyaan konfirmasi (uji dulu, mulai)", len(_msg5["yn"]) >= 2 and "5 resi pertama" in str(_msg5["yn"][-2]), str(_msg5["yn"][-2:]))
+        check("Proses: proses selesai", _wait(lambda: not ctl.busy() and not a.any_busy() and ctl.q.empty()), ctl.last)
+        print("Proses: seluruh proses (analisis + daftar) %.1f detik" % (time.time() - _t0), flush=True)
+        _by = {i["awb"]: i for i in ctl.items}
+        check("Proses: foto sungguhan berbalasan -> TOLAK -> terdaftar BERHASIL", _by[RS[0]]["decision"] == PV5.TOLAK and _by[RS[0]]["state"] == RUN5.BERHASIL,
+              str((_by[RS[0]]["decision"], _by[RS[0]]["evidence"], _by[RS[0]]["state"])))
+        check("Proses: hasil per resi", [_by[r]["state"] for r in RS] == [RUN5.BERHASIL, RUN5.TIDAK_BISA, RUN5.PERIKSA, RUN5.PERIKSA, RUN5.FOTO_HILANG,
+                                                                         RUN5.CEK_JMS, RUN5.SIAP], str([_by[r]["state"] for r in RS]))
+        check("Proses: bot hanya menyentuh resi yang siap, urut, berhenti di yang tidak jelas",
+              [c[0] for c in _fw.calls] == [RS[0], RS[1], RS[5]] and all(c[1] == "Penerima Menolak Menerima Paket" for c in _fw.calls) and
+              _fw.calls[0][2] == RS[0] + ".jpg", str(_fw.calls))
+        check("Proses: tabel pusat: BERHASIL hanya untuk yang dilaporkan bot", a.db.get(RS[0])[0] == _core4.BERHASIL and a.db.get(RS[1])[0] == _core4.TIDAK_BISA and
+              a.db.get(RS[5])[0] == _core4.PERIKSA and a.db.get(RS[4])[0] == _core4.FOTO_HILANG and a.db.get(RS[6]) is None and a.db.get(RS[2]) is None)
+        check("Proses: hasil tidak jelas memunculkan peringatan", len(_msg5["warn"]) == 1 and "JMS" in str(_msg5["warn"][-1]), str(_msg5["warn"][-1:]))
+        check("Proses: tanda 'sedang berjalan' dibersihkan", a.running is False and not a.any_busy())
+        _vals = {r: run.tv.item(r)["values"] for r in RS}
+        check("Proses: label keadaan di tabel", [str(_vals[r][4]) for r in RS] == ["BERHASIL", "Tidak dapat registrasi retur", "Menunggu admin",
+              "Menunggu admin", "Foto tidak ditemukan", "Periksa di JMS", "Siap didaftarkan"], str([_vals[r][4] for r in RS]))
+        check("Proses: alasan JMS tampil untuk yang siap", str(_vals[RS[6]][3]) == "Penerima Menolak Menerima Paket" and str(_vals[RS[2]][3]) == "")
+        check("Proses: kartu (7 total, 1 berhasil, 3 gagal/periksa, 3 belum selesai)", [v.cget("text") for v in run.cards.vals] == ["7", "1", "3", "3"],
+              str([v.cget("text") for v in run.cards.vals]))
+        check("Proses: ringkasan tampil", "7 resi" in str(run.sum.cget("text")) and "1 berhasil" in str(run.sum.cget("text")), str(run.sum.cget("text")))
+        shot(a, "m4_proses_selesai")
+        run.cbf.current(3); run.on_filter(); a.update()
+        check("Proses: filter Gagal/perlu periksa -> 3 baris", len(run.tv.get_children()) == 3, str(len(run.tv.get_children())))
+        run.cbf.current(0); run.on_filter(); a.update()
+        # ---- Daftar Periksa
+        m4.show_section("check"); a.update(); time.sleep(0.3); a.update()
+        check("Daftar Periksa: bagian terlihat", chk.tv.winfo_ismapped() and not run.tv.winfo_ismapped() and a.m4_state["sec"] == "check")
+        check("Daftar Periksa: tabel muat minimal satu baris penuh", chk.tv.winfo_height() >= 80, str(chk.tv.winfo_height()))
+        check("Daftar Periksa: dua resi menunggu (TIDAK dan PERIKSA)", list(chk.tv.get_children()) == [RS[2], RS[3]], str(chk.tv.get_children()))
+        _cv = [v.cget("text") for v in chk.cards.vals]
+        check("Daftar Periksa: kartu (2 menunggu, 0 dipilih, 0 koreksi, 0 konfirmasi)", _cv == ["2", "0", "0", "0"], str(_cv))
+        _rv = [chk.tv.item(r)["values"] for r in (RS[2], RS[3])]
+        check("Daftar Periksa: usulan bot hanya untuk yang TIDAK", str(_rv[0][3]) == "Penerima Tidak Dapat Dihubungi" and str(_rv[1][3]) == "", str(_rv))
+        check("Daftar Periksa: 11 pilihan alasan seperti dropdown JMS", len(chk.cbr._values) == 11, str(len(chk.cbr._values)))
+        shot(a, "m4_periksa_awal")
+        # tanpa memilih baris atau alasan: pesan
+        chk.apply_reason(); a.update()
+        check("Daftar Periksa: tanpa pilihan baris -> pesan", "Pilih resi" in str(chk.status.cget("text")), str(chk.status.cget("text")))
+        chk.tv.selection_set(RS[3]); chk.apply_reason(); a.update()
+        check("Daftar Periksa: tanpa alasan terpilih -> pesan", "Pilih alasan" in str(chk.status.cget("text")), str(chk.status.cget("text")))
+        # pakai usulan bot untuk resi TIDAK; alasan manual untuk resi PERIKSA
+        chk.tv.selection_set(RS[2]); chk.accept(); a.update()
+        check("Daftar Periksa: pakai usulan bot (resi TIDAK)", _by[RS[2]]["state"] == RUN5.ALASAN and _by[RS[2]]["reason"] == "Penerima Tidak Dapat Dihubungi" and
+              _by[RS[2]]["agree"] == 1 and "1 resi" in str(chk.status.cget("text")), str(chk.status.cget("text")))
+        chk.tv.selection_set(RS[3]); chk.accept(); a.update()
+        check("Daftar Periksa: bot tanpa usulan tidak dipaksa (0 diterima, 1 dilewati)", _by[RS[3]]["state"] == RUN5.PERIKSA and "1 dilewati" in str(chk.status.cget("text")),
+              str(chk.status.cget("text")))
+        chk.cbr.set("Alamat Tidak Dapat Ditemukan"); chk.tv.selection_set(RS[3]); chk.apply_reason(); a.update()
+        check("Daftar Periksa: alasan admin untuk resi PERIKSA", _by[RS[3]]["state"] == RUN5.ALASAN and _by[RS[3]]["reason"] == "Alamat Tidak Dapat Ditemukan" and
+              _by[RS[3]]["by_admin"] == 1 and _by[RS[3]]["agree"] is None)
+        check("Daftar Periksa: tabel memuat pilihan", str(chk.tv.item(RS[3])["values"][4]) == "Alamat Tidak Dapat Ditemukan", str(chk.tv.item(RS[3])["values"]))
+        _cv = [v.cget("text") for v in chk.cards.vals]
+        check("Daftar Periksa: kartu (0 menunggu, 2 dipilih, 0 koreksi, 1 konfirmasi)", _cv == ["0", "2", "0", "1"], str(_cv))
+        check("Daftar Periksa: bukti akurasi tampil", "1 dikonfirmasi" in str(chk.sum.cget("text")) and "299" in str(chk.sum.cget("text")), str(chk.sum.cget("text")))
+        chk.tv.selection_set(RS[3]); chk.undo(); a.update()
+        check("Daftar Periksa: batalkan pilihan", _by[RS[3]]["state"] == RUN5.PERIKSA and _by[RS[3]]["reason"] == "")
+        chk.cbr.set("Alamat Tidak Dapat Ditemukan"); chk.tv.selection_set(RS[3]); chk.apply_reason(); a.update()
+        # Buka Foto
+        _opened = []
+        UR5.open_file = lambda p_: _opened.append(p_)
+        chk.tv.selection_set(RS[2]); chk.open_selected(); a.update()
+        check("Daftar Periksa: Buka Foto membuka foto resi yang benar", _opened == [os.path.join(_pf, RS[2] + ".jpg")], str(_opened))
+        shot(a, "m4_periksa_dipilih")
+        # ---- Daftarkan yang siap: dikunci selama berjalan, hasil BERHASIL
+        _fw.calls.clear(); _fw.in_call.clear()
+        _fw.gate = _thr.Event()
+        _ans5[:] = [False, True]
+        chk.register(); a.update()
+        check("Daftar Periksa: pendaftaran jalan di utas bot", _wait(lambda: _fw.in_call.is_set(), 60), str(_fw.calls))
+        check("Daftar Periksa: selama mendaftar, penanda berjalan menyala dan bot lain sibuk", a.running is True and a.any_busy() and not ctl.can_edit())
+        _say5, _say0 = [], chk.say
+        chk.say = lambda m_: (_say5.append(m_), _say0(m_))
+        chk.tv.selection_set(RS[3]); chk.undo(); a.update()
+        chk.say = _say0
+        check("Daftar Periksa: pilihan tidak bisa diubah saat mendaftar (dikunci)", _by[RS[3]]["state"] == RUN5.ALASAN and
+              any("Sedang mendaftarkan" in str(m_) for m_ in _say5), str(_say5))
+        _n_w = len(_msg5["info"])
+        run.start_all(); a.update()
+        check("Proses: Mulai Proses saat proses lain berjalan ditolak (bukan dobel)", len(_msg5["info"]) == _n_w + 1 and "berjalan" in str(_msg5["info"][-1]) and len(_fw.calls) == 1,
+              str(_msg5["info"][-1:]))
+        shot(a, "m4_periksa_berjalan")
+        _fw.gate.set()
+        check("Daftar Periksa: pendaftaran selesai", _wait(lambda: not ctl.busy() and not a.any_busy()), ctl.last)
+        check("Daftar Periksa: yang dipilih admin dan yang siap didaftarkan dengan alasan benar", sorted(_fw.calls) == sorted([
+              (RS[2], "Penerima Tidak Dapat Dihubungi", RS[2] + ".jpg"), (RS[3], "Alamat Tidak Dapat Ditemukan", RS[3] + ".jpg"),
+              (RS[6], "Penerima Menolak Menerima Paket", RS[6] + ".jpg")]), str(_fw.calls))
+        check("Daftar Periksa: semuanya BERHASIL di tabel pusat dan daftar menjadi kosong", all(a.db.get(r)[0] == _core4.BERHASIL for r in (RS[0], RS[2], RS[3], RS[6])) and
+              len(chk.tv.get_children()) == 0 and "Tidak ada resi" in str(chk.sum.cget("text")), str(chk.sum.cget("text")))
+        # ---- Ulangi yang Gagal (TIDAK DAPAT REGISTRASI RETUR + PERLU PEMERIKSAAN)
+        m4.show_section("run"); a.update()
+        _fw.calls.clear(); _fw.script.clear(); _fw.gate = None
+        _ans5[:] = [True, False, True]                  # peringatan PERIKSA -> Ya; uji 5 pertama -> Tidak; mulai -> Ya
+        run.retry_failed(); a.update()
+        check("Proses: Ulangi yang Gagal memperingatkan soal PERLU PEMERIKSAAN", any("Tetap ulangi" in str(x) or "SUDAH tersimpan" in str(x) for x in _msg5["yn"][-4:]), str(_msg5["yn"][-3:]))
+        check("Proses: yang gagal diulang sampai selesai", _wait(lambda: not ctl.busy() and not a.any_busy()) and sorted(c[0] for c in _fw.calls) == sorted([RS[1], RS[5]]),
+              str(_fw.calls))
+        _by = {i["awb"]: i for i in ctl.items}
+        check("Proses: hasil akhir: semua BERHASIL kecuali yang tanpa foto", [_by[r]["state"] for r in RS] == [RUN5.BERHASIL] * 4 + [RUN5.FOTO_HILANG] + [RUN5.BERHASIL] * 2,
+              str([_by[r]["state"] for r in RS]))
+        check("Proses: kartu akhir (7 total, 6 berhasil, 1 gagal, 0 belum selesai)", [v.cget("text") for v in run.cards.vals] == ["7", "6", "1", "0"], str([v.cget("text") for v in run.cards.vals]))
+        # tidak ada yang tersisa: Mulai Proses lagi memberi tahu, tidak mendaftar ganda
+        _fw.calls.clear(); _n_i = len(_msg5["info"])
+        run.start_all(); a.update()
+        check("Proses: Mulai Proses lagi -> 'tidak ada yang perlu dikerjakan', tidak ada pendaftaran ganda", len(_msg5["info"]) == _n_i + 1 and not _fw.calls and not ctl.busy(),
+              str(_msg5["info"][-1:]))
+        # ---- halaman JMS belum siap: tidak ada resi disentuh, lalu pulih
+        ctl.items[1]["state"] = RUN5.TIDAK_BISA
+        RUN5.save_row(a.db, ctl.items[1])
+        a.db.set(RS[1], 2, "Penerima Menolak Menerima Paket", _core4.TIDAK_BISA, "dibuat ulang untuk uji")
+        _fw.page_ok = False
+        _fw.calls.clear()
+        _ans5[:] = [False, True]
+        _nw = len(_msg5["warn"])
+        run.retry_failed(); a.update()
+        check("Proses: halaman Registrasi Retur tidak terdeteksi -> peringatan dan tidak ada resi disentuh",
+              _wait(lambda: not ctl.busy() and not a.any_busy()) and not _fw.calls and len(_msg5["warn"]) == _nw + 1 and "tidak terdeteksi" in str(_msg5["warn"][-1]),
+              str(_msg5["warn"][-1:]))
+        check("Proses: setelah pra-pemeriksaan gagal, resi tetap siap (bukan BERHASIL, bukan gagal)", ctl.items[1]["state"] == RUN5.SIAP and
+              a.db.get(RS[1])[0] == _core4.BELUM and a.running is False)
+        _fw.page_ok = True
+        _ans5[:] = [False, True]
+        run.start_all(); a.update()
+        check("Proses: halaman pulih -> Mulai Proses mendaftarkan resi yang tersisa", _wait(lambda: not ctl.busy() and not a.any_busy()) and
+              [c[0] for c in _fw.calls] == [RS[1]] and a.db.get(RS[1])[0] == _core4.BERHASIL, str(_fw.calls))
+        # ---- laporan Excel
+        _outd5 = tempfile.mkdtemp()
+        UR5.filedialog.askdirectory = lambda *a_, **k_: _outd5
+        run.export(); a.update()
+        _xl5 = [f for f in os.listdir(_outd5) if f.startswith("LAPORAN_PROSES_") and f.endswith(".xlsx")]
+        check("Proses: laporan Excel dibuat", len(_xl5) == 1, str(_xl5))
+        if _xl5:
+            _wb5 = _ox4.load_workbook(os.path.join(_outd5, _xl5[0]))
+            check("Proses: laporan memuat 7 baris resi", _wb5.sheetnames == ["Ringkasan", "Detail"] and _wb5["Detail"].max_row == 8, str(_wb5["Detail"].max_row))
+        # ---- Matikan Bot
+        a.kill_bots(); a.update()
+        check("Proses: Matikan Bot mengirim sinyal berhenti ke proses ini", a.m4_state["pstop"].is_set() and _fw.cleared >= 1)
+        a.m4_state["pstop"].clear()
+        # ---- ganti daftar aktif: rencana ikut berganti tanpa menulis tabel pusat
+        sec.open_list(_prev_lid); a.update()
+        m4.show_section("run"); a.update()
+        check("Proses: daftar aktif diganti -> tabel mengikuti (5 resi), tabel pusat tidak ditulis",
+              len(run.tv.get_children()) == 5 and a.db.get("JY2281623673") is None, str(len(run.tv.get_children())))
+        # ---- ganti bahasa dan tema: isi dan keadaan bertahan, tombol bagian tetap muat
+        sec.open_list([x["id"] for x in L4.all_lists(a.db) if x["nama"] == "Proses uji"][0]); a.update()
+        for _lg in ("en", "zh", "id"):
+            a.v_lang.set(_lg); a.change_lang(); a.update(); a.show_tab("podretur"); a.update()
+            m4 = a.menu4_tab
+            m4.show_section("run"); a.update(); time.sleep(0.3); a.update()
+            _rowf = m4.sec_btns["list"].master
+            _rights = [c.winfo_rootx() for c in _rowf.winfo_children() if c.winfo_ismapped() and c.pack_info().get("side") == "right"]
+            _lastb = m4.sec_btns["uji"]
+            check("Proses (%s): tombol bagian muat di baris judul" % _lg, not _rights or _lastb.winfo_rootx() + _lastb.winfo_width() <= min(_rights) + 2,
+                  "akhir=%s kanan=%s" % (_lastb.winfo_rootx() + _lastb.winfo_width(), min(_rights) if _rights else None))
+            check("Proses (%s): isi bertahan (7 baris, 6 berhasil)" % _lg, len(m4.run_sec.tv.get_children()) == 7 and
+                  [v.cget("text") for v in m4.run_sec.cards.vals][:2] == ["7", "6"], str([v.cget("text") for v in m4.run_sec.cards.vals]))
+            check("Proses (%s): tabel muat minimal satu baris penuh" % _lg, m4.run_sec.tv.winfo_height() >= 80, str(m4.run_sec.tv.winfo_height()))
+            if _lg != "id":
+                shot(a, "m4_proses_" + _lg)
+            m4.show_section("check"); a.update(); time.sleep(0.3); a.update()
+            check("Daftar Periksa (%s): tabel muat minimal satu baris penuh" % _lg, m4.check_sec.tv.winfo_height() >= 80, str(m4.check_sec.tv.winfo_height()))
+            if _lg == "zh":
+                shot(a, "m4_periksa_" + _lg)
+        a.theme = "light"; a.build_all(); a.update(); a.show_tab("podretur"); a.update()
+        for _sx in ("run", "check"):
+            a.menu4_tab.show_section(_sx); a.update(); time.sleep(0.3); a.update(); shot(a, "terang_m4_" + _sx)
+        check("Proses: isi bertahan saat ganti tema", len(a.menu4_tab.run_sec.tv.get_children()) == 7)
+        a.theme = "dark"; a.build_all(); a.update(); a.show_tab("podretur"); a.update()
+        m4 = a.menu4_tab
+        # kembalikan daftar aktif semula supaya uji berikutnya (bahasa/tema Daftar Resi) tetap sah
+        m4.list_sec.open_list(_prev_lid); a.update()
+        sec = m4.list_sec
+    finally:
+        dlg_b.messagebox.askyesno, dlg_b.messagebox.showinfo, dlg_b.messagebox.showwarning = _yn1, _inf1, _wrn1
+        UR5.filedialog.askdirectory, UR5.open_file, a.worker, PV5.analyse_file = _fd1, _of1, _w1, _pv1
     m4.show_section("uji"); a.update(); time.sleep(0.3); a.update()
     check("Menu 4: kembali ke bagian Uji Akurasi", m4.tv.winfo_ismapped() and not sec.tv.winfo_ismapped() and a.m4_state["sec"] == "uji")
     # bahasa Inggris dan Mandarin

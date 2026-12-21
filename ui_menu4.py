@@ -27,9 +27,15 @@ try:                      # bagian Daftar Resi (Tahap 2): kegagalan memuatnya ti
     _LIST_ERR = None
 except Exception as _e_list:
     ui_menu4_list, _LIST_ERR = None, _e_list
+try:                      # bagian Proses dan Daftar Periksa (Tahap 2): sama, terpisah dan terjaga
+    import ui_menu4_run
+    _RUN_ERR = None
+except Exception as _e_run:
+    ui_menu4_run, _RUN_ERR = None, _e_run
 
 KEY = "podretur"
-SECTIONS = (("list", "m4s_list"), ("uji", "m4s_uji"))     # bagian tab: Daftar Resi (Tahap 2) dan Uji Akurasi (Tahap 1)
+SECTIONS = (("list", "m4s_list"), ("run", "m4s_run"), ("check", "m4s_check"), ("uji", "m4s_uji"))
+# bagian tab: Daftar Resi, Proses, Daftar Periksa (Tahap 2) dan Uji Akurasi (Tahap 1)
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
 COL_W = (44, 200, 100, 100, 100, 140, 55)
@@ -76,6 +82,7 @@ class Menu4Tab:
         self.build_sections()
         self.build()
         self.build_list_section()
+        self.build_run_sections()
         self.show_section(self.st.get("sec", "list"), save=False)
         if self.st["folder"] and not self.st["items"]:
             self.load_folder(self.st["folder"], quiet=True)
@@ -107,10 +114,12 @@ class Menu4Tab:
         self.sec_btns = {}
         for i, (key, tk_) in enumerate(SECTIONS):
             b = TabButton(host, t(tk_), lambda k=key: self.show_section(k), pal, False, font=(fam, 10, "bold"))
-            b.configure(padx=16, pady=pady)
-            b.pack(side="left", padx=first_pad if i == 0 else (6, 0))
+            b.configure(padx=12, pady=pady)
+            b.pack(side="left", padx=first_pad if i == 0 else (4, 0))
             self.sec_btns[key] = b
         self.f_list = ttk.Frame(self.page)
+        self.f_run = ttk.Frame(self.page)
+        self.f_check = ttk.Frame(self.page)
         self.f_uji = ttk.Frame(self.page)
 
     def build_list_section(self):
@@ -127,6 +136,22 @@ class Menu4Tab:
             ttk.Label(self.f_list, text=t("m4l_error", "%s: %s" % (type(e).__name__, str(e)[:160])),
                       wraplength=700, justify="left", padding=16).pack(fill="x")
 
+    def build_run_sections(self):
+        """Bagian Proses dan Daftar Periksa. Masing-masing dijaga: bila gagal dibangun, hanya bagian itu yang kosong."""
+        self.run_sec = self.check_sec = None
+        for name, frame, cls, key in (("run_sec", self.f_run, "RunSection", "m4r_error"),
+                                      ("check_sec", self.f_check, "CheckSection", "m4r_error_ck")):
+            try:
+                if ui_menu4_run is None:
+                    raise _RUN_ERR or RuntimeError("ui_menu4_run")
+                setattr(self, name, getattr(ui_menu4_run, cls)(self.app, frame))
+            except Exception as e:
+                _log_error(e)
+                for w in frame.winfo_children():
+                    w.destroy()
+                ttk.Label(frame, text=t(key, "%s: %s" % (type(e).__name__, str(e)[:160])),
+                          wraplength=700, justify="left", padding=16).pack(fill="x")
+
     def show_section(self, sec, save=True):
         if sec not in dict(SECTIONS):
             sec = "list"
@@ -134,9 +159,16 @@ class Menu4Tab:
         for k, b in self.sec_btns.items():
             b.active = (k == sec)
             b.configure(bg=b._bg(False), fg=b._fg())
-        self.f_list.pack_forget()
-        self.f_uji.pack_forget()
-        (self.f_list if sec == "list" else self.f_uji).pack(fill="both", expand=True)
+        frames = {"list": self.f_list, "run": self.f_run, "check": self.f_check, "uji": self.f_uji}
+        for f in frames.values():
+            f.pack_forget()
+        frames[sec].pack(fill="both", expand=True)
+        sub = {"run": self.run_sec, "check": self.check_sec}.get(sec)
+        if sub is not None:
+            try:
+                sub.on_show()
+            except Exception as e:
+                _log_error(e)
         if save:
             self.app.save_cfg()
 

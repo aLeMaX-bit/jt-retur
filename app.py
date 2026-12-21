@@ -98,7 +98,9 @@ class App(tk.Tk):
         self.m4_state = {"items": [], "thread": None, "stop": threading.Event(), "last": "", "q": queue.Queue(),
                          "folder": self.cfg.get("m4_folder", ""), "filter": 0, "gen": 0,
                          "workers": min(max(int(self.cfg.get("m4_workers", 2) or 2), 1), 3),
-                         "sec": self.cfg.get("m4_sec", "list"), "list_id": _m4_lid if isinstance(_m4_lid, int) else 0}
+                         "sec": self.cfg.get("m4_sec", "list"), "list_id": _m4_lid if isinstance(_m4_lid, int) else 0,
+                         "pod_folder": self.cfg.get("m4_pod_folder", ""), "pstop": threading.Event(),
+                         "ppause": threading.Event(), "rctl": None}
         self.tab = self.cfg.get("tab") if self.cfg.get("tab") in uitools.TABS else "retur"
         self.last_bot_tab = self.tab
         v = self.cfg.get("view") or {}
@@ -145,7 +147,8 @@ class App(tk.Tk):
                          "pod_folder": self.pod_state["folder"], "pod_jeda": self.pod_state["jeda"],
                          "print_excel": self.print_state["excel"], "print_jeda": self.print_state["jeda"],
                          "m4_folder": self.m4_state["folder"], "m4_workers": self.m4_state["workers"],
-                         "m4_sec": self.m4_state.get("sec", "list"), "m4_list_id": self.m4_state.get("list_id", 0)})
+                         "m4_sec": self.m4_state.get("sec", "list"), "m4_list_id": self.m4_state.get("list_id", 0),
+                         "m4_pod_folder": self.m4_state.get("pod_folder", "")})
         try:
             json.dump(self.cfg, open(core.CONFIG_PATH, "w", encoding="utf-8"), ensure_ascii=False)
         except Exception:
@@ -1092,6 +1095,21 @@ class App(tk.Tk):
         self.pod_state["stop"].set()
         self.print_state["stop"].set()
         self.m4_state["stop"].set()
+        self._kill_m4_run(False)
+
+    def _kill_m4_run(self, queue_cleared):
+        """Hentikan juga proses dari folder foto (Menu 4, Proses) bila sedang berjalan."""
+        self.m4_state["pstop"].set()
+        self.m4_state["ppause"].clear()
+        rc = self.m4_state.get("rctl")
+        if rc is not None:
+            try:
+                rc.on_kill(queue_cleared)
+            except Exception:
+                pass
+
+    def speed_factor(self):
+        return SPEED_FACTOR.get(self.speed_key, 1.0)
 
     def any_busy(self):
         pod = self.pod_state.get("thread")
@@ -1160,6 +1178,7 @@ class App(tk.Tk):
         self.pod_state["stop"].set()
         self.print_state["stop"].set()
         self.m4_state["stop"].set()
+        self._kill_m4_run(True)
         self.log(t("kill_done"))
         try:
             messagebox.showinfo(t("kill_bot"), t("kill_done"))
