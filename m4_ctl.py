@@ -75,6 +75,10 @@ class RunCtl:
                 self.automation = automation
             except Exception:
                 self.automation = None
+        try:
+            RUN.ensure_table(app.db)           # tabel m4_proses harus ada sebelum bagian Proses/Daftar Periksa dibuka
+        except Exception as e:
+            log_error(e, "Menu 4 Proses (tabel)")
         self.items = []
         self.sig = None
         self.q = queue.Queue()

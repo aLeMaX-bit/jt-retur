@@ -1,25 +1,49 @@
 """Uji asap GUI di Windows (dijalankan oleh GitHub Actions): membuka aplikasi sungguhan, berpindah tab,
 membuka dialog, menguji salin per sel, mengambil tangkapan layar (dicetak sebagai base64 ke log)."""
-import base64, io, os, sys, tempfile, time, traceback
+import base64, faulthandler, io, os, sys, tempfile, threading, time, traceback
 
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from PIL import ImageGrab  # noqa: E402
 
 FAILS = []
+_HB = [time.time()]            # detak kemajuan: diperbarui oleh setiap check() dan shot()
+
+
+def _watchdog():
+    """Bila tidak ada kemajuan 170 detik (biasanya kotak dialog yang tidak ditutup), cetak jejak semua utas lalu
+    hentikan uji dengan galat, supaya CI tidak menggantung berjam-jam dan penyebabnya terlihat di log."""
+    while True:
+        time.sleep(5)
+        if time.time() - _HB[0] > 170:
+            print("GAGAL WATCHDOG: tidak ada kemajuan 170 detik (kotak dialog menggantung?). Jejak semua utas:", flush=True)
+            try:
+                faulthandler.dump_traceback(file=sys.__stdout__, all_threads=True)
+            except Exception:
+                traceback.print_exc()
+            try:
+                sys.__stdout__.flush()
+            except Exception:
+                pass
+            os._exit(3)
+
+
+threading.Thread(target=_watchdog, daemon=True).start()
 
 
 def check(name, cond, extra=""):
+    _HB[0] = time.time()
     print(("OK   " if cond else "GAGAL"), name, extra, flush=True)
     if not cond:
         FAILS.append(name)
 
 
 def shot(win, name):
+    _HB[0] = time.time()
     try:
         win.update_idletasks(); win.update()
         win.lift(); win.attributes("-topmost", True); win.update()
-        import time; time.sleep(0.6); win.update()
+        time.sleep(0.6); win.update()
         x, y, w, h = win.winfo_rootx(), win.winfo_rooty(), win.winfo_width(), win.winfo_height()
         im = ImageGrab.grab(bbox=(x, y, x + w, y + h))
         buf = io.BytesIO(); im.save(buf, "PNG", optimize=True)
@@ -542,9 +566,12 @@ try:
         return False
 
     _yn1, _inf1, _wrn1 = dlg_b.messagebox.askyesno, dlg_b.messagebox.showinfo, dlg_b.messagebox.showwarning
+    _err1 = dlg_b.messagebox.showerror
     _fd1, _of1, _w1, _pv1 = UR5.filedialog.askdirectory, UR5.open_file, a.worker, PV5.analyse_file
-    _msg5 = {"yn": [], "info": [], "warn": []}
+    _msg5 = {"yn": [], "info": [], "warn": [], "err": []}
     _ans5 = []
+    _elog = os.path.join(_core4.DATA_DIR, "error.log")
+    _el0 = os.path.getsize(_elog) if os.path.exists(_elog) else 0
 
     def _yn(*a_, **k_):
         _msg5["yn"].append(a_)
@@ -553,6 +580,7 @@ try:
     dlg_b.messagebox.askyesno = _yn
     dlg_b.messagebox.showinfo = lambda *a_, **k_: (_msg5["info"].append(a_), "ok")[1]
     dlg_b.messagebox.showwarning = lambda *a_, **k_: (_msg5["warn"].append(a_), "ok")[1]
+    dlg_b.messagebox.showerror = lambda *a_, **k_: (_msg5["err"].append(a_), "ok")[1]     # kotak galat: dicatat, tidak menggantung
     _prev_lid = sec.act.id
     try:
         _fw = FW()
@@ -585,9 +613,13 @@ try:
               _lastb.winfo_rootx() + _lastb.winfo_width() <= min(_rights) + 2,
               "akhir=%s kanan=%s" % (_lastb.winfo_rootx() + _lastb.winfo_width(), min(_rights) if _rights else None))
         check("Proses: tabel muat minimal satu baris penuh", run.tv.winfo_height() >= 80, str(run.tv.winfo_height()))
-        check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"))
+        check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"),
+              "baris=%d folder=%r galat=%s" % (len(run.tv.get_children()), a.m4_state.get("pod_folder"), _msg5["err"][:1]))
         check("Proses: kartu awal (7 total, 0 berhasil, 0 gagal, 7 belum selesai)", [v.cget("text") for v in run.cards.vals] == ["7", "0", "0", "7"],
               str([v.cget("text") for v in run.cards.vals]))
+        check("Proses: sebelum folder dipilih, baris netral 'Menunggu folder foto' (bukan merah 'tidak ditemukan')",
+              str(run.tv.item(RS[0])["values"][4]) == "Menunggu folder foto" and "st_BARU" in run.tv.item(RS[0])["tags"] and
+              all(i["state"] == RUN5.FOTO_HILANG for i in ctl.items), str(run.tv.item(RS[0])["values"]))
         shot(a, "m4_proses_awal")
         # tanpa folder: Mulai Proses ditolak dengan pesan
         _n0 = len(_msg5["info"])
@@ -782,7 +814,21 @@ try:
         # kembalikan daftar aktif semula supaya uji berikutnya (bahasa/tema Daftar Resi) tetap sah
         m4.list_sec.open_list(_prev_lid); a.update()
         sec = m4.list_sec
+        # ---- selama seluruh pengujian bagian Proses/Daftar Periksa tidak boleh ada kotak galat atau galat baru di error.log
+        _el1 = ""
+        try:
+            if os.path.exists(_elog):
+                with open(_elog, "rb") as _fh:
+                    _fh.seek(_el0)
+                    _el1 = _fh.read().decode("utf-8", "replace")
+        except Exception as _ee:
+            _el1 = "gagal membaca error.log: %r" % (_ee,)
+        if _el1.strip():
+            print("error.log (baru selama uji Proses):\n" + _el1[:3000], flush=True)
+        check("Proses: tidak ada kotak galat dan tidak ada galat baru di error.log", not _msg5["err"] and not _el1.strip(),
+              str(_msg5["err"][:2]) + _el1[:300])
     finally:
+        dlg_b.messagebox.showerror = _err1
         dlg_b.messagebox.askyesno, dlg_b.messagebox.showinfo, dlg_b.messagebox.showwarning = _yn1, _inf1, _wrn1
         UR5.filedialog.askdirectory, UR5.open_file, a.worker, PV5.analyse_file = _fd1, _of1, _w1, _pv1
     m4.show_section("uji"); a.update(); time.sleep(0.3); a.update()

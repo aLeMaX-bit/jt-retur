@@ -433,7 +433,6 @@ import threading as _th5
 import m4_run as RUN
 
 _db5 = core.DB(os.path.join(tempfile.mkdtemp(), "run.db"))
-RUN.ensure_table(_db5)
 _f5 = tempfile.mkdtemp()
 _R = ["JY2281623672", "JY2281623673", "JY2281623674", "JY2281623675", "JY2281623676", "JY2281623677"]
 for _rr, _ext in ((_R[0], ".jpg"), (_R[1], ".jpeg"), (_R[2], ".jpg"), (_R[4], ".jpg"), (_R[5], ".jpg")):
@@ -458,6 +457,39 @@ _n5 = _c5b.execute("SELECT COUNT(*) FROM m4_proses").fetchone()[0]
 _a5 = _c5b.execute("SELECT status FROM awb WHERE awb=?", (_R[3],)).fetchone()
 _c5b.close()
 check("Proses: rencana tersimpan permanen (terlihat dari sambungan kedua)", _n5 == 6 and _a5 and _a5[0] == core.FOTO_HILANG, str((_n5, _a5)))
+
+
+# Kesalahan nyata yang ditemukan CI Windows: di aplikasi asli tidak ada yang membuat tabel m4_proses (uji lama membuatnya
+# sendiri sehingga tidak ketahuan). Sekarang setiap pintu masuk modul membuatnya sendiri; uji di bawah memakai basis data
+# BARU tanpa memanggil ensure_table.
+def _has_tbl(db_):
+    return db_.c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='m4_proses'").fetchone() is not None
+
+
+def _fresh_db():
+    return core.DB(os.path.join(tempfile.mkdtemp(), "baru.db"))
+
+
+_fd = _fresh_db()
+check("Proses: basis data baru memang belum punya tabel m4_proses", not _has_tbl(_fd))
+_fr_ok = {}
+for _nm, _fn in (("plan", lambda d: RUN.plan(d, ["JY2281623690"], _f5)),
+                 ("plan tanpa folder", lambda d: RUN.plan(d, ["JY2281623690"], "")),
+                 ("load_rows", lambda d: RUN.load_rows(d)),
+                 ("save_row", lambda d: RUN.save_row(d, RUN._blank("JY2281623690", 1))),
+                 ("delete_rows", lambda d: RUN.delete_rows(d, ["JY2281623690"])),
+                 ("accuracy", lambda d: RUN.accuracy(d))):
+    _d1 = _fresh_db()
+    try:
+        _fn(_d1)
+        _fr_ok[_nm] = _has_tbl(_d1)
+    except Exception as _e1:
+        _fr_ok[_nm] = "GALAT %r" % (_e1,)
+check("Proses: setiap pintu masuk modul membuat tabel m4_proses sendiri", all(v is True for v in _fr_ok.values()), str(_fr_ok))
+_d2 = _fresh_db()
+RUN.ensure_table(_d2)
+RUN.ensure_table(_d2)
+check("Proses: ensure_table aman dipanggil berulang", _has_tbl(_d2) and getattr(_d2, "_m4_proses_ok", False))
 
 _calls5 = []
 
@@ -583,7 +615,6 @@ check("Proses: pembaca foto tidak tersedia -> pesan 'fatal'", _mg and _mg[-1][0]
 
 # ---- Daftar Periksa: pilihan admin dan bukti akurasi
 _db6 = core.DB(os.path.join(tempfile.mkdtemp(), "run6.db"))
-RUN.ensure_table(_db6)
 _R6 = ["JY2281623681", "JY2281623682", "JY2281623683", "JY2281623684"]
 _f6 = tempfile.mkdtemp()
 for _rr in _R6:
@@ -669,7 +700,6 @@ def _reg(items, db, env, stop=None, pause=None, **kw):
 
 
 _db7 = core.DB(os.path.join(tempfile.mkdtemp(), "run7.db"))
-RUN.ensure_table(_db7)
 _A7 = ["JY2281623691", "JY2281623692", "JY2281623693"]
 _i7 = _mk(_db7, _A7, {_A7[1]: RUN.ALASAN})
 _i7[1]["reason"] = "Penerima Tidak Dapat Dihubungi"
@@ -801,7 +831,6 @@ if _av:
     _cv5.imwrite(os.path.join(_fr, "JY2345678901.jpg"), pv._synthetic_chat(True))
     open(os.path.join(_fr, "JY2345678902.jpg"), "wb").write(b"bukan gambar")
     _dbr = core.DB(os.path.join(tempfile.mkdtemp(), "runr.db"))
-    RUN.ensure_table(_dbr)
     _ir = RUN.plan(_dbr, ["JY2345678901", "JY2345678902"], _fr)
     _qr = _q5.Queue()
     RUN.analyse_items(_ir, _dbr, 2, _th5.Event(), _qr)
@@ -904,7 +933,6 @@ class _View:
 
 
 _db8 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl.db"))
-RUN.ensure_table(_db8)
 _f8 = tempfile.mkdtemp()
 _RS = ["JY2281623801", "JY2281623802", "JY2281623803", "JY2281623804", "JY2281623805"]
 for _rr in _RS[:4]:
@@ -923,6 +951,7 @@ _app8.m4_state["active"] = _L5.ActiveList(_db8)
 _app8.m4_state["active"].create("Uji", _R5.parse_text(" ".join(_RS + ["JY22816238"])), _L5.SRC_MANUAL)   # 5 valid + 1 tidak lengkap
 _app8.m4_state["pod_folder"] = _f8
 _ctl = CTL.RunCtl(_app8)
+check("pengendali Proses membuat tabel m4_proses sendiri", _has_tbl(_db8))
 _v8 = _View()
 _ctl.attach("t", _v8)
 _S8 = _ctl.prepare()
@@ -978,7 +1007,6 @@ check("Pengendali: tidak ada lagi yang menunggu, 'siap' kosong", not _ctl.checks
 
 # gagal pra-pemeriksaan: halaman tidak siap -> tidak ada resi disentuh
 _db9 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl9.db"))
-RUN.ensure_table(_db9)
 for _pg, _lab in ((False, "elemen halaman hilang"), (None, "browser belum dibuka")):
     _fw9 = _FWorker({}, page_ok=_pg)
     _app9 = _FApp(_db9, _fw9)
@@ -998,7 +1026,6 @@ for _pg, _lab in ((False, "elemen halaman hilang"), (None, "browser belum dibuka
 _fw10 = _FWorker({})
 _fw10.gate = _th5.Event()
 _db10 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl10.db"))
-RUN.ensure_table(_db10)
 _app10 = _FApp(_db10, _fw10)
 _app10.m4_state["active"] = _L5.ActiveList(_db10)
 _app10.m4_state["active"].create("U", _R5.parse_text(_RS[0] + " " + _RS[3]), _L5.SRC_MANUAL)
@@ -1018,7 +1045,6 @@ check("Pengendali: Hentikan -> resi kedua tidak disentuh, keadaannya tetap SIAP"
 # Matikan Bot saat pekerjaan registrasi masih mengantre
 _fw11 = _FWorker({}, run_jobs=False)
 _db11 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl11.db"))
-RUN.ensure_table(_db11)
 _app11 = _FApp(_db11, _fw11)
 _app11.m4_state["active"] = _L5.ActiveList(_db11)
 _app11.m4_state["active"].create("U", _R5.parse_text(_RS[0]), _L5.SRC_MANUAL)
@@ -1034,7 +1060,6 @@ check("Pengendali: Matikan Bot membersihkan penanda walau pekerjaan tidak sempat
 # Ulangi yang gagal
 _fw12 = _FWorker({_RS[0]: (core.PERIKSA, "Hasil simpan tidak jelas")})
 _db12 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl12.db"))
-RUN.ensure_table(_db12)
 _app12 = _FApp(_db12, _fw12)
 _app12.m4_state["active"] = _L5.ActiveList(_db12)
 _app12.m4_state["active"].create("U", _R5.parse_text(_RS[0] + " " + _RS[3]), _L5.SRC_MANUAL)

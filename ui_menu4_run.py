@@ -239,7 +239,17 @@ class RunSection:
             uitools.front(self.app)
             messagebox.showwarning(self.title(), a[0], parent=self.app)
 
+    def nofolder(self, it):
+        """Folder foto belum dipilih (atau sudah tidak ada): "foto tidak ditemukan" belum berarti apa-apa, jadi layar awal
+        tidak ditampilkan merah semua. Hanya tampilan; keadaan di pengendali dan database tidak diubah."""
+        return it["state"] == RUN.FOTO_HILANG and not self.ctl.folder_ok()
+
+    def shown(self, it):
+        return RUN.BARU if self.nofolder(it) else it["state"]
+
     def row(self, it):
+        if self.nofolder(it):
+            return (it["urut"], it["awb"], dec_text(it["decision"]), it["reason"], t("m4r_s_nofolder"), t("m4r_need_folder"))
         return (it["urut"], it["awb"], dec_text(it["decision"]), it["reason"], state_text(it["state"]), note_text(it))
 
     def flt(self):
@@ -266,21 +276,21 @@ class RunSection:
         flt = self.flt()
         self.tv.delete(*self.tv.get_children())
         for it in self.ctl.items:
-            if flt and it["state"] not in flt:
+            if flt and self.shown(it) not in flt:
                 continue
-            self.tv.insert("", "end", iid=it["awb"], values=self.row(it), tags=("st_" + it["state"],))
+            self.tv.insert("", "end", iid=it["awb"], values=self.row(it), tags=("st_" + self.shown(it),))
         self.refresh_summary()
 
     def update_row(self, it):
         try:
             if self.tv.exists(it["awb"]):
-                self.tv.item(it["awb"], values=self.row(it), tags=("st_" + it["state"],))
+                self.tv.item(it["awb"], values=self.row(it), tags=("st_" + self.shown(it),))
                 self.tv.see(it["awb"])
         except Exception:
             pass
 
     def refresh_summary(self):
-        S = self.ctl.summary()
+        S = RUN.summary([dict(it, state=self.shown(it)) for it in self.ctl.items])
         bad = S[RUN.TIDAK_BISA] + S[RUN.CEK_JMS] + S[RUN.FOTO_HILANG]
         todo = S[RUN.BARU] + S[RUN.SIAP] + S[RUN.PERIKSA] + S[RUN.ALASAN]
         self.cards.set(S["total"], S[RUN.BERHASIL], bad, todo)

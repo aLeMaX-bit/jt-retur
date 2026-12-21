@@ -57,12 +57,21 @@ def now():
 
 # ------------------------------------------------------------------ tabel m4_proses
 def ensure_table(db):
+    """Buat tabel m4_proses bila belum ada. Dipanggil sendiri oleh setiap pintu masuk modul ini (plan, load_rows,
+    save_row, delete_rows) dan oleh pengendali, jadi pemanggil tidak perlu ingat membuatnya. Sekali berhasil, hasilnya
+    diingat pada objek db supaya pemanggilan berikutnya tidak menulis/commit lagi."""
+    if getattr(db, "_m4_proses_ok", False):
+        return
     with db.lock:
         db.c.execute("""CREATE TABLE IF NOT EXISTS m4_proses(
             awb TEXT PRIMARY KEY, urut INTEGER, photo TEXT, state TEXT, decision TEXT, evidence TEXT, detail TEXT,
             secs REAL, size INTEGER, mtime REAL, ver TEXT, reason TEXT, by_admin INTEGER, agree INTEGER,
             note TEXT, updated TEXT)""")
         db.c.commit()
+    try:
+        db._m4_proses_ok = True
+    except AttributeError:
+        pass
 
 
 def _blank(awb, urut) -> dict[str, Any]:
@@ -79,6 +88,7 @@ def _row(r) -> dict[str, Any]:
 
 
 def save_row(db, it, commit=True):
+    ensure_table(db)
     it["updated"] = now()
     with db.lock:
         db.c.execute("INSERT OR REPLACE INTO m4_proses(%s) VALUES(%s)" % (",".join(COLS), ",".join("?" * len(COLS))),
@@ -99,6 +109,7 @@ def _awb_write(db, awb, urut, reason, status, note):
 
 def load_rows(db, resis=None):
     """Baris m4_proses sebagai {awb: dict}. resis=None: semua."""
+    ensure_table(db)
     with db.lock:
         cur = db.c.execute("SELECT %s FROM m4_proses" % ",".join(COLS)).fetchall()
     out = {r[0]: _row(r) for r in cur}
@@ -109,6 +120,7 @@ def load_rows(db, resis=None):
 
 
 def delete_rows(db, resis):
+    ensure_table(db)
     with db.lock:
         db.c.executemany("DELETE FROM m4_proses WHERE awb=?", [(r,) for r in resis])
         db.c.commit()
@@ -158,6 +170,7 @@ def plan(db, resis, folder, touch_awb=True):
     - foto ada: status "tidak ditemukan" yang lama dicabut; hasil analisis lama dibawa bila foto (nama, ukuran, waktu
       ubah) dan versi mesin sama, kalau tidak foto dianalisis ulang.
     touch_awb=False: tabel pusat `awb` tidak ditulis (dipakai saat tampilan hanya memuat ulang daftar)."""
+    ensure_table(db)                                # sebelum transaksi dimulai (membuat tabel = commit)
     prev = load_rows(db, resis)
     folder_ok = bool(folder) and os.path.isdir(folder)
     items = []
@@ -313,6 +326,7 @@ def admin_clear(db, awb):
 
 def accuracy(db):
     """Bukti akurasi dari konfirmasi admin atas usulan TIDAK: ok = usulan diterima, bad = diganti."""
+    ensure_table(db)
     with db.lock:
         cur = db.c.execute("SELECT agree, COUNT(*) FROM m4_proses WHERE decision=? AND agree IS NOT NULL GROUP BY agree",
                            (pv.TIDAK,)).fetchall()

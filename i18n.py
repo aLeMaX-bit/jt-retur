@@ -864,6 +864,7 @@ for _k, _i, _e, _z in [
     ("m4r_s_FOTO_HILANG", "Foto tidak ditemukan", "Photo not found", "未找到照片"),
     ("m4r_s_TIDAK_BISA", "Tidak dapat registrasi retur", "Cannot register return", "无法登记退件"),
     ("m4r_s_CEK_JMS", "Periksa di JMS", "Check in JMS", "请在 JMS 检查"),
+    ("m4r_s_nofolder", "Menunggu folder foto", "Waiting for photo folder", "等待照片文件夹"),
     ("m4r_sum",
      "%d resi  ·  %d berhasil  ·  %d siap didaftarkan  ·  %d menunggu admin  ·  %d belum dianalisis  ·  "
      "%d gagal atau perlu periksa di JMS  ·  %d foto tidak ditemukan",
