@@ -5,7 +5,7 @@ Registrasi Retur yang sudah ada. Foto yang tidak bisa diputuskan sendiri masuk D
 Semua logika ada di m4_run.py (aturan) dan m4_ctl.py (pengendali, hidup di app.m4_state["rctl"]); berkas ini hanya tampilan.
 """
 import os
-from tkinter import font as tkfont, ttk, filedialog
+from tkinter import ttk, filedialog
 
 import m4_ctl as CTL
 import m4_run as RUN
@@ -34,6 +34,13 @@ RFILTERS = (("m4r_f_all", None),
 CFILTERS = (("m4r_ck_f_all", None), ("m4r_ck_f_wait", (RUN.PERIKSA,)), ("m4r_ck_f_picked", (RUN.ALASAN,)))
 
 
+def text_width(label, text):
+    """Lebar teks (piksel) pada huruf label. Memakai perintah Tk "font measure" langsung, TANPA membuat objek Font:
+    objek Font yang menjadi sampah bisa dibersihkan oleh penghitung sampah Python di utas lain (misalnya utas analisis
+    foto), dan pembersihan itu memanggil Tcl dari utas bukan-utama sehingga utas analisis ikut menunggu."""
+    return int(label.tk.call("font", "measure", label.cget("font"), text))
+
+
 def fit_left(label, prefix, value):
     """Teks "prefix + value" yang muat di lebar label. Bila kepanjangan, bagian KIRI alamat dipotong ("…") supaya nama
     folder terakhir tetap terlihat (sebelumnya ujung alamat terpotong, misalnya "C:\\Users\\RU")."""
@@ -42,11 +49,10 @@ def fit_left(label, prefix, value):
         width = label.winfo_width() - 10
         if width < 60:
             return full
-        f = tkfont.Font(font=label.cget("font"))
-        if f.measure(full) <= width:
+        if text_width(label, full) <= width:
             return full
         keep = value
-        while keep and f.measure(prefix + "\u2026" + keep) > width:
+        while keep and text_width(label, prefix + "\u2026" + keep) > width:
             keep = keep[1:]
         return prefix + "\u2026" + keep
     except Exception:

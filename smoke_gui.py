@@ -1,6 +1,6 @@
 """Uji asap GUI di Windows (dijalankan oleh GitHub Actions): membuka aplikasi sungguhan, berpindah tab,
 membuka dialog, menguji salin per sel, mengambil tangkapan layar (dicetak sebagai base64 ke log)."""
-import base64, faulthandler, io, os, sys, tempfile, threading, time, traceback
+import base64, faulthandler, gc, io, os, sys, tempfile, threading, time, traceback
 
 os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -8,6 +8,18 @@ from PIL import ImageGrab  # noqa: E402
 
 FAILS = []
 _HB = [time.time()]            # detak kemajuan: diperbarui oleh setiap check() dan shot()
+
+# Pembersih sampah otomatis Python bisa berjalan di utas MANA SAJA. Objek Tk (Font, Variable, PhotoImage) yang sudah
+# tidak dipakai punya __del__ yang memanggil Tcl; bila dipanggil dari utas analisis padahal jendela utama belum masuk
+# mainloop (di uji ini hanya memakai update()), setiap panggilan menunggu 1 detik lalu gagal -> ratusan detik macet
+# (terlihat di uji Windows 22 Des 2026). Aplikasi asli selalu di mainloop sehingga tidak terkena. Jadi di uji ini
+# pembersihan otomatis dimatikan dan sampah dibersihkan HANYA oleh utas utama (di check() dan shot()).
+gc.disable()
+
+
+def _gc_main():
+    if threading.current_thread() is threading.main_thread():
+        gc.collect()
 
 
 def _watchdog():
@@ -33,6 +45,7 @@ threading.Thread(target=_watchdog, daemon=True).start()
 
 def check(name, cond, extra=""):
     _HB[0] = time.time()
+    _gc_main()
     print(("OK   " if cond else "GAGAL"), name, extra, flush=True)
     if not cond:
         FAILS.append(name)
@@ -40,6 +53,7 @@ def check(name, cond, extra=""):
 
 def shot(win, name):
     _HB[0] = time.time()
+    _gc_main()
     try:
         win.update_idletasks(); win.update()
         win.lift(); win.attributes("-topmost", True); win.update()
