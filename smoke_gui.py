@@ -620,7 +620,18 @@ try:
         a.geometry("%dx%d" % (_mw, a.winfo_height())); a.update(); time.sleep(0.4); a.update()
         _clip = [(b.cget("text"), b.winfo_width(), b.winfo_reqwidth()) for b in m4.sec_btns.values() if b.winfo_width() < b.winfo_reqwidth()]
         check("Proses: teks tombol bagian tidak terpotong pada lebar minimum %d" % _mw, not _clip, str(_clip) + " lebar=%d" % a.winfo_width())
-        a.geometry(_geo0); a.update(); time.sleep(0.3); a.update()
+        a.geometry(_geo0); a.update(); time.sleep(0.4); a.update()
+        check("Proses: jendela sempit -> alamat folder di baris sendiri (lebar penuh), kotak pilihan di bawahnya",
+              run.info_mode == "narrow" and run.lbl_path.winfo_width() > 450 and run.rf.winfo_rooty() > run.pbox.winfo_rooty() + 20,
+              str((run.info_mode, run.lbl_path.winfo_width(), run.pbox.winfo_rooty(), run.rf.winfo_rooty())))
+        a.geometry("1500x%d" % a.winfo_height()); a.update(); time.sleep(0.4); a.update()
+        if a.winfo_width() >= 1300:
+            check("Proses: jendela lebar -> alamat folder dan kotak pilihan satu baris", run.info_mode == "wide" and run.lbl_path.winfo_width() > 300 and
+                  abs(run.pbox.winfo_rooty() - run.rf.winfo_rooty()) < 30,
+                  str((run.info_mode, run.lbl_path.winfo_width(), a.winfo_width(), run.pbox.winfo_rooty(), run.rf.winfo_rooty())))
+        else:
+            print("LEWAT  jendela lebar tidak tercapai di runner (%d px)" % a.winfo_width(), flush=True)
+        a.geometry(_geo0); a.update(); time.sleep(0.4); a.update()
         check("Proses: tabel muat minimal satu baris penuh", run.tv.winfo_height() >= 80, str(run.tv.winfo_height()))
         check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"),
               "baris=%d folder=%r galat=%s" % (len(run.tv.get_children()), a.m4_state.get("pod_folder"), _msg5["err"][:1]))

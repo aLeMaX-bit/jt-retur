@@ -193,18 +193,21 @@ class RunSection:
         info = ttk.Frame(pg, padding=(10, 4, 10, 0))
         info.pack(fill="x")
         self.app.reg_hide(KEY + "_run", [self.cards], [self._hint, self._r1], info)
-        self.cbw = widgets_b.ComboB(info, pal, (fam, 10), [t(k) for k in SPEEDS], width=22, bg=pal["bg"])
+        self.rf = ttk.Frame(info)                       # kotak pilihan (Tampilkan, Kecepatan analisis)
+        self.cbw = widgets_b.ComboB(self.rf, pal, (fam, 10), [t(k) for k in SPEEDS], width=22, bg=pal["bg"])
         self.cbw.current(min(max(int(self.st.get("workers", 2)) - 1, 0), len(SPEEDS) - 1))
         self.cbw.bind("<<ComboboxSelected>>", self.on_workers)
         self.cbw.pack(side="right")
-        ttk.Label(info, text=t("m4_w_label")).pack(side="right", padx=(10, 6))
-        self.cbf = widgets_b.ComboB(info, pal, (fam, 10), [t(k) for k, _ in RFILTERS], width=18, bg=pal["bg"])
+        ttk.Label(self.rf, text=t("m4_w_label")).pack(side="right", padx=(10, 6))
+        self.cbf = widgets_b.ComboB(self.rf, pal, (fam, 10), [t(k) for k, _ in RFILTERS], width=18, bg=pal["bg"])
         self.cbf.current(min(max(int(self.st.get("run_filter", 0)), 0), len(RFILTERS) - 1))
         self.cbf.bind("<<ComboboxSelected>>", self.on_filter)
         self.cbf.pack(side="right")
-        ttk.Label(info, text=t("m4_flt")).pack(side="right", padx=(10, 6))
-        pbox, self.lbl_path = ui_b.path_box(info, pal, fam)
-        pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        ttk.Label(self.rf, text=t("m4_flt")).pack(side="right", padx=(10, 6))
+        self.pbox, self.lbl_path = ui_b.path_box(info, pal, fam)
+        self.info, self.info_mode = info, None
+        info.bind("<Configure>", lambda e: self.layout_info())
+        self.layout_info()
         self.lbl_path.bind("<Configure>", lambda e: self.show_path())
         self.prog = ui_b.ProgressCard(pg, pal, fam)
         self.prog.pack(fill="x", padx=10, pady=(4, 2))
@@ -287,6 +290,26 @@ class RunSection:
         if 0 <= i < len(SPEEDS):
             self.st["workers"] = i + 1
             self.app.save_cfg()
+
+    def layout_info(self):
+        """Jendela lebar: alamat folder dan kotak pilihan dalam SATU baris. Jendela sempit: alamat di baris sendiri (penuh)
+        dan kotak pilihan di bawahnya, supaya alamat tidak menyusut sampai tinggal beberapa huruf (terlihat di CI Windows)."""
+        try:
+            self.info.update_idletasks()
+            mode = "narrow" if self.info.winfo_width() < self.rf.winfo_reqwidth() + 340 else "wide"
+            if mode == self.info_mode:
+                return
+            self.info_mode = mode
+            self.pbox.pack_forget()
+            self.rf.pack_forget()
+            if mode == "narrow":
+                self.pbox.pack(side="top", fill="x")
+                self.rf.pack(side="top", anchor="e", pady=(6, 0))
+            else:
+                self.rf.pack(side="right")
+                self.pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        except Exception as e:
+            CTL.log_error(e, "Menu 4 Proses (tata letak)")
 
     def show_path(self):
         txt = fit_left(self.lbl_path, t("m4r_path", ""), self.st.get("pod_folder") or "-")
