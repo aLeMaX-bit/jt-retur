@@ -531,6 +531,15 @@ try:
     import ui_menu4_run as UR5
     import podvision as PV5
 
+    def _txt_w(tv, x):
+        """Lebar teks (piksel) pada huruf isi tabel (huruf bawaan Tk), diukur oleh Tk sungguhan."""
+        return int(tv.tk.call("font", "measure", "TkDefaultFont", str(x)))
+
+    def _not_fit(tv, col, texts):
+        """Teks yang lebih lebar daripada kolom `col` (disisakan 8 piksel untuk kelonggaran sel): daftar kosong = tidak ada yang terpotong."""
+        w = int(tv.column(col, "width"))
+        return [(x, _txt_w(tv, x), w) for x in texts if x and _txt_w(tv, x) + 8 > w]
+
     class FW:
         """Bot Registrasi Retur tiruan: perintah jalan di utas sendiri, hasil per resi bisa diatur."""
 
@@ -638,14 +647,33 @@ try:
         check("Proses: jendela sempit -> alamat folder di baris sendiri (lebar penuh), kotak pilihan di bawahnya",
               run.info_mode == "narrow" and run.lbl_path.winfo_width() > 450 and run.rf.winfo_rooty() > run.pbox.winfo_rooty() + 20,
               str((run.info_mode, run.lbl_path.winfo_width(), run.pbox.winfo_rooty(), run.rf.winfo_rooty())))
+        try:
+            _mx0 = a.maxsize(); a.maxsize(2400, 1600)       # batas bawaan = ukuran layar runner (1028 px); naikkan supaya jendela lebar teruji
+        except Exception:
+            _mx0 = None
         a.geometry("1500x%d" % a.winfo_height()); a.update(); time.sleep(0.4); a.update()
         if a.winfo_width() >= 1300:
             check("Proses: jendela lebar -> alamat folder dan kotak pilihan satu baris", run.info_mode == "wide" and run.lbl_path.winfo_width() > 300 and
                   abs(run.pbox.winfo_rooty() - run.rf.winfo_rooty()) < 30,
                   str((run.info_mode, run.lbl_path.winfo_width(), a.winfo_width(), run.pbox.winfo_rooty(), run.rf.winfo_rooty())))
+            check("Proses (jendela lebar): alasan JMS dan kolom lain tidak terpotong",
+                  not _not_fit(run.tv, "reason", [RUN5.DD_TOLAK, RUN5.DD_TIDAK]) and not _not_fit(run.tv, "state", [UR5.t("m4r_s_nofolder")]),
+                  str({c: run.tv.column(c, "width") for c in UR5.RCOLS}))
+            shot(a, "m4_proses_lebar")
+            m4.show_section("check"); a.update(); time.sleep(0.3); a.update()
+            check("Daftar Periksa (jendela lebar): usulan bot dan bukti tidak terpotong",
+                  not _not_fit(chk.tv, "sug", [RUN5.DD_TIDAK]) and not _not_fit(chk.tv, "why", [UR5.why_text(e) for e in RUN5.ML.EVID_ID]),
+                  str({c: chk.tv.column(c, "width") for c in UR5.CCOLS}))
+            shot(a, "m4_periksa_lebar")
+            m4.show_section("run"); a.update(); time.sleep(0.3); a.update()
         else:
             print("LEWAT  jendela lebar tidak tercapai di runner (%d px)" % a.winfo_width(), flush=True)
         a.geometry(_geo0); a.update(); time.sleep(0.4); a.update()
+        if _mx0:
+            try:
+                a.maxsize(*_mx0)
+            except Exception:
+                pass
         check("Proses: tabel muat minimal satu baris penuh", run.tv.winfo_height() >= 80, str(run.tv.winfo_height()))
         check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"),
               "baris=%d folder=%r galat=%s" % (len(run.tv.get_children()), a.m4_state.get("pod_folder"), _msg5["err"][:1]))
@@ -654,6 +682,10 @@ try:
         check("Proses: sebelum folder dipilih, baris netral 'Menunggu folder foto' (bukan merah 'tidak ditemukan')",
               str(run.tv.item(RS[0])["values"][4]) == "Menunggu folder foto" and "st_BARU" in run.tv.item(RS[0])["tags"] and
               all(i["state"] == RUN5.FOTO_HILANG for i in ctl.items), str(run.tv.item(RS[0])["values"]))
+        check("Proses: kolom Keadaan, Keputusan bot, Resi memuat teks (tidak terpotong), termasuk 'Menunggu folder foto'",
+              not _not_fit(run.tv, "state", [UR5.state_text(x) for x in RUN5.STATES] + [UR5.t("m4r_s_nofolder")]) and
+              not _not_fit(run.tv, "dec", [UR5.dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")]) and not _not_fit(run.tv, "resi", ["JY2345678901"]),
+              str({c: run.tv.column(c, "width") for c in UR5.RCOLS}) + str(_not_fit(run.tv, "state", [UR5.state_text(x) for x in RUN5.STATES])))
         shot(a, "m4_proses_awal")
         # tanpa folder: Mulai Proses ditolak dengan pesan
         _n0 = len(_msg5["info"])
@@ -712,6 +744,9 @@ try:
         check("Daftar Periksa: kartu (2 menunggu, 0 dipilih, 0 koreksi, 0 konfirmasi)", _cv == ["2", "0", "0", "0"], str(_cv))
         _rv = [chk.tv.item(r)["values"] for r in (RS[2], RS[3])]
         check("Daftar Periksa: usulan bot hanya untuk yang TIDAK", str(_rv[0][3]) == "Penerima Tidak Dapat Dihubungi" and str(_rv[1][3]) == "", str(_rv))
+        check("Daftar Periksa: kolom Keputusan bot, Usulan bot, Resi memuat teks (tidak terpotong)",
+              not _not_fit(chk.tv, "dec", [UR5.dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")]) and not _not_fit(chk.tv, "sug", [RUN5.DD_TIDAK]) and
+              not _not_fit(chk.tv, "resi", ["JY2345678901"]), str({c: chk.tv.column(c, "width") for c in UR5.CCOLS}))
         check("Daftar Periksa: 11 pilihan alasan seperti dropdown JMS", len(chk.cbr._values) == 11, str(len(chk.cbr._values)))
         shot(a, "m4_periksa_awal")
         # tanpa memilih baris atau alasan: pesan
@@ -838,10 +873,18 @@ try:
             check("Proses (%s): isi bertahan (7 baris, 6 berhasil)" % _lg, len(m4.run_sec.tv.get_children()) == 7 and
                   [v.cget("text") for v in m4.run_sec.cards.vals][:2] == ["7", "6"], str([v.cget("text") for v in m4.run_sec.cards.vals]))
             check("Proses (%s): tabel muat minimal satu baris penuh" % _lg, m4.run_sec.tv.winfo_height() >= 80, str(m4.run_sec.tv.winfo_height()))
+            _rt = m4.run_sec.tv
+            _bad = (_not_fit(_rt, "state", [UR5.state_text(x) for x in RUN5.STATES] + [UR5.t("m4r_s_nofolder")]) +
+                    _not_fit(_rt, "dec", [UR5.dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")]) + _not_fit(_rt, "resi", ["JY2345678901"]))
+            check("Proses (%s): keadaan, keputusan bot, resi tidak terpotong" % _lg, not _bad, str(_bad) + str({c: _rt.column(c, "width") for c in UR5.RCOLS}))
             if _lg != "id":
                 shot(a, "m4_proses_" + _lg)
             m4.show_section("check"); a.update(); time.sleep(0.3); a.update()
             check("Daftar Periksa (%s): tabel muat minimal satu baris penuh" % _lg, m4.check_sec.tv.winfo_height() >= 80, str(m4.check_sec.tv.winfo_height()))
+            _ct = m4.check_sec.tv
+            _bad = (_not_fit(_ct, "dec", [UR5.dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")]) + _not_fit(_ct, "sug", [RUN5.DD_TIDAK]) +
+                    _not_fit(_ct, "resi", ["JY2345678901"]))
+            check("Daftar Periksa (%s): keputusan bot, usulan bot, resi tidak terpotong" % _lg, not _bad, str(_bad) + str({c: _ct.column(c, "width") for c in UR5.CCOLS}))
             if _lg == "zh":
                 shot(a, "m4_periksa_" + _lg)
         a.theme = "light"; a.build_all(); a.update(); a.show_tab("podretur"); a.update()

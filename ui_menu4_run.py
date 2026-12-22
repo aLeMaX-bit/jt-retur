@@ -22,10 +22,12 @@ SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
 
 RCOLS = ("n", "resi", "dec", "reason", "state", "note")
 RCOL_KEYS = ("m4r_col_no", "m4r_col_resi", "m4r_col_dec", "m4r_col_reason", "m4r_col_state", "m4r_col_note")
-RCOL_W = (40, 112, 112, 236, 136, 190)
+RCOL_W = (40, 112, 112, 200, 136, 150)          # lebar dasar; dec/reason/state dilebarkan sesuai teks (fit_cols)
+RSTRETCH = {"reason": 120, "note": 100}          # kolom yang ikut melebar/menyempit mengikuti jendela (nilai = lebar minimum)
 CCOLS = ("n", "resi", "dec", "sug", "pick", "why")
 CCOL_KEYS = ("m4r_col_no", "m4r_col_resi", "m4r_col_dec", "m4r_ck_col_sug", "m4r_ck_col_pick", "m4r_ck_col_why")
-CCOL_W = (40, 112, 142, 192, 192, 140)
+CCOL_W = (40, 112, 112, 200, 170, 200)
+CSTRETCH = {"pick": 140, "why": 130}
 RFILTERS = (("m4r_f_all", None),
             ("m4r_f_todo", (RUN.BARU, RUN.SIAP, RUN.PERIKSA, RUN.ALASAN)),
             ("m4r_f_wait", (RUN.PERIKSA, RUN.ALASAN)),
@@ -57,6 +59,32 @@ def fit_left(label, prefix, value):
         return prefix + "\u2026" + keep
     except Exception:
         return full
+
+
+def need_width(widget, texts, pad=24):
+    """Lebar kolom (piksel) yang cukup untuk teks terpanjang di `texts` pada huruf isi tabel (huruf bawaan Tk), memakai
+    perintah "font measure" langsung (tanpa objek Font, lihat text_width). 0 bila tidak bisa diukur."""
+    best = 0
+    try:
+        for x in texts:
+            if x:
+                best = max(best, int(widget.tk.call("font", "measure", "TkDefaultFont", x)))
+    except Exception:
+        return 0
+    return best + pad if best else 0
+
+
+def fit_cols(tv, cols, base, need, caps=None):
+    """Lebar awal tiap kolom: sebesar `base`, dilebarkan sampai teks terpanjang di `need[kolom]` muat (paling lebar
+    `caps[kolom]`). Dulu lebar tetap sehingga "Tidak dapat registrasi retur" dan "Menunggu folder foto" terpotong."""
+    caps = caps or {}
+    out = []
+    for c, w in zip(cols, base):
+        n = need_width(tv, need.get(c, ()))
+        if c in caps:
+            n = min(n, caps[c])
+        out.append(max(w, n))
+    return out
 
 
 def _cur(cb):
@@ -231,9 +259,12 @@ class RunSection:
         self.tv = ttk.Treeview(fr, columns=RCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
-        for c, k, w in zip(RCOLS, RCOL_KEYS, RCOL_W):
+        need = {"dec": [dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")] + [t("m4r_col_dec")],
+                "reason": [RUN.DD_TOLAK, RUN.DD_TIDAK, t("m4r_col_reason")],
+                "state": [state_text(x) for x in RUN.STATES] + [t("m4r_s_nofolder"), t("m4r_col_state")]}
+        for c, k, w in zip(RCOLS, RCOL_KEYS, fit_cols(self.tv, RCOLS, RCOL_W, need, {"dec": 190, "reason": 280, "state": 240})):
             self.tv.heading(c, text=t(k), anchor="w")
-            self.tv.column(c, width=w, minwidth=40, anchor="w", stretch=(c == "note"))
+            self.tv.column(c, width=w, minwidth=RSTRETCH.get(c, 40), anchor="w", stretch=(c in RSTRETCH))
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         for tag, col in tag_colors(pal).items():
@@ -538,9 +569,12 @@ class CheckSection:
         self.tv = ttk.Treeview(fr, columns=CCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
-        for c, k, w in zip(CCOLS, CCOL_KEYS, CCOL_W):
+        need = {"dec": [dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")] + [t("m4r_col_dec")],
+                "sug": [RUN.DD_TIDAK, t("m4r_ck_col_sug")],
+                "why": [why_text(e) for e in RUN.ML.EVID_ID] + [t("m4r_ck_col_why")]}
+        for c, k, w in zip(CCOLS, CCOL_KEYS, fit_cols(self.tv, CCOLS, CCOL_W, need, {"dec": 190, "sug": 280, "why": 300})):
             self.tv.heading(c, text=t(k), anchor="w")
-            self.tv.column(c, width=w, minwidth=40, anchor="w", stretch=(c == "pick"))
+            self.tv.column(c, width=w, minwidth=CSTRETCH.get(c, 40), anchor="w", stretch=(c in CSTRETCH))
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         for tag, col in tag_colors(pal).items():
