@@ -35,6 +35,8 @@ except Exception as _e_run:
 
 KEY = "podretur"
 SECTIONS = (("list", "m4s_list"), ("run", "m4s_run"), ("check", "m4s_check"), ("uji", "m4s_uji"))
+# (jarak kiri-kanan, ukuran huruf) tombol bagian, dari yang terlonggar ke yang terketat; dipilih menurut lebar baris judul
+SEC_LEVELS = ((12, 10), (8, 10), (6, 9), (5, 9), (4, 8))
 # bagian tab: Daftar Resi, Proses, Daftar Periksa (Tahap 2) dan Uji Akurasi (Tahap 1)
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
@@ -117,10 +119,42 @@ class Menu4Tab:
             b.configure(padx=12, pady=pady)
             b.pack(side="left", padx=first_pad if i == 0 else (4, 0))
             self.sec_btns[key] = b
+        self._sec_host, self._sec_fit_w, self._sec_busy = host, None, False
+        host.bind("<Configure>", self._on_sec_host, add="+")
+        host.after_idle(self.fit_sections)
         self.f_list = ttk.Frame(self.page)
         self.f_run = ttk.Frame(self.page)
         self.f_check = ttk.Frame(self.page)
         self.f_uji = ttk.Frame(self.page)
+
+    def _on_sec_host(self, e):
+        if e.width != self._sec_fit_w:
+            self.app.after_idle(self.fit_sections)
+
+    def fit_sections(self):
+        """Pilih jarak dan ukuran huruf terlonggar yang membuat semua tombol bagian muat di baris judul. Tanpa ini tombol
+        terakhir (Uji Akurasi) terpotong pada jendela sempit (terlihat di tangkapan layar CI Windows)."""
+        host, btns = getattr(self, "_sec_host", None), list(getattr(self, "sec_btns", {}).values())
+        if host is None or not btns or self._sec_busy:
+            return
+        self._sec_busy = True
+        try:
+            fam = self.app.font_family
+            for padx, size in SEC_LEVELS:
+                for b in btns:
+                    b.configure(padx=padx, font=(fam, size, "bold"))
+                host.update_idletasks()
+                rights = [w.winfo_x() for w in host.winfo_children()
+                          if w not in btns and w.winfo_manager() == "pack" and w.pack_info().get("side") == "right"]
+                limit = min(rights) if rights else host.winfo_width()
+                need = sum(b.winfo_reqwidth() for b in btns) + 4 * (len(btns) - 1)
+                if btns[0].winfo_x() + need <= limit - 4:
+                    break
+            self._sec_fit_w = host.winfo_width()
+        except Exception as e:
+            _log_error(e)
+        finally:
+            self._sec_busy = False
 
     def build_list_section(self):
         """Bagian Daftar Resi. Bila gagal dibangun, hanya bagian ini yang kosong; tab lain dan Uji Akurasi tetap jalan."""

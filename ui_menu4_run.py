@@ -5,7 +5,7 @@ Registrasi Retur yang sudah ada. Foto yang tidak bisa diputuskan sendiri masuk D
 Semua logika ada di m4_run.py (aturan) dan m4_ctl.py (pengendali, hidup di app.m4_state["rctl"]); berkas ini hanya tampilan.
 """
 import os
-from tkinter import ttk, filedialog
+from tkinter import font as tkfont, ttk, filedialog
 
 import m4_ctl as CTL
 import m4_run as RUN
@@ -22,16 +22,35 @@ SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
 
 RCOLS = ("n", "resi", "dec", "reason", "state", "note")
 RCOL_KEYS = ("m4r_col_no", "m4r_col_resi", "m4r_col_dec", "m4r_col_reason", "m4r_col_state", "m4r_col_note")
-RCOL_W = (44, 118, 118, 200, 138, 190)
+RCOL_W = (40, 112, 112, 236, 136, 190)
 CCOLS = ("n", "resi", "dec", "sug", "pick", "why")
 CCOL_KEYS = ("m4r_col_no", "m4r_col_resi", "m4r_col_dec", "m4r_ck_col_sug", "m4r_ck_col_pick", "m4r_ck_col_why")
-CCOL_W = (44, 118, 118, 200, 200, 140)
+CCOL_W = (40, 112, 142, 192, 192, 140)
 RFILTERS = (("m4r_f_all", None),
             ("m4r_f_todo", (RUN.BARU, RUN.SIAP, RUN.PERIKSA, RUN.ALASAN)),
             ("m4r_f_wait", (RUN.PERIKSA, RUN.ALASAN)),
             ("m4r_f_fail", (RUN.FOTO_HILANG, RUN.TIDAK_BISA, RUN.CEK_JMS)),
             ("m4r_f_ok", (RUN.BERHASIL,)))
 CFILTERS = (("m4r_ck_f_all", None), ("m4r_ck_f_wait", (RUN.PERIKSA,)), ("m4r_ck_f_picked", (RUN.ALASAN,)))
+
+
+def fit_left(label, prefix, value):
+    """Teks "prefix + value" yang muat di lebar label. Bila kepanjangan, bagian KIRI alamat dipotong ("…") supaya nama
+    folder terakhir tetap terlihat (sebelumnya ujung alamat terpotong, misalnya "C:\\Users\\RU")."""
+    full = prefix + value
+    try:
+        width = label.winfo_width() - 10
+        if width < 60:
+            return full
+        f = tkfont.Font(font=label.cget("font"))
+        if f.measure(full) <= width:
+            return full
+        keep = value
+        while keep and f.measure(prefix + "\u2026" + keep) > width:
+            keep = keep[1:]
+        return prefix + "\u2026" + keep
+    except Exception:
+        return full
 
 
 def _cur(cb):
@@ -186,6 +205,7 @@ class RunSection:
         ttk.Label(info, text=t("m4_flt")).pack(side="right", padx=(10, 6))
         pbox, self.lbl_path = ui_b.path_box(info, pal, fam)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
+        self.lbl_path.bind("<Configure>", lambda e: self.show_path())
         self.prog = ui_b.ProgressCard(pg, pal, fam)
         self.prog.pack(fill="x", padx=10, pady=(4, 2))
         self.prog.watch(self.ctl.busy)
@@ -268,8 +288,13 @@ class RunSection:
             self.st["workers"] = i + 1
             self.app.save_cfg()
 
+    def show_path(self):
+        txt = fit_left(self.lbl_path, t("m4r_path", ""), self.st.get("pod_folder") or "-")
+        if str(self.lbl_path.cget("text")) != txt:
+            self.lbl_path.config(text=txt)
+
     def refresh_all(self):
-        self.lbl_path.config(text=t("m4r_path", self.st.get("pod_folder") or "-"))
+        self.show_path()
         self.refresh_table()
 
     def refresh_table(self):
@@ -294,11 +319,13 @@ class RunSection:
         bad = S[RUN.TIDAK_BISA] + S[RUN.CEK_JMS] + S[RUN.FOTO_HILANG]
         todo = S[RUN.BARU] + S[RUN.SIAP] + S[RUN.PERIKSA] + S[RUN.ALASAN]
         self.cards.set(S["total"], S[RUN.BERHASIL], bad, todo)
+        skipped = self.ctl.skipped()
+        note = ("  ·  " + t("m4r_skipped", skipped)) if skipped else ""
         if not S["total"]:
-            self.sum.config(text=t("m4r_none"))
+            self.sum.config(text=t("m4r_none") + note)
             return
         self.sum.config(text=t("m4r_sum", S["total"], S[RUN.BERHASIL], S["to_run"], S[RUN.PERIKSA], S[RUN.BARU],
-                               S[RUN.TIDAK_BISA] + S[RUN.CEK_JMS], S[RUN.FOTO_HILANG]))
+                               S[RUN.TIDAK_BISA] + S[RUN.CEK_JMS], S[RUN.FOTO_HILANG]) + note)
 
     def on_show(self):
         """Bagian ini ditampilkan: muat ulang rencana bila daftar atau folder berubah (tabel pusat tidak ditulis)."""

@@ -612,6 +612,15 @@ try:
         check("Proses: tombol bagian terakhir berakhir sebelum tombol kanan baris judul", not _rights or
               _lastb.winfo_rootx() + _lastb.winfo_width() <= min(_rights) + 2,
               "akhir=%s kanan=%s" % (_lastb.winfo_rootx() + _lastb.winfo_width(), min(_rights) if _rights else None))
+        _clip = [(b.cget("text"), b.winfo_width(), b.winfo_reqwidth()) for b in m4.sec_btns.values() if b.winfo_width() < b.winfo_reqwidth()]
+        check("Proses: teks tombol bagian tidak terpotong (lebar tersedia >= lebar yang diminta)", not _clip, str(_clip))
+        _geo0 = a.geometry()
+        _ms = a.minsize()
+        _mw = (_ms[0] if _ms else 0) or 980
+        a.geometry("%dx%d" % (_mw, a.winfo_height())); a.update(); time.sleep(0.4); a.update()
+        _clip = [(b.cget("text"), b.winfo_width(), b.winfo_reqwidth()) for b in m4.sec_btns.values() if b.winfo_width() < b.winfo_reqwidth()]
+        check("Proses: teks tombol bagian tidak terpotong pada lebar minimum %d" % _mw, not _clip, str(_clip) + " lebar=%d" % a.winfo_width())
+        a.geometry(_geo0); a.update(); time.sleep(0.3); a.update()
         check("Proses: tabel muat minimal satu baris penuh", run.tv.winfo_height() >= 80, str(run.tv.winfo_height()))
         check("Proses: daftar aktif terbaca (7 baris), folder belum dipilih", len(run.tv.get_children()) == 7 and not a.m4_state.get("pod_folder"),
               "baris=%d folder=%r galat=%s" % (len(run.tv.get_children()), a.m4_state.get("pod_folder"), _msg5["err"][:1]))
@@ -631,6 +640,8 @@ try:
         run.pick_folder(); a.update()
         check("Proses: folder dipilih dan diingat di config", a.m4_state["pod_folder"] == _pf and
               _json4.load(open(_core4.CONFIG_PATH, encoding="utf-8")).get("m4_pod_folder") == _pf)
+        check("Proses: alamat folder tampil dan ujung alamat (nama folder terakhir) terlihat", str(run.lbl_path.cget("text")).endswith(os.path.basename(_pf)),
+              str(run.lbl_path.cget("text")) + " lebar=%d" % run.lbl_path.winfo_width())
         check("Proses: rencana dibaca (1 foto hilang), tabel pusat belum diubah", [i["state"] for i in ctl.items].count(RUN5.FOTO_HILANG) == 1 and
               a.db.get(RS[4]) is None, str([i["state"] for i in ctl.items]))
         check("Proses: baris foto hilang diberi label", "Foto tidak ditemukan" in str(run.tv.item(RS[4])["values"][4]), str(run.tv.item(RS[4])["values"]))
@@ -783,8 +794,9 @@ try:
         # ---- ganti daftar aktif: rencana ikut berganti tanpa menulis tabel pusat
         sec.open_list(_prev_lid); a.update()
         m4.show_section("run"); a.update()
-        check("Proses: daftar aktif diganti -> tabel mengikuti (5 resi), tabel pusat tidak ditulis",
-              len(run.tv.get_children()) == 5 and a.db.get("JY2281623673") is None, str(len(run.tv.get_children())))
+        check("Proses: daftar aktif diganti -> tabel hanya memuat resi VALID (3 dari 5), tabel pusat tidak ditulis, ada catatan resi bermasalah",
+              len(run.tv.get_children()) == 3 and a.db.get("JY2281623673") is None and "2 resi bermasalah" in str(run.sum.cget("text")),
+              str((len(run.tv.get_children()), str(run.sum.cget("text"))[:200])))
         # ---- ganti bahasa dan tema: isi dan keadaan bertahan, tombol bagian tetap muat
         sec.open_list([x["id"] for x in L4.all_lists(a.db) if x["nama"] == "Proses uji"][0]); a.update()
         for _lg in ("en", "zh", "id"):
@@ -796,6 +808,8 @@ try:
             _lastb = m4.sec_btns["uji"]
             check("Proses (%s): tombol bagian muat di baris judul" % _lg, not _rights or _lastb.winfo_rootx() + _lastb.winfo_width() <= min(_rights) + 2,
                   "akhir=%s kanan=%s" % (_lastb.winfo_rootx() + _lastb.winfo_width(), min(_rights) if _rights else None))
+            _clip = [(b.cget("text"), b.winfo_width(), b.winfo_reqwidth()) for b in m4.sec_btns.values() if b.winfo_width() < b.winfo_reqwidth()]
+            check("Proses (%s): teks tombol bagian tidak terpotong" % _lg, not _clip, str(_clip))
             check("Proses (%s): isi bertahan (7 baris, 6 berhasil)" % _lg, len(m4.run_sec.tv.get_children()) == 7 and
                   [v.cget("text") for v in m4.run_sec.cards.vals][:2] == ["7", "6"], str([v.cget("text") for v in m4.run_sec.cards.vals]))
             check("Proses (%s): tabel muat minimal satu baris penuh" % _lg, m4.run_sec.tv.winfo_height() >= 80, str(m4.run_sec.tv.winfo_height()))

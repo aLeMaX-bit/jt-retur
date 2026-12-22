@@ -952,6 +952,7 @@ _app8.m4_state["active"].create("Uji", _R5.parse_text(" ".join(_RS + ["JY2281623
 _app8.m4_state["pod_folder"] = _f8
 _ctl = CTL.RunCtl(_app8)
 check("pengendali Proses membuat tabel m4_proses sendiri", _has_tbl(_db8))
+check("pengendali Proses: resi bermasalah dihitung tidak ikut diproses (1 dari 6)", _ctl.skipped() == 1 and len(_ctl.resis()) == 5, str((_ctl.skipped(), len(_ctl.resis()))))
 _v8 = _View()
 _ctl.attach("t", _v8)
 _S8 = _ctl.prepare()

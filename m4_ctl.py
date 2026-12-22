@@ -123,6 +123,10 @@ class RunCtl:
         act = self.active()
         return [it["resi"] for it in act.items if it["state"] == R.ST_VALID]
 
+    def skipped(self):
+        """Jumlah resi di daftar aktif yang BUKAN valid: tidak ikut diproses (perbaiki di Daftar Resi)."""
+        return sum(1 for it in self.active().items if it["state"] != R.ST_VALID)
+
     def signature(self):
         act = self.active()
         return (act.id, tuple(self.resis()), self.st.get("pod_folder", ""))

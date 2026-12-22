@@ -826,16 +826,13 @@ for _k, _i, _e, _z in [
     ("m4r_c_bad", "Gagal / periksa di JMS", "Failed / check in JMS", "失败 / 需在 JMS 检查"),
     ("m4r_c_todo", "Belum selesai", "Not finished", "未完成"),
     ("m4r_hint",
-     "Bot membaca foto POD di folder (nama foto = nomor resi), menentukan alasan retur, lalu mendaftarkannya lewat bot "
-     "Registrasi Retur. Foto yang ada balasan penerima didaftarkan otomatis dengan alasan \"Penerima Menolak Menerima "
-     "Paket\". Foto tanpa balasan atau yang meragukan masuk ke Daftar Periksa: Anda yang memilih alasannya. Resi yang hasil "
-     "simpannya tidak jelas tidak diulang sendiri oleh bot.",
-     "The bot reads the POD photos in the folder (photo name = resi number), decides the return reason and registers it "
-     "through the Return Registration bot. Photos with a recipient reply are registered automatically with the reason "
-     "\"Penerima Menolak Menerima Paket\". Photos without a reply, or unclear ones, go to the Review List: you choose the "
-     "reason. A resi whose save result is unclear is never repeated by the bot on its own.",
-     "机器人读取文件夹中的 POD 照片（照片名 = 运单号），判断退件原因，再通过“退件登记”机器人登记。有收件人回复的照片会自动以原因"
-     "“Penerima Menolak Menerima Paket”登记。没有回复或不确定的照片进入待查清单，由您选择原因。保存结果不明确的运单号，机器人不会自行重复。"),
+     "Pilih Folder Foto (nama foto = nomor resi), lalu Mulai Proses. Foto dengan balasan penerima didaftarkan otomatis "
+     "(Penerima Menolak Menerima Paket); sisanya masuk Daftar Periksa. Hasil simpan tidak jelas: bot berhenti dan tidak mengulang.",
+     "Select the photo folder (photo name = resi number), then Start Process. Photos with a recipient reply are registered "
+     "automatically (Penerima Menolak Menerima Paket); the rest go to the Review List. If a save result is unclear, the bot "
+     "stops and never repeats it.",
+     "选择照片文件夹（照片名 = 运单号），然后点击“开始处理”。有收件人回复的照片会自动登记（Penerima Menolak Menerima Paket）；"
+     "其余进入待查清单。保存结果不明确时，机器人会停止，不会重复。"),
     ("m4r_pick", "Pilih Folder Foto", "Select Photo Folder", "选择照片文件夹"),
     ("m4r_analyse", "Analisis Foto", "Analyse Photos", "分析照片"),
     ("m4r_start", "Mulai Proses", "Start Process", "开始处理"),
@@ -871,6 +868,10 @@ for _k, _i, _e, _z in [
      "%d resi  ·  %d succeeded  ·  %d ready to register  ·  %d waiting for admin  ·  %d not analysed yet  ·  "
      "%d failed or need a check in JMS  ·  %d photos not found",
      "%d 个运单号  ·  %d 个成功  ·  %d 个待登记  ·  %d 个等待管理员  ·  %d 个未分析  ·  %d 个失败或需在 JMS 检查  ·  %d 张照片未找到"),
+    ("m4r_skipped",
+     "%d resi bermasalah tidak ikut diproses (perbaiki di bagian Daftar Resi)",
+     "%d problem resi are skipped (fix them in the Resi List section)",
+     "%d 个有问题的运单号不会被处理（请在“运单号列表”中修正）"),
     ("m4r_none", "Belum ada resi. Isi dulu di bagian Daftar Resi.", "No resi yet. Fill the list in the Resi List section first.",
      "还没有运单号。请先在“运单号列表”中填写。"),
     ("m4r_need_list", "Isi Daftar Resi dulu (bagian Daftar Resi).", "Fill the Resi List first (Resi List section).",
