@@ -1,0 +1,424 @@
+"""Menu 4 "POD → Retur": baca grup WhatsApp menurut rentang waktu. Logika murni; Playwright hanya dipakai lewat objek
+`page` yang diberikan pemanggil, jadi bisa diuji dengan halaman tiruan.
+
+ATURAN KESELAMATAN (sama dengan Download POD): bot hanya MEMBACA. Ia menggulir daftar pesan dan membaca atribut serta
+teks pesan. Bot TIDAK mengetik, TIDAK menekan Enter, TIDAK mengklik pesan atau kolom pesan. Isi chat tidak dicatat di
+log maupun database: yang disimpan hanya nomor resi dan jam pesan.
+
+Cara kerja: pesan WhatsApp Web = `#main div[data-id]`; jam pesan dibaca dari atribut `data-pre-plain-text`
+(contoh `[14.30, 23/12/2026] Nama: `). Format tanggal (hari/bulan atau bulan/hari) dipelajari dari pesan yang tidak
+meragukan (hari lebih dari 12) dan dari bahasa browser. Bila jam pesan tidak bisa dibaca, TIDAK ADA resi yang diambil.
+"""
+import datetime as dt
+import re
+import time
+
+import resi as R
+
+NEW_FIRST = "baru"          # dari chat terbaru menuju chat lama
+OLD_FIRST = "lama"          # dari chat lama menuju chat terbaru
+
+# hasil pembacaan (kolom reason)
+OK, TOP, STOP, TIMEOUT = "ok", "top", "stop", "timeout"
+NO_MAIN, NO_MSG, NO_STAMP = "no_main", "no_msg", "no_stamp"
+PROBLEMS = (NO_MAIN, NO_MSG, NO_STAMP)
+
+# keadaan baris hasil
+S_NEW, S_DONE, S_IN_LIST = "baru", "berhasil", "ada"
+
+STAMP_RE = re.compile(
+    r"\[\s*(\d{1,2})\s*[:.]\s*(\d{2})(?:\s*([AaPp])\.?\s*[Mm]\.?)?\s*,\s*"
+    r"(\d{1,4})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{1,4})\s*\]")
+
+
+# ------------------------------------------------------------------ jam pesan
+class StampReader:
+    """Membaca `data-pre-plain-text`. Urutan tanggal ('dmy' atau 'mdy') dipelajari dari bukti, bukan ditebak."""
+
+    def __init__(self, hint="dmy"):
+        self.hint = hint if hint in ("dmy", "mdy") else "dmy"
+        self.votes = {"dmy": 0, "mdy": 0}
+        self._voted = set()
+
+    @staticmethod
+    def hint_from_language(lang):
+        """Bahasa browser -> urutan tanggal bawaan. Hanya en-US (dan 'en' polos) memakai bulan/hari."""
+        l = (lang or "").strip().lower()
+        return "mdy" if l in ("en", "en-us") else "dmy"
+
+    def order(self):
+        if self.votes["dmy"] != self.votes["mdy"]:
+            return "dmy" if self.votes["dmy"] > self.votes["mdy"] else "mdy"
+        return self.hint
+
+    @staticmethod
+    def _raw(attr):
+        m = STAMP_RE.search(attr or "")
+        if not m:
+            return None
+        h, mi, ap, x, y, z = m.groups()
+        h, mi = int(h), int(mi)
+        if ap:
+            if not 1 <= h <= 12:
+                return None
+            h = h % 12 + (12 if ap.upper() == "P" else 0)
+        return h, mi, x, y, z
+
+    def vote(self, attr):
+        """Catat bukti urutan tanggal dari satu jam pesan (sekali per teks yang sama)."""
+        if attr in self._voted:
+            return
+        self._voted.add(attr)
+        raw = self._raw(attr)
+        if not raw or len(raw[2]) == 4:
+            return
+        a, b = int(raw[2]), int(raw[3])
+        if a > 12 >= b:
+            self.votes["dmy"] += 1
+        elif b > 12 >= a:
+            self.votes["mdy"] += 1
+
+    def parse(self, attr):
+        """'[14.30, 23/12/2026] Nama: ' -> datetime atau None (tidak berlaku bila tanggal mustahil)."""
+        raw = self._raw(attr)
+        if not raw:
+            return None
+        h, mi, x, y, z = raw
+        try:
+            if len(x) == 4:                                   # tahun-bulan-hari
+                return dt.datetime(int(x), int(y), int(z), h, mi)
+            yr = int(z)
+            if yr < 100:
+                yr += 2000
+            a, b = int(x), int(y)
+            day, month = (a, b) if self.order() == "dmy" else (b, a)
+            return dt.datetime(yr, month, day, h, mi)
+        except ValueError:
+            return None
+
+
+# ------------------------------------------------------------------ rentang waktu
+class Range:
+    """Rentang [start, end], batas ikut. newest_first: arah baca (True = dari chat terbaru ke lama)."""
+
+    def __init__(self, start, end, newest_first=True):
+        if end < start:
+            start, end = end, start
+        self.start, self.end, self.newest_first = start, end, bool(newest_first)
+
+    def has(self, when):
+        return self.start <= when <= self.end
+
+    def text(self):
+        f = "%d-%m-%Y %H:%M"
+        return "%s – %s" % (self.start.strftime(f), self.end.strftime(f))
+
+
+def parse_date(s):
+    """'23/12/2026', '23-12-2026', '23.12.2026' atau '2026-12-23' -> date, atau None."""
+    m = re.fullmatch(r"\s*(\d{1,4})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{1,4})\s*", s or "")
+    if not m:
+        return None
+    a, b, c = m.groups()
+    try:
+        if len(a) == 4:
+            return dt.date(int(a), int(b), int(c))
+        y = int(c)
+        y += 2000 if y < 100 else 0
+        return dt.date(y, int(b), int(a))
+    except ValueError:
+        return None
+
+
+def parse_clock(s):
+    """'8', '08:30', '8.30' -> (jam, menit), atau None."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?:\s*[:.]\s*(\d{2}))?\s*", s or "")
+    if not m:
+        return None
+    h, mi = int(m.group(1)), int(m.group(2) or 0)
+    return (h, mi) if 0 <= h <= 23 and 0 <= mi <= 59 else None
+
+
+MODES = ("today", "yesterday", "day", "span")
+
+
+def build_range(mode, d1="", d2="", t1="00:00", t2="23:59", newest_first=True, today=None):
+    """Susun Range dari isian tampilan. Mengembalikan (Range, "") atau (None, kode galat) dengan kode galat
+    "date" (tanggal tidak terbaca) atau "time" (jam tidak terbaca)."""
+    today = today or dt.date.today()
+    c1, c2 = parse_clock(t1), parse_clock(t2)
+    if c1 is None or c2 is None:
+        return None, "time"
+    if mode == "today":
+        a = b = today
+    elif mode == "yesterday":
+        a = b = today - dt.timedelta(days=1)
+    elif mode == "day":
+        a = b = parse_date(d1)
+    else:
+        a, b = parse_date(d1), parse_date(d2 or d1)
+    if a is None or b is None:
+        return None, "date"
+    start = dt.datetime(a.year, a.month, a.day, c1[0], c1[1])
+    end = dt.datetime(b.year, b.month, b.day, c2[0], c2[1]) + dt.timedelta(seconds=59)
+    return Range(start, end, newest_first), ""
+
+
+# ------------------------------------------------------------------ JavaScript (hanya membaca)
+JS_HARVEST = """() => {
+  const main = document.querySelector('#main');
+  if (!main) return null;
+  const out = [];
+  for (const el of main.querySelectorAll('div[data-id]')) {
+    const pre = el.querySelector('[data-pre-plain-text]');
+    let photo = false;
+    for (const i of el.querySelectorAll('img')) {
+      if (i.hasAttribute('data-plain-text') || i.classList.contains('emoji')) continue;
+      if (i.offsetWidth * i.offsetHeight >= 14400) { photo = true; break; }
+    }
+    out.push([el.getAttribute('data-id') || '', pre ? (pre.getAttribute('data-pre-plain-text') || '') : '',
+              el.innerText || '', photo]);
+  }
+  return out;
+}"""
+
+# Gulir daftar pesan. dir: 'up' (satu layar ke atas), 'bottom' (ke pesan terbaru). null = tidak ada daftar yang
+# bisa digulir (semua pesan sudah muat di layar).
+JS_SCROLL = """dir => {
+  const first = document.querySelector('#main div[data-id]');
+  if (!first) return null;
+  let sc = first.parentElement;
+  while (sc && sc !== document.body) {
+    const o = getComputedStyle(sc).overflowY;
+    if ((o === 'auto' || o === 'scroll') && sc.scrollHeight > sc.clientHeight + 4) break;
+    sc = sc.parentElement;
+  }
+  if (!sc || sc === document.body) return null;
+  if (dir === 'bottom') sc.scrollTop = sc.scrollHeight;
+  else sc.scrollTop = Math.max(0, sc.scrollTop - Math.max(200, sc.clientHeight * 0.85));
+  return {top: sc.scrollTop, h: sc.scrollHeight, c: sc.clientHeight};
+}"""
+
+
+class _Seen:
+    """Pesan yang sudah terbaca, berdasarkan data-id. Teks chat tidak disimpan: hanya resi, jam, dan tanda foto."""
+
+    def __init__(self, reader):
+        self.rd = reader
+        self.m = {}
+
+    def add_rows(self, rows):
+        """rows dari JS_HARVEST (urutan layar: atas = lama). Pesan tanpa jam mewarisi jam pesan sebelumnya."""
+        prev = None
+        new = 0
+        for mid, stamp, text, photo in rows:
+            if not mid:
+                continue
+            if stamp:
+                self.rd.vote(stamp)
+            rec = self.m.get(mid)
+            if rec is None:
+                rec = self.m[mid] = {"stamp": stamp, "resis": R.find_all(text), "photo": bool(photo), "prev": None}
+                new += 1
+            else:
+                if stamp and not rec["stamp"]:
+                    rec["stamp"] = stamp
+                if photo:
+                    rec["photo"] = True
+            cur = self.rd.parse(rec["stamp"]) if rec["stamp"] else None
+            if cur is None:
+                if rec["prev"] is None:
+                    rec["prev"] = prev        # tanpa jam sendiri: mewarisi jam pesan di atasnya pada layar yang sama
+                eff = rec["prev"]
+            else:
+                eff = cur
+            if eff is not None:
+                prev = eff
+        return new
+
+    def when(self, rec):
+        d = self.rd.parse(rec["stamp"]) if rec["stamp"] else None
+        return d if d is not None else rec["prev"]
+
+    def oldest(self):
+        ds = [d for d in (self.when(r) for r in self.m.values()) if d is not None]
+        return min(ds) if ds else None
+
+    def stamped(self):
+        return sum(1 for r in self.m.values() if r["stamp"] and self.rd.parse(r["stamp"]) is not None)
+
+
+def _sleep(sec, stop):
+    end = time.time() + sec
+    while time.time() < end:
+        if stop is not None and stop.is_set():
+            return
+        time.sleep(0.1)
+
+
+def _lang(page):
+    try:
+        return page.evaluate("() => navigator.language || ''")
+    except Exception:
+        return ""
+
+
+def entries_from(seen, rng):
+    """Resi dari pesan FOTO di dalam rentang. Satu resi satu kali (yang muncul lebih dulu menurut arah baca)."""
+    rows, in_range, photos, text_only, unknown = [], 0, 0, 0, 0
+    for mid, rec in seen.m.items():
+        d = seen.when(rec)
+        if d is None:
+            unknown += 1
+            continue
+        if not rng.has(d):
+            continue
+        in_range += 1
+        if rec["photo"]:
+            photos += 1
+            for r in rec["resis"]:
+                rows.append((d, r, mid))
+        elif rec["resis"]:
+            text_only += 1
+    rows.sort(key=lambda x: (x[0], x[1]), reverse=rng.newest_first)
+    out, got = [], set()
+    for d, r, mid in rows:
+        if r in got:
+            continue
+        got.add(r)
+        out.append({"resi": r, "when": d, "id": mid})
+    return out, dict(in_range=in_range, photos=photos, text_only=text_only, unknown=unknown)
+
+
+def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1, hint=None):
+    """Baca chat dari pesan terbaru ke atas sampai jam awal terlewati (atau awal chat tercapai).
+    tick(n_pesan, tertua) dipanggil tiap putaran. Mengembalikan dict: entries, reason, complete, seen, order, + hitungan."""
+    log = log or (lambda m: None)
+    rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
+    seen = _Seen(rd)
+    t0 = time.time()
+    reason, complete, no_growth, steps = OK, False, 0, 0
+    try:
+        page.evaluate(JS_SCROLL, "bottom")
+    except Exception:
+        pass
+    _sleep(0.7, stop)
+    while True:
+        if stop is not None and stop.is_set():
+            reason = STOP
+            break
+        if time.time() - t0 > max_seconds:
+            reason = TIMEOUT
+            break
+        rows = page.evaluate(JS_HARVEST)
+        if rows is None:
+            reason = NO_MAIN
+            break
+        seen.add_rows(rows)
+        if not seen.m:
+            reason = NO_MSG
+            break
+        if tick:
+            tick(len(seen.m), seen.oldest())
+        if seen.stamped() == 0 and steps >= 2:
+            reason = NO_STAMP
+            break
+        old = seen.oldest()
+        if old is not None and old <= rng.start:
+            complete = True
+            break
+        pos = page.evaluate(JS_SCROLL, "up")
+        if pos is None:                                       # semua pesan sudah muat di layar
+            complete = True
+            reason = OK
+            break
+        steps += 1
+        n0 = len(seen.m)
+        _sleep(0.12, stop)
+        seen.add_rows(page.evaluate(JS_HARVEST) or [])
+        if pos["top"] <= 2:                                   # di puncak: WhatsApp sedang memuat pesan lebih lama
+            end = time.time() + settle
+            while len(seen.m) == n0 and time.time() < end and not (stop is not None and stop.is_set()):
+                time.sleep(0.15)
+                seen.add_rows(page.evaluate(JS_HARVEST) or [])
+            if len(seen.m) == n0:
+                no_growth += 1
+                if no_growth >= 3:                            # awal chat: tidak ada pesan yang lebih lama
+                    complete, reason = True, TOP
+                    break
+            else:
+                no_growth = 0
+        else:
+            no_growth = 0
+    try:
+        page.evaluate(JS_SCROLL, "bottom")                    # kembalikan tampilan ke pesan terbaru
+    except Exception:
+        pass
+    entries, st = entries_from(seen, rng)
+    log("scan: %d pesan terbaca, %d berjam, %d resi" % (len(seen.m), seen.stamped(), len(entries)))
+    res = dict(entries=entries, reason=reason, complete=complete, seen=len(seen.m), stamped=seen.stamped(),
+               order=rd.order(), steps=steps, secs=round(time.time() - t0, 1))
+    res.update(st)
+    return res
+
+
+# ------------------------------------------------------------------ keadaan tiap hasil
+def classify(entries, db, in_list=()):
+    """Beri keadaan: sudah BERHASIL di tabel pusat `awb` (dilewati), sudah ada di daftar aktif, atau baru."""
+    import core
+    have = set(in_list)
+    out = []
+    for e in entries:
+        h = db.get(e["resi"])
+        if h and h[0] == core.BERHASIL:
+            st = S_DONE
+        elif e["resi"] in have:
+            st = S_IN_LIST
+        else:
+            st = S_NEW
+        out.append(dict(e, state=st))
+    return out
+
+
+# ------------------------------------------------------------------ Mode Standby (pesan baru saja)
+class Watcher:
+    """Memantau pesan BARU di bagian bawah chat. `prime()` mencatat pesan yang sudah ada (tidak diproses);
+    `poll()` mengembalikan resi dari pesan foto yang baru muncul sesudahnya."""
+
+    def __init__(self, page, hint=None):
+        self.page = page
+        self.rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
+        self.seen = _Seen(self.rd)
+        self.known = set()
+        self.ready = False
+
+    def _rows(self):
+        try:
+            self.page.evaluate(JS_SCROLL, "bottom")
+        except Exception:
+            pass
+        return self.page.evaluate(JS_HARVEST)
+
+    def prime(self):
+        rows = self._rows()
+        if rows is None:
+            return False
+        self.seen.add_rows(rows)
+        self.known = set(self.seen.m)
+        self.ready = True
+        return True
+
+    def poll(self):
+        """Daftar entri baru: {"resi","when","id"}. None bila halaman chat tidak terbaca."""
+        rows = self._rows()
+        if rows is None:
+            return None
+        self.seen.add_rows(rows)
+        out = []
+        for mid in [m for m in self.seen.m if m not in self.known]:
+            rec = self.seen.m[mid]
+            self.known.add(mid)
+            if rec["photo"] and rec["resis"]:
+                d = self.seen.when(rec) or dt.datetime.now()
+                out.extend({"resi": r, "when": d, "id": mid} for r in rec["resis"])
+        return out
