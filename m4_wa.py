@@ -422,3 +422,52 @@ class Watcher:
                 d = self.seen.when(rec) or dt.datetime.now()
                 out.extend({"resi": r, "when": d, "id": mid} for r in rec["resis"])
         return out
+
+
+# ------------------------------------------------------------------ pintu masuk (membuka sambungan ke Chrome WhatsApp)
+def _attach_page(p, log):
+    import wa_pod
+    browser, page = wa_pod.attach(p, log)
+    return browser, page
+
+
+def scan_job(rng, stop, log=None, tick=None):
+    """Dijalankan di utas sendiri: sambung ke Chrome WhatsApp (CDP), baca grup yang terbuka, putuskan sambungan."""
+    from playwright.sync_api import sync_playwright
+    log = log or (lambda m: None)
+    with sync_playwright() as p:
+        browser, page = _attach_page(p, log)
+        try:
+            return scan(page, rng, stop, log, tick)
+        finally:
+            try:
+                browser.close()                 # hanya memutus sambungan; Chrome tetap terbuka
+            except Exception:
+                pass
+
+
+def standby_job(stop, log, on_new, paused=None, interval=15.0):
+    """Mode Standby: pantau pesan baru sampai `stop`. on_new(entri) dipanggil bila ada foto baru dengan resi.
+    paused() True = jangan menyentuh halaman (bot lain sedang memakai WhatsApp)."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        browser, page = _attach_page(p, log)
+        try:
+            w = Watcher(page)
+            if not w.prime():
+                raise RuntimeError("no_main")
+            log("standby siap")
+            while not stop.is_set():
+                _sleep(interval, stop)
+                if stop.is_set():
+                    break
+                if paused is not None and paused():
+                    continue
+                new = w.poll()
+                if new:
+                    on_new(new)
+        finally:
+            try:
+                browser.close()
+            except Exception:
+                pass

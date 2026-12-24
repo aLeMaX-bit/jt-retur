@@ -27,6 +27,11 @@ try:                      # bagian Daftar Resi (Tahap 2): kegagalan memuatnya ti
     _LIST_ERR = None
 except Exception as _e_list:
     ui_menu4_list, _LIST_ERR = None, _e_list
+try:                      # bagian WhatsApp (Tahap 3): terpisah dan terjaga
+    import ui_menu4_wa
+    _WA_ERR = None
+except Exception as _e_wa:
+    ui_menu4_wa, _WA_ERR = None, _e_wa
 try:                      # bagian Proses dan Daftar Periksa (Tahap 2): sama, terpisah dan terjaga
     import ui_menu4_run
     _RUN_ERR = None
@@ -34,9 +39,9 @@ except Exception as _e_run:
     ui_menu4_run, _RUN_ERR = None, _e_run
 
 KEY = "podretur"
-SECTIONS = (("list", "m4s_list"), ("run", "m4s_run"), ("check", "m4s_check"), ("uji", "m4s_uji"))
+SECTIONS = (("list", "m4s_list"), ("run", "m4s_run"), ("check", "m4s_check"), ("wa", "m4s_wa"), ("uji", "m4s_uji"))
 # (jarak kiri-kanan, ukuran huruf) tombol bagian, dari yang terlonggar ke yang terketat; dipilih menurut lebar baris judul
-SEC_LEVELS = ((12, 10), (8, 10), (6, 9), (5, 9), (4, 8))
+SEC_LEVELS = ((12, 10), (8, 10), (6, 9), (5, 9), (4, 8), (3, 8))
 # bagian tab: Daftar Resi, Proses, Daftar Periksa (Tahap 2) dan Uji Akurasi (Tahap 1)
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")
@@ -125,6 +130,7 @@ class Menu4Tab:
         self.f_list = ttk.Frame(self.page)
         self.f_run = ttk.Frame(self.page)
         self.f_check = ttk.Frame(self.page)
+        self.f_wa = ttk.Frame(self.page)
         self.f_uji = ttk.Frame(self.page)
 
     def _on_sec_host(self, e):
@@ -185,6 +191,17 @@ class Menu4Tab:
                     w.destroy()
                 ttk.Label(frame, text=t(key, "%s: %s" % (type(e).__name__, str(e)[:160])),
                           wraplength=700, justify="left", padding=16).pack(fill="x")
+        self.wa_sec = None
+        try:
+            if ui_menu4_wa is None:
+                raise _WA_ERR or RuntimeError("ui_menu4_wa")
+            self.wa_sec = ui_menu4_wa.WaSection(self.app, self.f_wa)
+        except Exception as e:
+            _log_error(e)
+            for w in self.f_wa.winfo_children():
+                w.destroy()
+            ttk.Label(self.f_wa, text=t("m4w_error", "%s: %s" % (type(e).__name__, str(e)[:160])),
+                      wraplength=700, justify="left", padding=16).pack(fill="x")
 
     def show_section(self, sec, save=True):
         if sec not in dict(SECTIONS):
@@ -193,11 +210,16 @@ class Menu4Tab:
         for k, b in self.sec_btns.items():
             b.active = (k == sec)
             b.configure(bg=b._bg(False), fg=b._fg())
-        frames = {"list": self.f_list, "run": self.f_run, "check": self.f_check, "uji": self.f_uji}
+        frames = {"list": self.f_list, "run": self.f_run, "check": self.f_check, "wa": self.f_wa, "uji": self.f_uji}
         for f in frames.values():
             f.pack_forget()
         frames[sec].pack(fill="both", expand=True)
-        sub = {"run": self.run_sec, "check": self.check_sec}.get(sec)
+        if sec == "list" and getattr(self, "list_sec", None) is not None:
+            try:
+                self.list_sec.refresh_all()        # resi baru dari bagian WhatsApp / Standby
+            except Exception as e:
+                _log_error(e)
+        sub = {"run": self.run_sec, "check": self.check_sec, "wa": self.wa_sec}.get(sec)
         if sub is not None:
             try:
                 sub.on_show()

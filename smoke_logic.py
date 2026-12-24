@@ -1093,5 +1093,243 @@ check("Proses: setiap keadaan punya label", all("m4r_s_" + st in i18n.STR["id"] 
 _ck = ("m4_fatal", "ask_test_title", "retry_periksa_warn", "retry_title", "kill_bot", "copy_all_btn", "open_data", "m4_export_ok", "m4_flt", "m4_w_label")
 check("Proses: kunci lama yang dipakai ulang tersedia di tiga bahasa", all(k in i18n.STR[lg] for k in _ck for lg in ("id", "en", "zh")))
 
+
+# ====================================================================================================
+# Tahap 3: cek JMS (m4_jms) + unduh dari WhatsApp di pengendali Proses
+# ====================================================================================================
+import m4_jms as JMS3
+import m4_wa as W3
+
+_nk3 = [k for k in i18n.STR["id"] if k.startswith("m4w_") and k not in ("m4w_bad_shape",) and not k.startswith(
+    ("m4w_junk", "m4w_letters3", "m4w_long", "m4w_ocr", "m4w_phone", "m4w_prefix", "m4w_short"))]
+check("WhatsApp: kunci terjemahan ada (%d)" % len(_nk3), len(_nk3) >= 60)
+check("WhatsApp: tiga bahasa lengkap", not [(lg, k) for lg in ("en", "zh") for k in _nk3 if not i18n.STR[lg].get(k, "").strip()])
+check("WhatsApp: jumlah %-penampung sama di tiga bahasa", not [k for k in _nk3 if len({tuple(_re2.findall(r"%[sd]", i18n.STR[lg][k])) for lg in ("id", "en", "zh")}) != 1])
+check("WhatsApp: kunci galat tanggal/jam dan keadaan ada", all(k in i18n.STR["id"] for k in ("m4w_bad_date", "m4w_bad_time", "m4w_s_baru", "m4w_s_berhasil", "m4w_s_ada", "m4w_p_no_main", "m4w_p_no_msg", "m4w_p_no_stamp")))
+
+# --- search_awb dengan halaman tiruan (logika saja; halaman JMS asli belum pernah dicoba)
+class _Loc:
+    def __init__(self, page, name):
+        self.page, self.name = page, name
+        self.first = self
+
+    def fill(self, v, timeout=0):
+        self.page.log.append(("fill", v))
+
+    def click(self, timeout=0):
+        self.page.log.append(("click", self.name))
+        self.page.searched = True
+
+
+class _Page3:
+    def __init__(self):
+        self.log, self.searched = [], False
+
+    def locator(self, sel):
+        return _Loc(self, sel)
+
+
+class _W3:
+    def __init__(self, info, toast="", empty_after=True):
+        self.page, self.info, self.toast, self.empty_after = _Page3(), info, toast, empty_after
+        self.cleared = 0
+
+    def _page(self):
+        return self.page
+
+    def ensure_no_popup(self):
+        pass
+
+    def retry(self, fn):
+        return fn()
+
+    def dismiss_popups(self):
+        pass
+
+    def mark_toasts(self):
+        pass
+
+    def has_info(self):
+        return self.info and self.page.searched
+
+    def error_toast(self):
+        return self.toast if self.page.searched else ""
+
+    def clear_form(self):
+        self.cleared += 1
+
+    def form_empty(self):
+        return self.empty_after
+
+
+_w3a = _W3(True)
+_r3a = JMS3.search_awb(_w3a, "JY2281623801")
+check("Cek JMS: paket ditemukan -> layak, formulir dikosongkan, tidak ada tombol simpan",
+      _r3a[0] is True and _w3a.cleared == 1 and [x for x in _w3a.page.log if x[0] == "click"] == [("click", automation_sel)] if (automation_sel := __import__("automation").SEL["search"]) else False, str(_w3a.page.log))
+_w3b = _W3(False, toast="Waybill tidak ada")
+_r3b = JMS3.search_awb(_w3b, "JY2281623802")
+check("Cek JMS: paket tidak muncul -> tidak layak dengan keterangan, formulir tetap dikosongkan",
+      _r3b[0] is False and "Informasi paket tidak muncul" in _r3b[1] and "Waybill tidak ada" in _r3b[1] and _w3b.cleared == 1, str(_r3b))
+_w3c = _W3(True, empty_after=False)
+try:
+    JMS3.search_awb(_w3c, "JY2281623803")
+    _raised = False
+except __import__("automation").StopRun:
+    _raised = True
+check("Cek JMS: formulir tidak bisa dikosongkan -> berhenti (StopRun)", _raised)
+
+
+class _Env3:
+    def __init__(self, script, online=True):
+        self.script, self.calls, self._on, self.logs = script, [], online, []
+
+    def log(self, m):
+        self.logs.append(m)
+
+    def online(self):
+        return self._on
+
+    def wait_online(self, log):
+        return False
+
+    def settle_popups(self, secs):
+        return 0
+
+    def search(self, awb, factor):
+        self.calls.append(awb)
+        v = self.script[awb]
+        if isinstance(v, BaseException):
+            raise v
+        return v
+
+
+class _Pop(Exception):
+    pass
+
+
+class _Stp(Exception):
+    pass
+
+
+_db3 = core.DB(os.path.join(tempfile.mkdtemp(), "c3.db"))
+_L3 = ["JY2281623811", "JY2281623812", "JY2281623813", "JY2281623814"]
+_its3 = RUN.plan(_db3, _L3, tempfile.mkdtemp())
+_db3.set(_L3[3], 4, "", core.BERHASIL, "1: Permintaan Berhasil")
+_e3 = _Env3({_L3[0]: (True, "", 1.0), _L3[1]: (False, "Informasi paket tidak muncul", 1.0), _L3[2]: (True, "", 1.0), _L3[3]: (True, "", 1.0)})
+_r3 = JMS3.check_batch(_its3, _db3, _e3, _th5.Event(), _th5.Event(), exc_stop=_Stp, exc_popup=_Pop)
+_b3 = {i["awb"]: i for i in _its3}
+check("Cek JMS (batch): 2 layak, 1 tidak, 1 dilewati karena sudah BERHASIL (tidak dicari lagi)",
+      (_r3["layak"], _r3["tidak"], _r3["skipped"], _r3["stopped"]) == (2, 1, 1, "") and _L3[3] not in _e3.calls, str((_r3, _e3.calls)))
+check("Cek JMS (batch): layak ditandai, tidak layak jadi TIDAK_BISA dan tercatat di tabel pusat",
+      _b3[_L3[0]].get("elig") and not _b3[_L3[1]].get("elig") and _b3[_L3[1]]["state"] == RUN.TIDAK_BISA and
+      _db3.get(_L3[1])[0] == core.TIDAK_BISA and (_db3.get(_L3[0]) or (None,))[0] not in (core.TIDAK_BISA, core.BERHASIL) and _b3[_L3[3]]["state"] == RUN.BERHASIL)
+_its3b = RUN.plan(_db3, _L3[:3], tempfile.mkdtemp())
+_r3p = JMS3.check_batch(_its3b, _db3, _Env3({_L3[0]: _Pop("popup"), _L3[1]: (True, "", 1), _L3[2]: (True, "", 1)}), _th5.Event(), _th5.Event(),
+                        exc_stop=_Stp, exc_popup=_Pop)
+check("Cek JMS (batch): popup tak tertutup -> berhenti, resi sisanya tidak disentuh", _r3p["stopped"] == "popup" and _r3p["layak"] == 0)
+_ev3 = _th5.Event(); _ev3.set()
+check("Cek JMS (batch): tombol Hentikan dihormati", JMS3.check_batch(_its3b, _db3, _Env3({}), _ev3, _th5.Event(), exc_stop=_Stp, exc_popup=_Pop)["stopped"] == "stop")
+check("Cek JMS (batch): internet putus dan tak pulih -> berhenti 'offline', tidak mencari",
+      JMS3.check_batch(_its3b, _db3, _Env3({}, online=False), _th5.Event(), _th5.Event(), exc_stop=_Stp, exc_popup=_Pop)["stopped"] == "offline")
+
+# --- pengendali: cek JMS -> unduh WhatsApp -> analisis -> daftarkan
+_db13 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl13.db"))
+_f13 = tempfile.mkdtemp()
+_X = ["JY2281623821", "JY2281623822", "JY2281623823", "JY2281623824", "JY2281623825"]
+_elig13 = {_X[0]: True, _X[1]: False, _X[2]: True, _X[3]: True, _X[4]: True}
+_searched13, _dl13 = [], []
+_real_search, _real_run_job = CTL.JMS.search_awb, wa_pod.run_job
+
+
+def _fake_search(w, awb, factor=1.0):
+    _searched13.append(awb)
+    return (True, "", 0.1) if _elig13[awb] else (False, "Informasi paket tidak muncul (Waybill tidak ada)", 0.1)
+
+
+def _fake_run_job(cfg, items, on_item, log, stop):
+    for w in items:
+        _dl13.append(w["resi"])
+        if w["resi"] in (_X[0], _X[2]):
+            open(os.path.join(cfg["folder"], w["resi"] + ".jpg"), "wb").write(b"foto-" + w["resi"].encode())
+            w["status"], w["note"] = wa_pod.ST_OK, ""
+        else:
+            w["status"], w["note"] = wa_pod.ST_NOTFOUND, "pesan tidak ditemukan"
+        on_item(w)
+
+
+def _an13(path, cancel=None, ink_t=None, resi=None):
+    return {"decision": pv.TOLAK if resi.endswith("21") else pv.TIDAK, "evidence": "x", "secs": 0.1}
+
+
+CTL.JMS.search_awb, wa_pod.run_job, pv.analyse_file = _fake_search, _fake_run_job, _an13
+_fw13 = _FWorker({})
+_app13 = _FApp(_db13, _fw13)
+_app13.pod_group, _app13.save_cfg = "", lambda: None
+_app13.pod_state.update(jeda=0.0)
+_app13.m4_state["active"] = _L5.ActiveList(_db13)
+_app13.m4_state["active"].create("WA", _R5.parse_text(" ".join(_X)), _L5.SRC_WA)
+_app13.m4_state["pod_folder"] = _f13
+_c13 = CTL.RunCtl(_app13)
+_v13 = _View(); _c13.attach("t", _v13)
+_S13 = _c13.prepare()
+check("Alur WhatsApp: 5 resi tanpa foto di awal", _S13[RUN.FOTO_HILANG] == 5, str(_S13))
+_c13.start(register=True, analyse=True, fetch=True, check=True)
+check("Alur WhatsApp: fase pertama = cek JMS dan bot lain tidak bisa mulai", _c13.phase == "cek" and _c13.busy())
+_ok13 = _app13.drive(lambda: not _c13.busy(), 40)
+_b13 = {i["awb"]: i for i in _c13.items}
+check("Alur WhatsApp: selesai tanpa peringatan", _ok13 and "alert" not in _v13.kinds() and _app13.running is False, str((_c13.last, _v13.kinds())))
+check("Alur WhatsApp: semua resi dicek di JMS lebih dulu", sorted(_searched13) == sorted(_X), str(_searched13))
+check("Alur WhatsApp: resi yang tidak layak TIDAK diunduh dan jadi TIDAK_BISA bercatatan",
+      _X[1] not in _dl13 and _b13[_X[1]]["state"] == RUN.TIDAK_BISA and "tidak muncul" in _b13[_X[1]]["note"] and _db13.get(_X[1])[0] == core.TIDAK_BISA)
+check("Alur WhatsApp: hanya yang layak diunduh", sorted(_dl13) == sorted([_X[0], _X[2], _X[3], _X[4]]), str(_dl13))
+check("Alur WhatsApp: foto tidak ditemukan di grup -> tetap FOTO_HILANG dengan catatan, tidak didaftarkan",
+      _b13[_X[3]]["state"] == RUN.FOTO_HILANG and _b13[_X[3]]["note"] and all(c[0] != _X[3] for c in _fw13.calls))
+check("Alur WhatsApp: foto yang diunduh dianalisis; TOLAK didaftarkan dengan foto yang benar, TIDAK masuk Daftar Periksa",
+      [c[0] for c in _fw13.calls] == [_X[0]] and _fw13.calls[0][1] == "Penerima Menolak Menerima Paket" and _fw13.calls[0][2].endswith(_X[0] + ".jpg") and
+      _b13[_X[0]]["state"] == RUN.BERHASIL and _b13[_X[2]]["state"] == RUN.PERIKSA, str((_fw13.calls, [_b13[x]["state"] for x in _X])))
+check("Alur WhatsApp: urutan daftar tidak berubah", [i["awb"] for i in sorted(_c13.items, key=lambda i: i["urut"])] == _X)
+check("Alur WhatsApp: pesan akhir memuat hasil pendaftaran", "1" in _c13.last, _c13.last)
+
+# batas 'uji dulu': hanya sebanyak itu yang dicek dan diunduh
+_searched13.clear(); _dl13.clear()
+_db14 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl14.db"))
+_f14 = tempfile.mkdtemp()
+_app14 = _FApp(_db14, _FWorker({}))
+_app14.pod_group, _app14.save_cfg = "", lambda: None
+_app14.pod_state.update(jeda=0.0)
+_app14.m4_state["active"] = _L5.ActiveList(_db14)
+_app14.m4_state["active"].create("WA2", _R5.parse_text(" ".join(_X)), _L5.SRC_WA)
+_app14.m4_state["pod_folder"] = _f14
+_c14 = CTL.RunCtl(_app14)
+_c14.prepare()
+_c14.start(register=False, analyse=False, limit=2, fetch=True, check=True)
+_app14.drive(lambda: not _c14.busy(), 40)
+check("Alur WhatsApp: batas uji 2 -> hanya 2 resi dicek", len(_searched13) == 2, str(_searched13))
+
+# tanpa cek (check=False) langsung unduh; popup di JMS menghentikan sebelum unduh
+_searched13.clear(); _dl13.clear()
+
+
+def _pop_search(w, awb, factor=1.0):
+    raise CTL.automation_mod_popup("popup") if hasattr(CTL, "automation_mod_popup") else __import__("automation").PopupBlocked("popup")
+
+
+CTL.JMS.search_awb = _pop_search
+_db15 = core.DB(os.path.join(tempfile.mkdtemp(), "ctl15.db"))
+_app15 = _FApp(_db15, _FWorker({}))
+_app15.pod_group, _app15.save_cfg = "", lambda: None
+_app15.pod_state.update(jeda=0.0)
+_app15.m4_state["active"] = _L5.ActiveList(_db15)
+_app15.m4_state["active"].create("WA3", _R5.parse_text(" ".join(_X[:2])), _L5.SRC_WA)
+_app15.m4_state["pod_folder"] = tempfile.mkdtemp()
+_c15 = CTL.RunCtl(_app15)
+_v15 = _View(); _c15.attach("t", _v15)
+_c15.prepare()
+_c15.start(register=True, analyse=True, fetch=True, check=True)
+_app15.drive(lambda: not _c15.busy(), 40)
+check("Alur WhatsApp: popup JMS saat cek -> berhenti dengan peringatan, tidak ada unduhan", not _dl13 and "alert" in _v15.kinds() and _app15.running is False, str(_c15.last))
+CTL.JMS.search_awb, wa_pod.run_job, pv.analyse_file = _real_search, _real_run_job, _real_an
+check("WhatsApp: daftar dari WhatsApp diberi nama bertanggal", _L5.default_name(_L5.SRC_WA).startswith("WhatsApp "))
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)

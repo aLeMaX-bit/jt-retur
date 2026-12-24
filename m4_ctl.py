@@ -14,6 +14,7 @@ import threading
 import time
 
 import core
+import m4_jms as JMS
 import m4_list as L
 import m4_logic as ML
 import m4_run as RUN
@@ -23,6 +24,7 @@ from i18n import t
 PUMP_MS = 150
 PUMP_MAX = 80
 PREFLIGHT = ("waybill", "search", "reason", "attach_area", "save_new")    # elemen halaman yang wajib terdeteksi
+PREFLIGHT_CHECK = ("waybill", "search")                                   # cek kelayakan hanya memakai pencarian
 CRITICAL = ("popup", "cek", "error", "offline")                           # alasan berhenti yang perlu kotak pesan
 
 
@@ -55,6 +57,9 @@ class _Env:
     def process(self, job, factor, log):
         return self.w.process_awb(job, factor, log)
 
+    def search(self, awb, factor):
+        return JMS.search_awb(self.w, awb, factor)
+
 
 def get(app):
     """Pengendali milik app (dibuat sekali)."""
@@ -83,7 +88,7 @@ class RunCtl:
         self.sig = None
         self.q = queue.Queue()
         self.views = {}
-        self.phase = ""                # "", "analisis", "registrasi"
+        self.phase = ""                # "", "cek", "unduh", "analisis", "registrasi"
         self.reg = ""                  # "", "queued", "running"
         self.register_after = False
         self.limit = None
@@ -93,6 +98,10 @@ class RunCtl:
         self.prog = (0, 1)
         self.an_total = 0
         self.an_done = 0
+        self.dl_done = 0
+        self.analyse_flag = True
+        self.check_on = True
+        self.fetch_res = dict(layak=0, tidak=0, ok=0, gagal=0)
         self._pumping = False
 
     # ------------------------------------------------------------------ tampilan terpasang
@@ -141,15 +150,17 @@ class RunCtl:
         """Bot lain (Registrasi lama, Download POD, Print, Uji Akurasi) sedang berjalan? Kegiatan pengendali ini
         sendiri tidak dihitung."""
         a = self.app
+        if self.st.get("wa_busy"):
+            return True
         pod = a.pod_state.get("thread")
         if pod and pod.is_alive():
             return True
         if a.print_state.get("busy"):
             return True
         th = self.st.get("thread")
-        if th and th.is_alive() and self.phase != "analisis":
+        if th and th.is_alive() and self.phase not in ("analisis", "unduh"):
             return True
-        return bool(a.running and self.phase != "registrasi")
+        return bool(a.running and self.phase not in ("registrasi", "cek"))
 
     def prepare(self, touch=True):
         """Baca daftar aktif + folder foto dan susun rencana. touch=False: tabel pusat tidak ditulis."""
@@ -171,17 +182,31 @@ class RunCtl:
         return bool(f) and os.path.isdir(f)
 
     # ------------------------------------------------------------------ memulai
-    def start(self, register=True, analyse=True, limit=None):
-        """Mulai fase yang diminta. Pemanggil (tampilan) sudah memeriksa syarat dan meminta konfirmasi."""
+    def start(self, register=True, analyse=True, limit=None, fetch=False, check=True):
+        """Mulai fase yang diminta. Pemanggil (tampilan) sudah memeriksa syarat dan meminta konfirmasi.
+        fetch: resi tanpa foto lebih dulu dicek di JMS (check) lalu fotonya diunduh dari WhatsApp."""
         self.stop_ev.clear()
         self.pause_ev.clear()
         self.register_after = register
         self.limit = limit
+        self.analyse_flag = analyse
         self.q = queue.Queue()
         self.an_done = 0
+        self.fetch_res = dict(layak=0, tidak=0, ok=0, gagal=0)
+        need = [it for it in self.items if it["state"] == RUN.FOTO_HILANG] if fetch else []
+        if limit:
+            need = need[:int(limit)]          # "Uji dulu": hanya sebanyak itu yang dicek dan diunduh
+        if need:
+            self.check_on = bool(check)
+            self._start_fetch(need)
+        else:
+            self._go_analysis()
+        self.notify("state")
+
+    def _go_analysis(self):
         todo = [it for it in self.items if it["state"] == RUN.BARU and it["photo"]]
         self.an_total = len(todo)
-        if analyse and todo:
+        if self.analyse_flag and todo:
             workers = ML.worker_count(self.st.get("workers", 2))
             th = threading.Thread(target=RUN.analyse_items, args=(self.items, self.app.db, workers, self.stop_ev, self.q),
                                   daemon=True)
@@ -194,7 +219,149 @@ class RunCtl:
             self._schedule()
         else:
             self._analysis_done("end", None)
-        self.notify("state")
+
+    # ------------------------------------------------------------------ fase unduh dari WhatsApp (didahului cek JMS)
+    def _start_fetch(self, need):
+        if self.check_on:
+            if self.app.worker is None or self.automation is None:
+                self.say(t("m4r_no_worker"))
+                self.notify("alert", t("m4r_no_worker"))
+                self.finish()
+                return
+            self.phase = "cek"
+            self.app.running = True
+            q, total = self.q, len(need)
+            self.prog = (0, total)
+            self.notify("prog", 0, total)
+            self.say(t("m4w_chk_start", total))
+            self.app.worker.submit(lambda: self._chk_job(need, q))
+            self._schedule()
+        else:
+            self._start_download(need)
+
+    def _chk_job(self, todo, q):
+        """Berjalan di utas Playwright (app.worker): hanya mencari resi di JMS, tidak menyimpan apa pun."""
+        try:
+            try:
+                d = self.app.worker.diagnose()
+            except Exception as e:
+                q.put(("cfail", t("m4r_no_page", (str(e).splitlines() or [type(e).__name__])[0])))
+                return
+            bad = [k for k in PREFLIGHT_CHECK if d.get(k) != "TERDETEKSI"]
+            if bad:
+                q.put(("cfail", t("m4r_bad_page", ", ".join(bad))))
+                return
+            env = _Env(self.app.worker, lambda m: q.put(("log", m)))
+            res = JMS.check_batch(
+                todo, self.app.db, env, self.stop_ev, self.pause_ev,
+                on_update=lambda it: q.put(("item", it)), on_progress=lambda k, n: q.put(("prog", k, n)),
+                factor=self.speed_factor(), exc_stop=self.automation.StopRun, exc_popup=self.automation.PopupBlocked, tr=t)
+            q.put(("cend", res))
+        except Exception as e:
+            log_error(e, "Menu 4 cek JMS")
+            q.put(("cfail", "%s: %s" % (type(e).__name__, str(e)[:160])))
+        finally:
+            self.app.running = False
+
+    def _chk_done(self, res):
+        self.app.running = False
+        self.fetch_res["layak"], self.fetch_res["tidak"] = res["layak"], res["tidak"]
+        why = {"stop": t("m4r_stop_stop"), "popup": t("m4r_stop_popup"), "cek": t("m4r_stop_cek"),
+               "error": t("m4r_stop_error"), "offline": t("m4r_stop_offline")}.get(res.get("stopped", ""), "")
+        self.say(t("m4w_chk_end", res["layak"], res["tidak"], res["skipped"]) + (" " + why if why else ""))
+        if res.get("stopped"):
+            self.phase = ""
+            self.finish()
+            if res["stopped"] in CRITICAL:
+                self.notify("alert", t("m4w_chk_end", res["layak"], res["tidak"], res["skipped"]) + " " + why)
+            return
+        self._start_download([it for it in self.items if it["state"] == RUN.FOTO_HILANG and it.get("elig")])
+
+    def _chk_fail(self, msg):
+        self.phase = ""
+        self.app.running = False
+        self.say(msg)
+        self.finish()
+        self.notify("alert", msg)
+
+    def _start_download(self, todo):
+        if not todo:
+            self.say(t("m4w_dl_none"))
+            self.phase = ""
+            self._go_analysis()
+            return
+        self.phase = "unduh"
+        total = len(todo)
+        self.prog = (0, total)
+        self.dl_done = 0
+        self.notify("prog", 0, total)
+        self.say(t("m4w_dl_start", total))
+        by = {it["awb"]: it for it in todo}
+        wa_items = [{"urut": i, "resi": it["awb"], "status": "BELUM DIPROSES", "note": ""} for i, it in enumerate(todo, 1)]
+        q = self.q
+        th = threading.Thread(target=self._dl_job, args=(wa_items, by, q), daemon=True)
+        self.st["thread"] = th
+        th.start()
+        self._schedule()
+
+    def _dl_job(self, wa_items, by, q):
+        """Utas biasa: memakai bot Download POD lama (wa_pod.run_job): cari resi di grup, unduh foto jadi <RESI>.jpg."""
+        try:
+            import wa_pod
+
+            def on_item(w):
+                q.put(("dl", by[w["resi"]], w["status"], w.get("note", "")))
+
+            def on_group(name):
+                self.app.pod_group = name
+                self.app.save_cfg()
+
+            cfg = {"folder": self.st.get("pod_folder", ""), "jeda": self.app.pod_state.get("jeda", 3.0),
+                   "group": self.app.pod_group, "on_group": on_group}
+            wa_pod.run_job(cfg, wa_items, on_item, lambda m: q.put(("log", m)), self.stop_ev)
+            q.put(("dend", None))
+        except Exception as e:
+            log_error(e, "Menu 4 unduh WhatsApp")
+            q.put(("dfail", "%s: %s" % (type(e).__name__, str(e)[:200])))
+
+    def _refresh_photo(self, it):
+        """Foto baru ada di folder: susun ulang SATU resi (keadaan BARU) tanpa menyentuh resi lain."""
+        new = RUN.plan(self.app.db, [it["awb"]], self.st.get("pod_folder", ""))[0]
+        new["urut"] = it["urut"]
+        RUN.save_row(self.app.db, new)
+        it.clear()
+        it.update(new)
+
+    def _dl_item(self, it, status, note):
+        import wa_pod
+        self.dl_done += 1
+        self.prog = (self.dl_done, self.prog[1])
+        self.notify("prog", self.dl_done, self.prog[1])
+        if status in (wa_pod.ST_OK, wa_pod.ST_EXIST):
+            self._refresh_photo(it)
+            if it["state"] == RUN.BARU:
+                self.fetch_res["ok"] += 1
+        else:
+            it["note"] = note or status
+            RUN.save_row(self.app.db, it)
+            self.fetch_res["gagal"] += 1
+        self.say(t("m4w_dl_item", self.dl_done, self.prog[1], it["awb"]))
+        self.notify("item", it)
+
+    def _dl_done(self, ok, msg=""):
+        if self.phase != "unduh":
+            return
+        self.phase = ""
+        r = self.fetch_res
+        self.say(t("m4w_dl_end", r["ok"], r["gagal"]) if ok else msg)
+        if not ok:
+            self.finish()
+            self.notify("alert", msg)
+            return
+        if self.stop_ev.is_set():
+            self.finish()
+            return
+        self._go_analysis()
 
     def _schedule(self):
         if not self._pumping:
@@ -236,6 +403,16 @@ class RunCtl:
             self.notify("prog", msg[1], msg[2])
         elif kind in ("end", "fatal"):
             self._analysis_done(kind, msg[1])
+        elif kind == "cend":
+            self._chk_done(msg[1])
+        elif kind == "cfail":
+            self._chk_fail(msg[1])
+        elif kind == "dl":
+            self._dl_item(msg[1], msg[2], msg[3])
+        elif kind == "dend":
+            self._dl_done(True)
+        elif kind == "dfail":
+            self._dl_done(False, msg[1])
         elif kind == "rend":
             self._reg_done(msg[1])
         elif kind == "rfail":

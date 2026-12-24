@@ -283,9 +283,9 @@ try:
     check("Menu 4: tidak sibuk saat awal", not a.any_busy())
     a.show_tab("podretur"); a.update(); time.sleep(0.4); a.update(); shot(a, "tab_podretur")
     m4 = a.menu4_tab
-    check("Menu 4: empat bagian (Daftar Resi, Proses, Daftar Periksa, Uji Akurasi)",
-          set(m4.sec_btns) == {"list", "run", "check", "uji"} and m4.list_sec is not None and m4.run_sec is not None and
-          m4.check_sec is not None)
+    check("Menu 4: lima bagian (Daftar Resi, Proses, Daftar Periksa, WhatsApp, Uji Akurasi)",
+          set(m4.sec_btns) == {"list", "run", "check", "wa", "uji"} and m4.list_sec is not None and m4.run_sec is not None and
+          m4.check_sec is not None and m4.wa_sec is not None)
     _row = m4.sec_btns["list"].master
     check("Menu 4: tombol bagian ada di baris judul (hemat tinggi)",
           any(c.winfo_class() == "Label" and "POD" in str(c.cget("text")) for c in _row.winfo_children()))
@@ -887,6 +887,29 @@ try:
             check("Daftar Periksa (%s): keputusan bot, usulan bot, resi tidak terpotong" % _lg, not _bad, str(_bad) + str({c: _ct.column(c, "width") for c in UR5.CCOLS}))
             if _lg == "zh":
                 shot(a, "m4_periksa_" + _lg)
+            # ---- bagian WhatsApp (Tahap 3)
+            import m4_wa as _W3
+            import datetime as _dt5
+            m4.show_section("wa"); a.update(); time.sleep(0.3); a.update()
+            _wa = m4.wa_sec
+            check("WhatsApp (%s): bagian terbuka (tabel terlihat, tabel Proses tersembunyi)" % _lg,
+                  _wa is not None and _wa.tv.winfo_ismapped() and not m4.run_sec.tv.winfo_ismapped())
+            check("WhatsApp (%s): tabel muat minimal satu baris penuh" % _lg, _wa.tv.winfo_height() >= 80, str(_wa.tv.winfo_height()))
+            _wa.rows[:] = [dict(resi="JY2345678901", when=_dt5.datetime(2026, 12, 23, 14, 30), id="a", state=_W3.S_NEW),
+                           dict(resi="JY2345678902", when=_dt5.datetime(2026, 12, 23, 14, 31), id="b", state=_W3.S_DONE),
+                           dict(resi="JY2345678903", when=_dt5.datetime(2026, 12, 23, 14, 32), id="c", state=_W3.S_IN_LIST)]
+            _wa.fill_table(); a.update()
+            _wt = _wa.tv
+            _bad = (_not_fit(_wt, "state", [UR5.t(k) for k in ("m4w_s_baru", "m4w_s_berhasil", "m4w_s_ada")]) +
+                    _not_fit(_wt, "resi", ["JY2345678901"]) + _not_fit(_wt, "when", ["23-12-2026 14:30"]))
+            check("WhatsApp (%s): waktu, resi, keadaan tidak terpotong" % _lg, len(_wt.get_children()) == 3 and not _bad, str(_bad))
+            _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
+            check("WhatsApp (%s): tombol tidak terpotong" % _lg, not _clipw, str(_clipw))
+            check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati" % _lg, _wa.b_standby._text == UR5.t("m4w_sb_start"), _wa.b_standby._text)
+            if _lg != "id":
+                shot(a, "m4_wa_" + _lg)
+            _wa.rows[:] = []
+            _wa.fill_table()
         a.theme = "light"; a.build_all(); a.update(); a.show_tab("podretur"); a.update()
         for _sx in ("run", "check"):
             a.menu4_tab.show_section(_sx); a.update(); time.sleep(0.3); a.update(); shot(a, "terang_m4_" + _sx)
@@ -896,6 +919,23 @@ try:
         # kembalikan daftar aktif semula supaya uji berikutnya (bahasa/tema Daftar Resi) tetap sah
         m4.list_sec.open_list(_prev_lid); a.update()
         sec = m4.list_sec
+        # ---- bagian WhatsApp: resi hasil baca masuk ke Daftar Resi (daftar baru dari WhatsApp), lalu dibersihkan
+        import m4_list as _L6
+        _n0 = len(_L6.all_lists(a.db))
+        _wa = m4.wa_sec
+        _saved_active = a.m4_state.get("active")
+        a.m4_state["active"] = _L6.ActiveList(a.db)
+        _out = _wa.add_resis(["JY2345678911", "JY2345678912"], ask=False)
+        _newid = a.m4_state["active"].id
+        check("WhatsApp: resi masuk ke daftar baru bersumber WhatsApp",
+              _out is not None and _out[0] == 2 and _newid is not None and len(_L6.all_lists(a.db)) == _n0 + 1 and
+              [it["resi"] for it in a.m4_state["active"].items] == ["JY2345678911", "JY2345678912"], str(_out))
+        _out2 = _wa.add_resis(["JY2345678912", "JY2345678913"], ask=False)
+        check("WhatsApp: resi yang sudah ada tidak ganda (1 baru dari 2)", _out2 is not None and _out2[0] == 1 and len(a.m4_state["active"].items) == 3, str(_out2))
+        _L6.delete_list(a.db, _newid)
+        a.m4_state["active"] = _saved_active
+        m4.list_sec.open_list(_prev_lid); a.update()
+        check("WhatsApp: daftar uji dibersihkan, daftar semula aktif", len(_L6.all_lists(a.db)) == _n0 and a.m4_state["active"].id == _prev_lid)
         # ---- selama seluruh pengujian bagian Proses/Daftar Periksa tidak boleh ada kotak galat atau galat baru di error.log
         _el1 = ""
         try:

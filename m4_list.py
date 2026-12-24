@@ -20,7 +20,7 @@ import resi as R
 
 T_LIST = "m4_daftar"
 T_ITEM = "m4_daftar_resi"
-SRC_EXCEL, SRC_MANUAL = "excel", "manual"
+SRC_EXCEL, SRC_MANUAL, SRC_WA = "excel", "manual", "wa"
 MAX_MANUAL = R.MAX_MANUAL
 DONE = "BERHASIL"                  # status di tabel awb yang berarti resi sudah diregistrasi (dilewati)
 F_ALL, F_DONE = "all", "done"      # filter tampilan di samping empat keadaan resi
@@ -33,7 +33,7 @@ def _now():
 
 def default_name(source, now=None):
     now = now or dt.datetime.now()
-    return "%s %s" % ("Excel" if source == SRC_EXCEL else "Manual", now.strftime("%d-%m-%Y %H:%M"))
+    return "%s %s" % ({SRC_EXCEL: "Excel", SRC_WA: "WhatsApp"}.get(source, "Manual"), now.strftime("%d-%m-%Y %H:%M"))
 
 
 def ensure_tables(db):

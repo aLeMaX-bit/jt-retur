@@ -627,7 +627,7 @@ class SavedDialog:
         for x in lists:
             iid = "l%d" % x["id"]
             self.rows[iid] = x
-            src = t("m4l_sv_src_excel") if x["sumber"] == L.SRC_EXCEL else t("m4l_sv_src_manual")
+            src = {L.SRC_EXCEL: t("m4l_sv_src_excel"), L.SRC_WA: t("m4w_src_wa")}.get(x["sumber"], t("m4l_sv_src_manual"))
             mark = "▶ " if x["id"] == self.sec.act.id else ""
             self.tv.insert("", "end", iid=iid, values=(mark + x["nama"], src, x["n"], x["n_valid"], x["diubah"][:16]))
         self.lbl.config(text="" if lists else t("m4l_sv_none"))

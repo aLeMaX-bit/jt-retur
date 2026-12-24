@@ -442,23 +442,31 @@ class RunSection:
         self.ctl.start(register=False, analyse=True)
 
     def start_all(self):
-        """Mulai Proses: analisis foto yang belum dianalisis, lalu daftarkan yang siap ke JMS."""
+        """Mulai Proses: (bila diminta) cek JMS + unduh foto dari WhatsApp untuk resi tanpa foto, analisis foto, lalu daftarkan
+        yang siap ke JMS."""
         S = self._prepare_for_start(True)
         if S is None:
             return
-        if not S["to_analyse"] and not S["to_run"]:
+        n_miss = S[RUN.FOTO_HILANG] if self.ctl.folder_ok() else 0
+        fetch = False
+        if n_miss:
+            uitools.front(self.app)
+            fetch = messagebox.askyesno(self.title(), t("m4w_ask_fetch", n_miss), parent=self.app)
+        if not fetch and not S["to_analyse"] and not S["to_run"]:
             self.say(t("m4r_nothing"))
             messagebox.showinfo(self.title(), t("m4r_nothing"), parent=self.app)
             return
         uitools.front(self.app)
         limit = 5 if messagebox.askyesno(t("ask_test_title"), t("m4r_ask_test"), parent=self.app) else None
-        if S["to_analyse"]:
+        if fetch:
+            ok = messagebox.askyesno(self.title(), t("m4w_chk_start", min(n_miss, limit or n_miss)) + "\n\n" + t("m4r_confirm_start", S["to_analyse"] + min(n_miss, limit or n_miss)), parent=self.app)
+        elif S["to_analyse"]:
             ok = messagebox.askyesno(self.title(), t("m4r_confirm_start", S["to_analyse"]), parent=self.app)
         else:
             ok = messagebox.askyesno(self.title(), t("m4r_confirm_reg", min(S["to_run"], limit or S["to_run"])), parent=self.app)
         if not ok:
             return
-        self.ctl.start(register=True, analyse=True, limit=limit)
+        self.ctl.start(register=True, analyse=True, limit=limit, fetch=fetch, check=True)
 
     def pause(self):
         self.ctl.pause()
