@@ -913,8 +913,7 @@ try:
             _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
             check("WhatsApp (%s): tombol tidak terpotong" % _lg, not _clipw, str(_clipw))
             check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati" % _lg, _wa.b_standby._text == UR5.t("m4w_sb_start"), _wa.b_standby._text)
-            if _lg != "id":
-                shot(a, "m4_wa_" + _lg)
+            shot(a, "m4_wa_" + _lg)
             _wa.rows[:] = []
             _wa.fill_table()
         a.theme = "light"; a.build_all(); a.update(); a.show_tab("podretur"); a.update()
