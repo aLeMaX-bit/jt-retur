@@ -41,7 +41,7 @@ except Exception as _e_run:
 KEY = "podretur"
 SECTIONS = (("list", "m4s_list"), ("run", "m4s_run"), ("check", "m4s_check"), ("wa", "m4s_wa"), ("uji", "m4s_uji"))
 # (jarak kiri-kanan, ukuran huruf) tombol bagian, dari yang terlonggar ke yang terketat; dipilih menurut lebar baris judul
-SEC_LEVELS = ((12, 10), (8, 10), (6, 9), (5, 9), (4, 8), (3, 8))
+SEC_LEVELS = ((12, 10), (8, 10), (6, 9), (5, 9), (4, 8), (3, 8), (2, 8), (2, 7), (1, 7))
 # bagian tab: Daftar Resi, Proses, Daftar Periksa (Tahap 2) dan Uji Akurasi (Tahap 1)
 COLS = ("urut", "file", "exp", "bot", "grade", "why", "sec")
 COL_KEYS = ("m4_col_no", "m4_col_file", "m4_col_exp", "m4_col_bot", "m4_col_grade", "m4_col_why", "m4_col_sec")

@@ -596,7 +596,12 @@ try:
     _elog = os.path.join(_core4.DATA_DIR, "error.log")
     _el0 = os.path.getsize(_elog) if os.path.exists(_elog) else 0
 
+    _msg5["fetch"] = []
+
     def _yn(*a_, **k_):
+        if any(x in str(a_[1:2]) for x in ("Cek dulu di JMS", "Check in JMS first", "先在 JMS 检查")):
+            _msg5["fetch"].append(a_)         # pertanyaan baru Tahap 3 (unduh dari WhatsApp): uji lama menjawab Tidak
+            return False
         _msg5["yn"].append(a_)
         return _ans5.pop(0) if _ans5 else True
 
@@ -709,6 +714,8 @@ try:
         _t0 = time.time()
         run.start_all(); a.update()
         check("Proses: Mulai Proses menjalankan fase analisis dan bot lain terhitung sibuk", ctl.busy() and a.any_busy())
+        check("Proses: resi tanpa foto -> ditanya dulu apakah dicek di JMS dan diunduh dari WhatsApp (1 resi)",
+              len(_msg5["fetch"]) == 1 and str(_msg5["fetch"][0][1]).startswith("1 resi"), str(_msg5["fetch"][:1]))
         check("Proses: dua pertanyaan konfirmasi (uji dulu, mulai)", len(_msg5["yn"]) >= 2 and "5 resi pertama" in str(_msg5["yn"][-2]), str(_msg5["yn"][-2:]))
         check("Proses: proses selesai", _wait(lambda: not ctl.busy() and not a.any_busy() and ctl.q.empty()), ctl.last)
         print("Proses: seluruh proses (analisis + daftar) %.1f detik" % (time.time() - _t0), flush=True)

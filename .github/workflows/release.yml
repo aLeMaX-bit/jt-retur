@@ -2,7 +2,7 @@ name: Build Dadju Retur (Portable + Installer) dan Rilis
 
 on:
   push:
-    branches: ["main", "tampilan-b", "menu4-uji"]
+    branches: ["main", "tampilan-b", "menu4-uji", "menu4-wa"]
     tags: ["v*"]
   workflow_dispatch:
 
