@@ -101,10 +101,10 @@ class WaSection:
         self.group(t("m4w_l_dir"), combo(DIR_KEYS, "wa_dir", 24))
         self.status = ttk.Label(pg, text=self.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
         self.status.pack(side="bottom", fill="x")
-        self.cnt = ttk.Label(pg, text="", anchor="w", padding=(12, 4, 12, 0))
+        self.cnt = ttk.Label(pg, text="", anchor="w", padding=(12, 0, 12, 0))
         self.cnt.pack(fill="x")
         card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
-        card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
+        card.pack(fill="both", expand=True, padx=10, pady=(0, 6))
         fr = card.inner
         self.tv = ttk.Treeview(fr, columns=WCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
