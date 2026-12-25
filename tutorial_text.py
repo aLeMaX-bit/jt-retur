@@ -25,7 +25,7 @@ DATA = {
         "intro": "The bot reads the waybill list from Excel, searches each one in J&T JMS, picks the return reason, uploads the POD photo and presses 'Save and Add' one by one.",
         "groups": [
             ("Preparation", [
-                ("Prepare the Excel file", "Column A holds the waybill number (No. Waybill) and column B the return reason. Row 1 is the heading, data starts at row 2. Empty rows are ignored and your original Excel file is never changed. Known reasons: 'Phone not answered or inactive' and 'Refuses DFOD / COD payment'. Reason pairs can be edited in Settings > Return Reasons."),
+                ("Prepare the Excel file", "Column A holds the waybill number (No. Waybill) and column B the return reason. If A1 holds a heading, data is read from row 2; if A1 already holds a waybill number, data is read from row 1. Empty rows are ignored and your original Excel file is never changed. Known reasons: 'Phone not answered or inactive' and 'Refuses DFOD / COD payment'. Reason pairs can be edited in Settings > Return Reasons."),
                 ("Prepare the POD photos", "Put the photos in one folder. The file name must match the waybill exactly, e.g. JY2281623672.jpg or JY2281623672.jpeg. If both exist, .jpg is used. Photos are never modified."),
                 ("Choose Excel and Folder", "Click 'Choose Excel' and then 'Choose Folder' and select the location. The last location is remembered."),
                 ("Click Validate", "The app checks the Excel file and matches photos. Results appear in the table: NOT PROCESSED (ready), PHOTO NOT FOUND, EMPTY REASON, UNKNOWN REASON or DUPLICATE. Problem waybills are skipped during the run."),
@@ -53,7 +53,7 @@ DATA = {
         "intro": "The bot opens the POD WhatsApp group, searches each waybill number in 'Search Messages', then downloads the photo and saves it as <WAYBILL>.jpg.",
         "groups": [
             ("Preparation", [
-                ("Prepare the waybill Excel", "A special Excel with only waybill numbers in column A, starting at A2. Valid waybills: prefix JY, JX, JD, JO, JZ or JJ followed by 10 digits, or 10 digits starting with 13. Anything else is rejected as INVALID WAYBILL."),
+                ("Prepare the waybill Excel", "A special Excel with only waybill numbers in column A (only column A is read). If A1 is a heading, reading starts at A2; if A1 is a waybill number, it starts at A1. Valid waybills: prefix JY, JX, JD, JO, JZ or JJ followed by 10 digits, or 10 digits starting with 13. Anything else is rejected as INVALID WAYBILL."),
                 ("Choose Waybill Excel and Save Folder", "Click 'Choose Waybill Excel' and 'Choose Save Folder'. The folder can differ every time and the last location is remembered."),
                 ("Click Check Excel", "The app reads the waybill list, marks DUPLICATE and invalid waybills, and marks ALREADY EXISTS when the photo is already in the folder (not downloaded again)."),
             ]),
@@ -80,7 +80,7 @@ DATA = {
         "intro": "The bot opens the Management Retur page in JMS, searches the waybill, ticks its row and prints the waybills one by one in Excel order.",
         "groups": [
             ("Preparation", [
-                ("Prepare the waybill Excel", "Waybill numbers in column A starting at A2. Waybills are printed in Excel order."),
+                ("Prepare the waybill Excel", "Waybill numbers in column A (only column A is read). A1 heading: start at A2; A1 waybill: start at A1. Waybills are printed in Excel order."),
                 ("Prepare the printer", "Make sure the printer is installed and selected in Windows, and the CLodop print plug-in is installed for JMS."),
                 ("Choose Waybill Excel then Check Excel", "Click 'Choose Waybill Excel' then 'Check Excel' to read the list into the table."),
             ]),
@@ -109,7 +109,7 @@ DATA = {
         "intro": "机器人从 Excel 读取运单列表,在 J&T JMS 中逐个查询,选择退件原因,上传 POD 照片,然后逐个点击“保存并新增”。",
         "groups": [
             ("准备工作", [
-                ("准备 Excel 文件", "A 列为运单号(No. Waybill),B 列为退件原因。第 1 行是标题,数据从第 2 行开始。空行会被忽略,原始 Excel 文件不会被修改。可识别的原因:“电话无人接听或停机”和“拒绝 DFOD / COD 付款”。原因对应关系可在 设置 > 退件原因 中调整。"),
+                ("准备 Excel 文件", "A 列为运单号(No. Waybill),B 列为退件原因。若 A1 是标题,则从第 2 行开始读取;若 A1 已是运单号,则从第 1 行开始读取。空行会被忽略,原始 Excel 文件不会被修改。可识别的原因:“电话无人接听或停机”和“拒绝 DFOD / COD 付款”。原因对应关系可在 设置 > 退件原因 中调整。"),
                 ("准备 POD 照片", "把照片放在同一个文件夹。文件名必须与运单号完全一致,例如 JY2281623672.jpg 或 JY2281623672.jpeg。两者都有时使用 .jpg。照片不会被修改。"),
                 ("选择 Excel 和文件夹", "点击“选择 Excel”,再点击“选择文件夹”并指定位置。上次的位置会被记住。"),
                 ("点击验证", "程序检查 Excel 并匹配照片。结果显示在表格中:未处理(就绪)、未找到照片、原因为空、原因无法识别或重复。有问题的运单在运行时会被跳过。"),
@@ -137,7 +137,7 @@ DATA = {
         "intro": "机器人打开 POD WhatsApp 群,在“搜索消息”中逐个搜索运单号,然后下载照片并保存为 <运单号>.jpg。",
         "groups": [
             ("准备工作", [
-                ("准备运单 Excel", "专用 Excel,A 列只放运单号,从 A2 开始。有效运单:前缀 JY、JX、JD、JO、JZ 或 JJ 加 10 位数字,或以 13 开头的 10 位数字。其他格式会被标记为运单无效。"),
+                ("准备运单 Excel", "专用 Excel,A 列只放运单号(只读取 A 列)。A1 是标题则从 A2 开始,A1 是运单号则从 A1 开始。有效运单:前缀 JY、JX、JD、JO、JZ 或 JJ 加 10 位数字,或以 13 开头的 10 位数字。其他格式会被标记为运单无效。"),
                 ("选择运单 Excel 和保存文件夹", "点击“选择运单 Excel”和“选择保存文件夹”。文件夹每次可以不同,上次位置会被记住。"),
                 ("点击检查 Excel", "程序读取运单列表,标记重复和无效运单,并在文件夹中已有照片时标记为已存在(不会重复下载)。"),
             ]),
@@ -164,7 +164,7 @@ DATA = {
         "intro": "机器人打开 JMS 的退件管理页面,搜索运单,勾选对应行,然后按 Excel 顺序逐个打印面单。",
         "groups": [
             ("准备工作", [
-                ("准备运单 Excel", "运单号放在 A 列,从 A2 开始。面单按 Excel 中的顺序打印。"),
+                ("准备运单 Excel", "运单号放在 A 列(只读取 A 列)。A1 是标题则从 A2 开始,A1 是运单号则从 A1 开始。面单按 Excel 中的顺序打印。"),
                 ("准备打印机", "确认打印机已安装并在 Windows 中选好,且 JMS 的 CLodop 打印插件已安装。"),
                 ("选择运单 Excel 再检查", "点击“选择运单 Excel”,再点击“检查 Excel”,把列表读入表格。"),
             ]),

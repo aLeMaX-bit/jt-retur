@@ -146,15 +146,32 @@ def find_all(text, cfg=None):
     return out
 
 
+def cell_is_resi(txt, cfg=None):
+    """Aturan 25 Des: sel A1 berisi nomor resi (apa pun keadaannya, termasuk kurang angka) -> pembacaan mulai dari A1.
+    Sel A1 berisi judul/header (mis. "No. Waybill", "AWB", "Resi") -> pembacaan mulai dari A2."""
+    t = _cell_text(txt)
+    if not t:
+        return False
+    cfg = cfg or load()
+    return bool(parse_text(_cell_for_parse(t, cfg), cfg)["items"])
+
+
+def first_data_row(first_cell, cfg=None):
+    """Nomor baris pertama yang dibaca (1 atau 2) menurut isi sel A1."""
+    return 1 if cell_is_resi(first_cell, cfg) else 2
+
+
 def read_pod_excel(path):
-    """Excel khusus resi: baca kolom A mulai sel A2 ke bawah. File asli tidak diubah.
-    Return list dict: resi (sudah dinormalkan), raw, valid, dup."""
+    """Excel khusus resi: HANYA kolom A. Dibaca dari A1 bila A1 berisi nomor resi; bila A1 berisi judul/header,
+    dibaca mulai A2. File asli tidak diubah. Return list dict: resi (sudah dinormalkan), raw, valid, dup."""
     from openpyxl import load_workbook
     wb = load_workbook(path, read_only=True, data_only=True)
     ws = wb.active
     rows, seen = [], set()
-    for r in ws.iter_rows(min_row=2, max_col=1, values_only=True):
+    for i, r in enumerate(ws.iter_rows(min_row=1, max_col=1, values_only=True), 1):
         v = r[0] if r else None
+        if i == 1 and not cell_is_resi(v):
+            continue                     # A1 = judul/header: mulai dari A2
         if v is None or not str(v).strip():
             continue
         if isinstance(v, float) and v.is_integer():
@@ -472,6 +489,18 @@ def _from_grid(grid, cfg):
     return res
 
 
+def _from_column_a(grid, cfg):
+    """Aturan 25 Des: hanya KOLOM A. A1 berisi resi -> mulai A1; A1 berisi judul/header -> mulai A2."""
+    cells = [(r[0] if r else "") for r in grid]
+    if cells and cells[0] and not cell_is_resi(cells[0], cfg):
+        cells = cells[1:]
+    res = parse_text("\n".join(_cell_for_parse(t, cfg) for t in cells if t), cfg)
+    res["column"] = "A" if grid else ""
+    res["rows"] = sum(1 for t in cells if t)
+    res["others"] = []
+    return res
+
+
 def _read_text_file(path):
     raw = open(path, "rb").read()
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
@@ -483,8 +512,8 @@ def _read_text_file(path):
 
 
 def read_resi_file(path, cfg=None):
-    """Baca daftar resi dari Excel (.xlsx/.xlsm), .csv atau .txt. Berkas asli tidak diubah; hanya KOLOM RESI yang dibaca
-    (kolom dengan resi sah terbanyak; tidak harus kolom A, tidak perlu kolom alasan). Return seperti parse_text ditambah
+    """Baca daftar resi dari Excel (.xlsx/.xlsm), .csv atau .txt. Berkas asli tidak diubah; hanya KOLOM A yang dibaca
+    (A1 resi -> mulai A1; A1 judul -> mulai A2; kolom lain diabaikan). Return seperti parse_text ditambah
     {"column": huruf kolom, "sheet": nama lembar, "rows": sel terisi, "others": [(kolom, jumlah)] kolom lain berisi resi}."""
     cfg = cfg or load()
     ext = os.path.splitext(str(path))[1].lower()
@@ -496,8 +525,8 @@ def read_resi_file(path, cfg=None):
             first = None
             for ws in sheets:
                 grid = [[_cell_text(v) for v in row] for row in
-                        ws.iter_rows(max_row=_MAX_ROWS, max_col=_MAX_COLS, values_only=True)]
-                res = _from_grid(grid, cfg)
+                        ws.iter_rows(max_row=_MAX_ROWS, max_col=1, values_only=True)]
+                res = _from_column_a(grid, cfg)
                 res["sheet"] = ws.title
                 if first is None:
                     first = res
@@ -515,8 +544,8 @@ def read_resi_file(path, cfg=None):
             dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
         except Exception:
             dialect = csv.excel
-        grid = [[_cell_text(v) for v in row[:_MAX_COLS]] for _, row in zip(range(_MAX_ROWS), csv.reader(io.StringIO(text), dialect))]
-        res = _from_grid(grid, cfg)
+        grid = [[_cell_text(v) for v in row[:1]] for _, row in zip(range(_MAX_ROWS), csv.reader(io.StringIO(text), dialect))]
+        res = _from_column_a(grid, cfg)
         res["sheet"] = ""
         return res
     res = parse_text(text, cfg)

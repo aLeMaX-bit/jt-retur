@@ -364,14 +364,45 @@ check("Tahap 2: semua resi valid juga lolos aturan lama (check/find_all)",
 import openpyxl as _ox2
 _dd = tempfile.mkdtemp()
 _wb2 = _ox2.Workbook(); _ws2 = _wb2.active
-_ws2.append(["No", "Nama", "Resi"])
+_ws2.append(["Resi", "Nama", "No"])
 for _i, _v in enumerate(["JY2281623672", 1328162367, 1328162368.0, "JY2281623672", "JY22816236", "JY 2281623673"], 1):
-    _ws2.append([_i, "Budi", _v])
+    _ws2.append([_v, "Budi", _i])
 _xp2 = os.path.join(_dd, "r.xlsx"); _wb2.save(_xp2)
 _rf = R2.read_resi_file(_xp2)
-check("Tahap 2: Excel: kolom resi terdeteksi (C), angka dan spasi dirapikan",
-      _rf["column"] == "C" and [e["resi"] for e in _rf["items"]] ==
+check("Tahap 2: Excel: hanya kolom A dibaca, angka dan spasi dirapikan",
+      _rf["column"] == "A" and not _rf["others"] and [e["resi"] for e in _rf["items"]] ==
       ["JY2281623672", "1328162367", "1328162368", "JY22816236", "JY2281623673"] and _rf["dups"] == 1, str(_rf["column"]))
+# ---- Aturan 25 Des: hanya kolom A; A1 resi -> mulai A1; A1 judul -> mulai A2 ----
+_wa = _ox2.Workbook(); _wsa = _wa.active
+_wsa.append(["JY2281623672", "Telepon tidak diangkat atau non-aktif", "JY9999999999"])   # A1 = resi
+_wsa.append(["JY2281623673", "Menolak pembayaran DFOD / COD", "JY8888888888"])
+_wsa.append([None, None, "JY7777777777"])
+_pa = os.path.join(_dd, "a1resi.xlsx"); _wa.save(_pa)
+_wh = _ox2.Workbook(); _wsh = _wh.active
+_wsh.append(["No. Waybill", "Alasan", "JY9999999999"])      # A1 = judul
+_wsh.append(["JY2281623672", "Telepon tidak diangkat atau non-aktif", "JY8888888888"])
+_wsh.append(["JY2281623673", "Menolak pembayaran DFOD / COD", None])
+_ph = os.path.join(_dd, "a1judul.xlsx"); _wh.save(_ph)
+check("Kolom A: Registrasi Retur A1 resi -> baris 1 ikut, alasan kolom B terbaca",
+      [(r["awb"], r["reason"]) for r in core.read_excel(_pa)] ==
+      [("JY2281623672", "Telepon tidak diangkat atau non-aktif"), ("JY2281623673", "Menolak pembayaran DFOD / COD")])
+check("Kolom A: Registrasi Retur A1 judul -> mulai A2",
+      [r["awb"] for r in core.read_excel(_ph)] == ["JY2281623672", "JY2281623673"])
+check("Kolom A: POD/Print A1 resi -> mulai A1, kolom lain diabaikan",
+      [r["resi"] for r in R2.read_pod_excel(_pa)] == ["JY2281623672", "JY2281623673"])
+check("Kolom A: POD/Print A1 judul -> mulai A2, kolom lain diabaikan",
+      [r["resi"] for r in R2.read_pod_excel(_ph)] == ["JY2281623672", "JY2281623673"])
+_ra = R2.read_resi_file(_pa); _rh = R2.read_resi_file(_ph)
+check("Kolom A: Menu 4 A1 resi -> mulai A1",
+      [e["resi"] for e in _ra["items"]] == ["JY2281623672", "JY2281623673"] and _ra["column"] == "A" and not _ra["others"])
+check("Kolom A: Menu 4 A1 judul -> mulai A2",
+      [e["resi"] for e in _rh["items"]] == ["JY2281623672", "JY2281623673"] and _rh["column"] == "A")
+_cc = os.path.join(_dd, "c2.csv"); open(_cc, "w", encoding="utf-8").write("JY2281623672,JY9999999999\nJY2281623673,x\n")
+check("Kolom A: CSV A1 resi -> mulai A1, kolom B diabaikan",
+      [e["resi"] for e in R2.read_resi_file(_cc)["items"]] == ["JY2281623672", "JY2281623673"])
+check("Kolom A: cell_is_resi membedakan judul dan resi",
+      all(R2.cell_is_resi(x) for x in ("JY2281623672", "JY22816236", 1328162367, "JY 2281623672"))
+      and not any(R2.cell_is_resi(x) for x in ("No. Waybill", "AWB", "Resi", "Nomor Resi", None, "")))
 _cp = os.path.join(_dd, "c.csv"); open(_cp, "w", encoding="utf-8").write("Resi;Nama\nJY2281623672;A\nJY2281623673;B\n")
 check("Tahap 2: CSV titik koma", len(R2.read_resi_file(_cp)["items"]) == 2)
 _tp = os.path.join(_dd, "t.txt"); open(_tp, "w", encoding="utf-8").write("JY2281623672\r\nJY2281623673\r\n")

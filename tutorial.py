@@ -23,7 +23,7 @@ DATA = {
         "intro": "Bot membaca daftar AWB dari Excel, mencarinya di JMS J&T, memilih alasan retur, mengunggah foto POD, lalu menekan 'Simpan dan Tambah Baru' satu per satu.",
         "groups": [
             ("Persiapan", [
-                ("Siapkan file Excel", "Kolom A berisi nomor AWB (No. Waybill) dan kolom B berisi alasan retur. Baris 1 adalah judul, data mulai dari baris 2. Baris kosong diabaikan dan file Excel asli tidak pernah diubah. Alasan yang dikenali: 'Telepon tidak diangkat atau non-aktif' dan 'Menolak pembayaran DFOD / COD'. Pasangan alasan bisa diatur di menu Pengaturan > Alasan Retur."),
+                ("Siapkan file Excel", "Kolom A berisi nomor AWB (No. Waybill) dan kolom B berisi alasan retur. Bila sel A1 berisi judul, data dibaca mulai baris 2; bila A1 sudah berisi nomor resi, data dibaca mulai baris 1. Baris kosong diabaikan dan file Excel asli tidak pernah diubah. Alasan yang dikenali: 'Telepon tidak diangkat atau non-aktif' dan 'Menolak pembayaran DFOD / COD'. Pasangan alasan bisa diatur di menu Pengaturan > Alasan Retur."),
                 ("Siapkan foto POD", "Kumpulkan foto dalam satu folder. Nama file harus sama persis dengan AWB, contoh JY2281623672.jpg atau JY2281623672.jpeg. Bila ada keduanya, .jpg yang dipakai. Foto tidak diubah sama sekali."),
                 ("Pilih Excel dan Pilih Folder", "Klik 'Pilih Excel' lalu 'Pilih Folder' dan tunjuk lokasinya. Lokasi terakhir diingat untuk pemakaian berikutnya."),
                 ("Klik Validasi", "Aplikasi memeriksa Excel dan mencocokkan foto. Hasilnya tampil di tabel: BELUM DIPROSES (siap), FOTO TIDAK DITEMUKAN, ALASAN KOSONG, ALASAN TIDAK DIKENALI, atau DUPLIKAT. AWB yang bermasalah dilewati saat proses."),
@@ -51,7 +51,7 @@ DATA = {
         "intro": "Bot membuka grup WhatsApp POD, mencari nomor resi satu per satu di 'Cari Pesan', lalu mengunduh fotonya dan menyimpannya dengan nama <RESI>.jpg.",
         "groups": [
             ("Persiapan", [
-                ("Siapkan Excel resi", "Excel khusus berisi nomor resi saja di kolom A, mulai dari A2. Nomor resi yang valid: awalan JY, JX, JD, JO, JZ, atau JJ diikuti 10 angka, atau 10 angka yang diawali 13. Selain itu ditolak sebagai RESI TIDAK VALID."),
+                ("Siapkan Excel resi", "Excel khusus berisi nomor resi saja di kolom A (hanya kolom A yang dibaca). Bila A1 berisi judul, dibaca mulai A2; bila A1 berisi nomor resi, dibaca mulai A1. Nomor resi yang valid: awalan JY, JX, JD, JO, JZ, atau JJ diikuti 10 angka, atau 10 angka yang diawali 13. Selain itu ditolak sebagai RESI TIDAK VALID."),
                 ("Pilih Excel Resi dan Folder Simpan", "Klik 'Pilih Excel Resi' dan 'Pilih Folder Simpan'. Folder bisa berbeda setiap kali dan lokasi terakhir diingat."),
                 ("Klik Cek Excel", "Aplikasi membaca daftar resi, menandai DUPLIKAT dan resi tidak valid, serta menandai SUDAH ADA bila fotonya sudah ada di folder (tidak diunduh ulang)."),
             ]),
@@ -78,7 +78,7 @@ DATA = {
         "intro": "Bot membuka halaman Management Retur di JMS, mencari resi, mencentang barisnya, lalu mencetak resinya satu per satu sesuai urutan Excel.",
         "groups": [
             ("Persiapan", [
-                ("Siapkan Excel resi", "Nomor resi di kolom A mulai dari A2. Resi dicetak sesuai urutan di Excel."),
+                ("Siapkan Excel resi", "Nomor resi di kolom A (hanya kolom A yang dibaca). A1 judul: mulai A2; A1 resi: mulai A1. Resi dicetak sesuai urutan di Excel."),
                 ("Siapkan printer", "Pastikan printer yang dipakai sudah terpasang dan terpilih di Windows, dan plug-in cetak CLodop di JMS sudah terpasang."),
                 ("Pilih Excel Resi lalu Cek Excel", "Klik 'Pilih Excel Resi' lalu 'Cek Excel' untuk membaca daftar resi ke tabel."),
             ]),

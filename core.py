@@ -42,15 +42,18 @@ def map_reason(text, cfg=None):
 
 
 def read_excel(path):
-    """Baca kolom A (AWB) dan B (alasan), mulai baris 2. File asli tidak diubah.
+    """Baca kolom A (AWB) dan B (alasan). Mulai baris 1 bila A1 berisi nomor resi, mulai baris 2 bila A1 berisi
+    judul/header (aturan 25 Des). File asli tidak diubah.
     Memakai lembar aktif; jika lembar itu tidak berisi AWB, coba lembar lain."""
     wb = load_workbook(path, read_only=True, data_only=True)
     sheets = [wb.active] + [s for s in wb.worksheets if s.title != wb.active.title]
     rows = []
     for ws in sheets:
         rows, seen = [], set()
-        for r in ws.iter_rows(min_row=2, max_col=2, values_only=True):
+        for i, r in enumerate(ws.iter_rows(min_row=1, max_col=2, values_only=True), 1):
             v = r[0]
+            if i == 1 and not resi_std.cell_is_resi(v):
+                continue                 # A1 = judul/header: mulai dari A2
             if isinstance(v, float) and v.is_integer():
                 v = int(v)  # resi angka (mis. 13xxxxxxxx) yang tersimpan sebagai angka di Excel: jangan jadi "123.0"
             awb = str(v).strip() if v is not None else ""

@@ -123,9 +123,9 @@ for _k, _i, _e, _z in [
     ("err_excel_read", "Gagal membaca Excel:\n%s\n\nJika file sedang terbuka di Excel, simpan salinannya lalu pilih salinan itu.",
      "Failed to read Excel:\n%s\n\nIf the file is open in Excel, save a copy and select that copy.",
      "读取 Excel 失败：\n%s\n\n如果文件正在 Excel 中打开，请另存一份副本后选择该副本。"),
-    ("warn_no_rows", "Tidak ada AWB yang terbaca.\nPastikan AWB ada di kolom A, mulai baris 2 (baris 1 = judul).",
-     "No AWB was read.\nMake sure AWB numbers are in column A, starting at row 2 (row 1 = header).",
-     "未读取到任何运单号。\n请确认运单号在 A 列，从第 2 行开始（第 1 行为标题）。"),
+    ("warn_no_rows", "Tidak ada AWB yang terbaca.\nPastikan AWB ada di kolom A (A1 resi: mulai A1; A1 judul: mulai A2).",
+     "No AWB was read.\nMake sure AWB numbers are in column A (A1 is a waybill: start at A1; A1 is a heading: start at A2).",
+     "未读取到任何运单号。\n请确认运单号在 A 列（A1 是运单号则从 A1 开始；A1 是标题则从 A2 开始）。"),
     ("validate_fail", "Validasi gagal", "Validation failed", "验证失败"),
     ("validate_done", "Validasi selesai: %d AWB, %d siap, %d bermasalah.",
      "Validation done: %d AWB, %d ready, %d with problems.", "验证完成：%d 个运单，%d 个可处理，%d 个有问题。"),
@@ -300,11 +300,11 @@ for _k, _i, _e, _z in [
 for _k, _i, _e, _z in [
     ("st_bad_resi", "RESI TIDAK VALID", "INVALID WAYBILL", "运单号无效"),
     ("note_bad_resi", "Format resi tidak sesuai standar J&T", "Waybill format does not match the J&T standard", "运单号格式不符合 J&T 标准"),
-    ("pod_hint", "Langkah: 1) Klik 'Buka Chrome WhatsApp' lalu login dan buka grup POD.  2) Pilih Excel resi (kolom A mulai A2) dan folder simpan.  "
+    ("pod_hint", "Langkah: 1) Klik 'Buka Chrome WhatsApp' lalu login dan buka grup POD.  2) Pilih Excel resi (kolom A; A1 judul = mulai A2, A1 resi = mulai A1) dan folder simpan.  "
                  "3) Klik 'Cek Excel', lalu 'Periksa WhatsApp', lalu 'Mulai'.",
-     "Steps: 1) Click 'Open WhatsApp Chrome', log in and open the POD group.  2) Choose the waybill Excel (column A from A2) and the save folder.  "
+     "Steps: 1) Click 'Open WhatsApp Chrome', log in and open the POD group.  2) Choose the waybill Excel (column A; heading in A1 = start at A2, waybill in A1 = start at A1) and the save folder.  "
      "3) Click 'Check Excel', then 'Check WhatsApp', then 'Start'.",
-     "步骤：1) 点击“打开 WhatsApp Chrome”，登录并打开 POD 群。  2) 选择运单 Excel（A 列，从 A2 开始）和保存文件夹。  3) 依次点击“检查 Excel”“检查 WhatsApp”“开始”。"),
+     "步骤：1) 点击“打开 WhatsApp Chrome”，登录并打开 POD 群。  2) 选择运单 Excel（A 列；A1 是标题则从 A2 开始，A1 是运单号则从 A1 开始）和保存文件夹。  3) 依次点击“检查 Excel”“检查 WhatsApp”“开始”。"),
     ("pod_pick_excel", "Pilih Excel Resi", "Choose Waybill Excel", "选择运单 Excel"),
     ("pod_pick_folder", "Pilih Folder Simpan", "Choose Save Folder", "选择保存文件夹"),
     ("pod_check_excel", "Cek Excel", "Check Excel", "检查 Excel"),
@@ -339,8 +339,8 @@ for _k, _i, _e, _z in [
     ("pst_dup", "DUPLIKAT", "DUPLICATE", "重复"),
     ("pod_need_excel", "Pilih Excel resi dulu.", "Choose the waybill Excel first.", "请先选择运单 Excel。"),
     ("pod_need_folder", "Pilih folder simpan dulu.", "Choose the save folder first.", "请先选择保存文件夹。"),
-    ("pod_excel_empty", "Tidak ada resi di Excel (dibaca dari A2 ke bawah).", "No waybills in the Excel (read from A2 down).",
-     "Excel 中没有运单号（从 A2 向下读取）。"),
+    ("pod_excel_empty", "Tidak ada resi di Excel (kolom A, dibaca ke bawah).", "No waybills in the Excel (column A, read downward).",
+     "Excel 中没有运单号（读取 A 列，向下读取）。"),
     ("pod_excel_fail", "Gagal membaca Excel:\n%s", "Could not read the Excel:\n%s", "读取 Excel 失败：\n%s"),
     ("pod_excel_ok", "Excel dibaca: %d resi (valid %d, tidak valid %d, duplikat %d, sudah ada %d).",
      "Excel read: %d waybills (valid %d, invalid %d, duplicate %d, existing %d).",
@@ -364,9 +364,9 @@ for _k, _i, _e, _z in [
 ]:
     _add(_k, _i, _e, _z)
 
-_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A mulai A2).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak). Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
-     "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A from A2).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
-     "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列从 A2 起）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
+_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A; A1 judul = mulai A2, A1 resi = mulai A1).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak). Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
+     "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A; heading in A1 = start at A2, waybill in A1 = start at A1).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
+     "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列；A1 是标题则从 A2 起，A1 是运单号则从 A1 起）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
 _add("prt_open_site", "Buka Website J&T", "Open J&T Website", "打开 J&T 网站")
 _add("prt_site_login", "Chrome J&T dibuka. Login dulu secara manual, lalu klik 'Buka Halaman Management Retur'.",
      "J&T Chrome opened. Log in manually, then click 'Open Management Retur'.",
