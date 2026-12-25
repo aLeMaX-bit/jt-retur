@@ -527,6 +527,8 @@ try:
     import cv2 as _cv5
     import m4_ctl as CTL5
     import m4_run as RUN5
+    check("Aturan baru: foto tanpa balasan otomatis didaftarkan (saklar bawaan menyala)", RUN5.AUTO_TIDAK is True)
+    RUN5.AUTO_TIDAK = False        # skenario uji tampilan di bawah memakai foto TIDAK sebagai 'menunggu admin' (aturan lama, hanya untuk uji)
     import resi as _R5
     import ui_menu4_run as UR5
     import podvision as PV5
