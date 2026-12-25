@@ -281,6 +281,61 @@ with sync_playwright() as p:
     check("K. tanpa ketik/klik", pg.evaluate("[window.__clicks, window.__keys]") == [0, 0])
     ctx.close()
 
+    # ---- L. pembacaan bertahap (Full Otomatis): hasil sama dengan scan(), resi keluar sebelum selesai
+    def run_scanner(pg, rng_, mid=None):
+        sc = W.Scanner(pg, rng_)
+        sc.start()
+        out, first_step, n = [], None, 0
+        while not sc.finished and n < 2000:
+            sc.step()
+            n += 1
+            got_ = sc.take_new()
+            if got_ and first_step is None:
+                first_step = n
+            out += [e["resi"] for e in got_]
+            if mid and n == mid[0]:
+                mid[1](sc)
+        out += [e["resi"] for e in sc.take_new()]
+        return sc, out, first_step, n
+
+    ctx, pg = open_page(hist)
+    sc, out, first_step, nsteps = run_scanner(pg, rng)
+    check("L1. bertahap = scan() lama (terbaru dulu, tanpa dobel)", out == expect(hist, rng) and len(out) > 20, "got=%d want=%d" % (len(out), len(expect(hist, rng))))
+    check("L1. resi pertama keluar sebelum pembacaan selesai", first_step is not None and first_step < nsteps, "%s/%s" % (first_step, nsteps))
+    check("L1. selesai lengkap", sc.complete and sc.reason in (W.OK, W.TOP))
+    check("L1. tanpa ketik/klik", pg.evaluate("[window.__clicks, window.__keys]") == [0, 0])
+    # Standby melanjutkan dari pembacaan: tidak mengulang yang lama, hanya yang baru
+    wt = sc.seed_watcher(W.Watcher(pg))
+    check("L1. Standby sesudah rentang: tidak ada yang lama diulang", wt.poll() == [])
+    pg.evaluate("window.addNew({id:'false_120363@g.us_NEWL_x@lid', stamp:'[10.05, 23/12/2026] Kurir: ', caption:'POD JY2288888881', photo:true})")
+    check("L1. Standby sesudah rentang: foto baru terbaca", [e["resi"] for e in wt.poll()] == ["JY2288888881"])
+    ctx.close()
+
+    ctx, pg = open_page(hist)
+    scb = W.Scanner(pg, rng2)
+    scb.start()
+    emitted_early = []
+    k = 0
+    while not scb.finished and k < 2000:
+        scb.step()
+        k += 1
+        if not scb.finished:
+            emitted_early += scb.take_new()
+    out2 = [e["resi"] for e in scb.take_new()]
+    check("L2. lama dulu: tidak ada yang keluar sebelum selesai, lalu urut dari yang paling lama", not emitted_early and out2 == expect(hist, rng2) and len(out2) > 5,
+          "early=%d got=%d want=%d" % (len(emitted_early), len(out2), len(expect(hist, rng2))))
+    ctx.close()
+
+    ctx, pg = open_page(hist)
+
+    def jump(sc_):
+        pg.evaluate("document.getElementById('scroller').scrollTop = 0")      # tampilan melompat (seperti sesudah mengunduh)
+        sc_.reposition()
+    sc3, out3, _f3, _n3 = run_scanner(pg, rng, mid=(6, jump))
+    check("L3. tampilan melompat lalu diposisikan ulang: hasil tetap sama, tanpa dobel", out3 == expect(hist, rng) and len(set(out3)) == len(out3),
+          "got=%d want=%d" % (len(out3), len(expect(hist, rng))))
+    ctx.close()
+
     br.close()
 
 print()

@@ -12,6 +12,7 @@ import ui_b
 import widgets_b
 import uitools
 import retry_ui
+import ui_manual_old as MO
 import wa_pod
 from anim import AnimButton
 from i18n import t
@@ -60,6 +61,7 @@ class PodTab:
         r1.pack(fill="x", padx=10, pady=(4, 2))
         self._r1 = r1
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
+        self.btn(r1, t("man_btn"), self.manual_input)
         self.btn(r1, t("pod_pick_folder"), self.pick_folder)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
         r2 = r1
@@ -139,7 +141,8 @@ class PodTab:
         self.app.after(0, _set)
 
     def refresh_all(self):
-        self.lbl_path.config(text=t("pod_path", os.path.basename(self.st["excel"]) or "-", self.st["folder"] or "-"))
+        src = t("man_label", len(self.st["manual"])) if self.st.get("manual") else (os.path.basename(self.st["excel"]) or "-")
+        self.lbl_path.config(text=t("pod_path", src, self.st["folder"] or "-"))
         g = self.app.pod_group
         self.lbl_group.config(text=t("pod_group_label", g) if g else t("pod_group_none"))
         self.refresh_table()
@@ -175,8 +178,19 @@ class PodTab:
         f = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xlsm")])
         if f:
             self.st["excel"] = f
+            self.st["manual"] = None           # Excel yang baru dipilih menggantikan daftar manual
             self.app.save_cfg()
             self.refresh_all()
+
+    def manual_input(self):
+        MO.open_manual(self.app, "pod", self._manual_ok)
+
+    def _manual_ok(self, rows):
+        self.st["manual"], self.st["excel"] = rows, ""
+        self.app.save_cfg()
+        self.log(t("man_ok", len(rows)))
+        self.refresh_all()
+        self.load_plan()
 
     def pick_folder(self):
         f = filedialog.askdirectory()
@@ -186,11 +200,11 @@ class PodTab:
             self.refresh_all()
 
     def load_plan(self):
-        if not self.st["excel"]:
+        if not self.st["excel"] and not self.st.get("manual"):
             messagebox.showinfo("Download POD", t("pod_need_excel"))
             return False
         try:
-            rows = R.read_pod_excel(self.st["excel"])
+            rows = self.st.get("manual") or R.read_pod_excel(self.st["excel"])
         except Exception as e:
             messagebox.showerror("Download POD", t("pod_excel_fail", e))
             return False
@@ -292,6 +306,9 @@ class PodTab:
         self.start(retry=True)
 
     def start(self, retry=False):
+        if self.app.full_auto_running():
+            messagebox.showinfo("Download POD", t("m4a_busy_other"))
+            return
         if self.running():
             messagebox.showinfo("Download POD", t("pod_running"))
             return

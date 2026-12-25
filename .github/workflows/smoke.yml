@@ -2,7 +2,7 @@ name: Uji GUI (Windows)
 
 on:
   push:
-    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa"]
+    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa", "menu4-v20"]
   workflow_dispatch:
 
 jobs:
@@ -26,6 +26,10 @@ jobs:
           & "C:\Program Files\Tesseract-OCR\tesseract.exe" --version
       - name: Uji logika (laporan, update, port WhatsApp)
         run: python smoke_logic.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji Full Otomatis (WhatsApp dan JMS tiruan)
+        run: python smoke_auto.py
         env:
           PYTHONIOENCODING: utf-8
       - name: Uji membaca WhatsApp (halaman tiruan di Chrome)

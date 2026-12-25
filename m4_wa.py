@@ -471,3 +471,142 @@ def standby_job(stop, log, on_new, paused=None, interval=15.0):
                 browser.close()
             except Exception:
                 pass
+
+
+# ------------------------------------------------------------------ pembacaan bertahap (Full Otomatis)
+class Scanner:
+    """Seperti `scan`, tetapi satu putaran satu waktu (`step`) dan resi bisa diambil begitu pesannya terbaca
+    (`take_new`), tanpa menunggu seluruh rentang selesai. Hanya MEMBACA, sama seperti `scan`.
+
+    Arah baca "baru dulu": resi diberikan segera setelah pesan foto berjam di dalam rentang terbaca dua kali lebih
+    (supaya gambar sempat dimuat). Arah "lama dulu": seluruh rentang dibaca sampai selesai, baru resi diberikan
+    berurutan dari yang paling lama. Resi yang sama hanya diberikan satu kali."""
+
+    def __init__(self, page, rng, stop=None, log=None, hint=None, max_seconds=6 * 3600, settle=1.1, min_reads=3):
+        self.page, self.rng, self.stop = page, rng, stop
+        self.log = log or (lambda m: None)
+        self.rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
+        self.seen = _Seen(self.rd)
+        self.max_seconds, self.settle, self.min_reads = max_seconds, settle, min_reads
+        self.reads = {}                 # data-id -> berapa kali terbaca
+        self.done_ids = set()           # pesan yang sudah diberikan atau di luar rentang
+        self.got = set()                # resi yang sudah diberikan
+        self.no_growth = 0
+        self.steps = 0
+        self.finished = False
+        self.complete = False
+        self.reason = OK
+        self.t0 = None
+
+    def _add(self, rows):
+        if rows is None:
+            return None
+        self.seen.add_rows(rows)
+        for r in rows:
+            if r and r[0]:
+                self.reads[r[0]] = self.reads.get(r[0], 0) + 1
+        return len(rows)
+
+    def start(self):
+        self.t0 = time.time()
+        try:
+            self.page.evaluate(JS_SCROLL, "bottom")
+        except Exception:
+            pass
+        _sleep(0.7, self.stop)
+
+    def reposition(self):
+        """Tampilan sudah bergeser (mis. sesudah mengunduh foto): kembali ke pesan terbaru, putaran berikutnya
+        menggulir ke atas lagi. Pesan yang sudah terbaca tidak diberikan dua kali."""
+        try:
+            self.page.evaluate(JS_SCROLL, "bottom")
+        except Exception:
+            pass
+        _sleep(0.5, self.stop)
+
+    def step(self):
+        """Satu putaran baca + gulir. Mengatur `finished` / `reason` / `complete`."""
+        if self.finished:
+            return
+        if self.t0 is None:
+            self.start()
+        if self.stop is not None and self.stop.is_set():
+            self.finished, self.reason = True, STOP
+            return
+        if time.time() - self.t0 > self.max_seconds:
+            self.finished, self.reason = True, TIMEOUT
+            return
+        if self._add(self.page.evaluate(JS_HARVEST)) is None:
+            self.finished, self.reason = True, NO_MAIN
+            return
+        if not self.seen.m:
+            self.finished, self.reason = True, NO_MSG
+            return
+        if self.seen.stamped() == 0 and self.steps >= 2:
+            self.finished, self.reason = True, NO_STAMP
+            return
+        old = self.seen.oldest()
+        if old is not None and old <= self.rng.start:
+            self.finished, self.complete = True, True
+            return
+        pos = self.page.evaluate(JS_SCROLL, "up")
+        if pos is None:                                       # semua pesan sudah muat di layar
+            self.finished, self.complete = True, True
+            return
+        self.steps += 1
+        n0 = len(self.seen.m)
+        _sleep(0.12, self.stop)
+        self._add(self.page.evaluate(JS_HARVEST) or [])
+        if pos["top"] <= 2:                                   # di puncak: WhatsApp sedang memuat pesan lebih lama
+            end = time.time() + self.settle
+            while len(self.seen.m) == n0 and time.time() < end and not (self.stop is not None and self.stop.is_set()):
+                time.sleep(0.15)
+                self._add(self.page.evaluate(JS_HARVEST) or [])
+            if len(self.seen.m) == n0:
+                self.no_growth += 1
+                if self.no_growth >= 3:                       # awal chat
+                    self.finished, self.complete, self.reason = True, True, TOP
+                    return
+            else:
+                self.no_growth = 0
+        else:
+            self.no_growth = 0
+
+    def take_new(self):
+        """Entri {"resi","when","id"} yang baru siap diberikan (lihat penjelasan kelas)."""
+        if not self.rng.newest_first and not self.finished:
+            return []
+        final = self.finished
+        rows = []
+        for mid, rec in self.seen.m.items():
+            if mid in self.done_ids:
+                continue
+            d = self.seen.when(rec)
+            if d is None:
+                continue
+            if not self.rng.has(d):
+                self.done_ids.add(mid)
+                continue
+            if not (rec["photo"] and rec["resis"]):
+                continue                                      # bisa jadi gambarnya belum dimuat: tetap kandidat
+            if not final and self.reads.get(mid, 0) < self.min_reads:
+                continue
+            self.done_ids.add(mid)
+            for r in rec["resis"]:
+                rows.append((d, r, mid))
+        rows.sort(key=lambda x: (x[0], x[1]), reverse=self.rng.newest_first)
+        out = []
+        for d, r, mid in rows:
+            if r in self.got:
+                continue
+            self.got.add(r)
+            out.append({"resi": r, "when": d, "id": mid})
+        return out
+
+    def seed_watcher(self, watcher):
+        """Serahkan pesan yang sudah terbaca ke Watcher (Standby) supaya tidak ada celah dan tidak ada pengulangan."""
+        watcher.rd = self.rd
+        watcher.seen = self.seen
+        watcher.known = set(self.seen.m)
+        watcher.ready = True
+        return watcher

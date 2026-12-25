@@ -6,10 +6,12 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 
+import m4_auto as AUTO
 import m4_ctl as CTL
 import m4_list as L
 import m4_wa as W
 import resi as R
+import retry_ui
 import ui_b
 import uitools
 import widgets_b
@@ -21,7 +23,7 @@ KEY = "podretur"
 MODE_KEYS = ("m4w_r_today", "m4w_r_yesterday", "m4w_r_day", "m4w_r_span")
 MODES = ("today", "yesterday", "day", "span")
 DIR_KEYS = ("m4w_d_new", "m4w_d_old")
-WCOLS = ("when", "resi", "state")
+WCOLS = ("n", "when", "resi", "state")
 STATE_KEYS = {W.S_NEW: "m4w_s_baru", W.S_DONE: "m4w_s_berhasil", W.S_IN_LIST: "m4w_s_ada"}
 PROBLEM_KEYS = {W.NO_MAIN: "m4w_p_no_main", W.NO_MSG: "m4w_p_no_msg", W.NO_STAMP: "m4w_p_no_stamp"}
 STANDBY_MS = 10000
@@ -64,8 +66,8 @@ class WaSection:
         self._r1.pack(fill="x", padx=10, pady=(4, 2))
         self.btn(t("m4w_open"), self.open_wa)
         self.btn(t("m4w_check"), self.check_wa)
-        self.btn(t("m4w_read"), self.read, "accent")
-        self.btn(t("m4w_stop"), self.stop)
+        self.b_read = self.btn(t("m4w_read"), self.read, "accent")
+        self.b_stop = self.btn(t("m4w_stop"), self.stop)
         self.btn(t("m4w_add"), self.add_to_list)
         self.b_standby = self.btn(t("m4w_sb_start"), self.toggle_standby)
         self._r2 = ui_b.Flow(pg, pal)
@@ -87,6 +89,10 @@ class WaSection:
         def entry(var, w):
             return lambda f: ttk.Entry(f, textvariable=var, width=w).pack(side="left")
 
+        self.group(t("m4a_l_mode"), combo(("m4a_mode_semi", "m4a_mode_full"), "wa_auto", 16))
+        self.wa_auto.bind("<<ComboboxSelected>>", lambda e: self.sync_buttons())
+        self.v_keep = tk.IntVar(value=int(self.st.get("wa_keep_sb", 1)))
+        self.group("", lambda f: ttk.Checkbutton(f, text=t("m4a_keep_standby"), variable=self.v_keep).pack(side="left"))
         self.group(t("m4w_l_range"), combo(MODE_KEYS, "wa_mode", 16))
         self.group(t("m4w_l_date"), entry(self.v_d1, 11))
         self.group(t("m4w_l_to"), entry(self.v_d2, 11))
@@ -95,18 +101,55 @@ class WaSection:
         self.group(t("m4w_l_dir"), combo(DIR_KEYS, "wa_dir", 24))
         self.status = ttk.Label(pg, text=self.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
         self.status.pack(side="bottom", fill="x")
+        self.cnt = ttk.Label(pg, text="", anchor="w", padding=(12, 4, 12, 0))
+        self.cnt.pack(fill="x")
         card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
-        card.pack(fill="both", expand=True, padx=10, pady=(6, 10))
+        card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
         fr = card.inner
         self.tv = ttk.Treeview(fr, columns=WCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
-        for c, k, w in zip(WCOLS, ("m4w_col_when", "m4w_col_resi", "m4w_col_state"), (150, 160, 240)):
+        sb.watch(self.tv)
+        for c, k, w in zip(WCOLS, ("m4l_col_no", "m4w_col_when", "m4w_col_resi", "m4w_col_state"), (46, 150, 160, 240)):
             self.tv.heading(c, text=t(k), anchor="w")
             self.tv.column(c, width=w, minwidth=60, anchor="w", stretch=(c == "state"))
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
+        self.cc = retry_ui.attach_copy(self.app, self.tv, self.say, sync_rows=True)
         self.sync_standby_button()
+        self.auto = AUTO.get(self.app)
+        self.auto.on_list_changed = self.list_changed
+        self.auto.on_found = self.auto_found
+        self.sync_buttons()
+
+    def full_mode(self):
+        try:
+            return self.wa_auto.current() == 1
+        except Exception:
+            return False
+
+    def sync_buttons(self):
+        """Tombol mengikuti mode: di Full Otomatis 'Baca Grup' menjadi 'Mulai Full Otomatis', dst."""
+        try:
+            on = self.auto.running
+            full = self.full_mode() or on
+            self.b_read.configure(text=t("m4a_start") if full else t("m4w_read"))
+            self.b_stop.configure(text=t("m4a_stop") if full else t("m4w_stop"))
+            self.b_standby.configure(text=t("m4a_sb_start") if full else (t("m4w_sb_stop") if self.st.get("standby") else t("m4w_sb_start")))
+        except Exception:
+            pass
+
+    def list_changed(self):
+        try:
+            tab = getattr(self.app, "menu4_tab", None)
+            if tab is not None and getattr(tab, "list_sec", None) is not None:
+                tab.list_sec.refresh_all()
+        except Exception as e:
+            CTL.log_error(e, "Menu 4 Full Otomatis (muat ulang daftar)")
+
+    def auto_found(self, entries):
+        self.rows[:0] = [dict(e, state=W.S_IN_LIST) for e in entries]
+        self.fill_table()
 
     def say(self, msg):
         self.last = self.st["wa_last"] = msg
@@ -119,14 +162,17 @@ class WaSection:
         self.fill_table()
 
     def on_ctl(self, kind, *a):
+        if kind == "state":
+            self.sync_buttons()
         if kind == "alert" and self.st.get("standby"):
             self.stop_standby(t("m4w_sb_hold"))
 
     def fill_table(self):
         try:
             self.tv.delete(*self.tv.get_children())
-            for e in self.rows:
-                self.tv.insert("", "end", values=(e["when"].strftime("%d-%m-%Y %H:%M"), e["resi"], t(STATE_KEYS[e["state"]])))
+            for i, e in enumerate(self.rows, 1):
+                self.tv.insert("", "end", values=(i, e["when"].strftime("%d-%m-%Y %H:%M"), e["resi"], t(STATE_KEYS[e["state"]])))
+            self.cnt.config(text=t("m4w_count", len(self.rows)))
         except Exception:
             pass
 
@@ -166,6 +212,9 @@ class WaSection:
 
     # ------------------------------------------------------------------ baca grup
     def read(self):
+        if self.auto.running or self.full_mode():
+            self.start_full(False)
+            return
         if self.busy():
             messagebox.showinfo(self.title(), t("m4w_busy"), parent=self.app)
             return
@@ -194,7 +243,44 @@ class WaSection:
                 self.st["wa_busy"] = False
         threading.Thread(target=work, daemon=True).start()
 
+    def start_full(self, standby_only):
+        """Full Otomatis: baca grup (atau hanya Standby) dan proses tiap resi sampai selesai. Semi Otomatis tidak disentuh."""
+        if self.auto.running:                     # tombol yang sama = sudah berjalan
+            messagebox.showinfo(self.title(), t("m4a_semi_busy_auto"), parent=self.app)
+            return
+        if self.busy() or self.st.get("standby"):
+            messagebox.showinfo(self.title(), t("m4w_busy"), parent=self.app)
+            return
+        if not self.st.get("pod_folder") or not self.ctl.folder_ok():
+            messagebox.showinfo(self.title(), t("m4w_sb_need_folder"), parent=self.app)
+            return
+        if self.app.worker is None:
+            messagebox.showinfo(self.title(), t("m4a_no_jms"), parent=self.app)
+            return
+        rng = None
+        if not standby_only:
+            mi, di = self.wa_mode.current(), self.wa_dir.current()
+            self.st.update(wa_mode=mi, wa_dir=di, wa_d1=self.v_d1.get(), wa_d2=self.v_d2.get(), wa_t1=self.v_t1.get(),
+                           wa_t2=self.v_t2.get(), wa_keep_sb=int(self.v_keep.get()))
+            rng, err = W.build_range(MODES[mi], self.v_d1.get(), self.v_d2.get(), self.v_t1.get(), self.v_t2.get(),
+                                     newest_first=(di == 0))
+            if rng is None:
+                messagebox.showinfo(self.title(), t("m4w_bad_" + err), parent=self.app)
+                return
+        self.app.save_cfg()
+        uitools.front(self.app)
+        txt = t("m4a_ask_standby") if rng is None else t("m4a_ask_range", rng.text(), t("m4a_hint"))
+        if not messagebox.askyesno(self.title(), txt, parent=self.app):
+            return
+        self.auto.start(rng, standby=bool(self.v_keep.get()) or rng is None)
+        self.sync_buttons()
+        self.say(t("m4a_started", rng.text() if rng else t("m4a_standby_only")))
+
     def stop(self):
+        if self.auto.running:
+            self.auto.stop()
+            self.say(t("m4w_stopping"))
+            return
         ev = getattr(self, "stop_ev", None)
         if ev is not None:
             ev.set()
@@ -268,12 +354,12 @@ class WaSection:
 
     # ------------------------------------------------------------------ Mode Standby
     def sync_standby_button(self):
-        try:
-            self.b_standby.configure(text=t("m4w_sb_stop") if self.st.get("standby") else t("m4w_sb_start"))
-        except Exception:
-            pass
+        self.sync_buttons()
 
     def toggle_standby(self):
+        if self.auto.running or (self.full_mode() and not self.st.get("standby")):
+            self.start_full(True)
+            return
         if self.st.get("standby"):
             self.stop_standby(t("m4w_sb_off"))
             return

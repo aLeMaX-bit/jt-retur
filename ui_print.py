@@ -8,6 +8,7 @@ from tkinter import ttk, filedialog
 from dlg_b import messagebox
 
 import resi as R
+import ui_manual_old as MO
 import printbot as PB
 import printwin
 import ui_b
@@ -53,12 +54,12 @@ class PrintTab:
         r1.pack(fill="x", padx=10, pady=(4, 2))
         self._r1 = r1
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
+        self.btn(r1, t("man_btn"), self.manual_input)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
         self.btn(r1, t("prt_open_site"), self.open_site)
         self.btn(r1, t("prt_open_page"), self.open_page)
         r2 = r1
         self.btn(r2, t("prt_calib"), self.calibrate)
-        self.btn(r2, t("prt_test"), lambda: self.start(True))
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
         self.btn(r2, t("pod_stop"), self.stop)
         self.btn(r2, t("kill_bot"), self.app.kill_bots)
@@ -125,7 +126,8 @@ class PrintTab:
         self.app.after(0, _set)
 
     def refresh_all(self):
-        self.lbl_path.config(text=t("prt_path", os.path.basename(self.st["excel"]) or "-"))
+        src = t("man_label", len(self.st["manual"])) if self.st.get("manual") else (os.path.basename(self.st["excel"]) or "-")
+        self.lbl_path.config(text=t("prt_path", src))
         self.refresh_table()
 
     def refresh_table(self):
@@ -159,15 +161,26 @@ class PrintTab:
         f = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xlsm")])
         if f:
             self.st["excel"] = f
+            self.st["manual"] = None           # Excel yang baru dipilih menggantikan daftar manual
             self.app.save_cfg()
             self.refresh_all()
 
+    def manual_input(self):
+        MO.open_manual(self.app, "print", self._manual_ok)
+
+    def _manual_ok(self, rows):
+        self.st["manual"], self.st["excel"] = rows, ""
+        self.app.save_cfg()
+        self.log(t("man_ok", len(rows)))
+        self.refresh_all()
+        self.load_plan()
+
     def load_plan(self):
-        if not self.st["excel"]:
+        if not self.st["excel"] and not self.st.get("manual"):
             messagebox.showinfo("Print Resi", t("pod_need_excel"))
             return False
         try:
-            rows = R.read_pod_excel(self.st["excel"])
+            rows = self.st.get("manual") or R.read_pod_excel(self.st["excel"])
         except Exception as e:
             messagebox.showerror("Print Resi", t("pod_excel_fail", e))
             return False
@@ -244,6 +257,9 @@ class PrintTab:
         self.start(False, retry=True)
 
     def start(self, test, retry=False):
+        if self.app.full_auto_running():
+            messagebox.showinfo("Print Resi", t("m4a_busy_other"))
+            return
         if self.running():
             messagebox.showinfo("Print Resi", t("pod_running"))
             return

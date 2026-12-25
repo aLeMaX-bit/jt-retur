@@ -17,19 +17,29 @@ def is_light(color):
 
 
 def thumb_colors(bg):
-    """(warna normal, warna disorot) untuk gagang scrollbar di atas latar bg."""
+    """(warna normal, warna disorot) untuk gagang scrollbar di atas latar bg (cukup kontras supaya mudah terlihat)."""
     if is_light(bg):
-        return uitools.lerp_hex(bg, "#000000", 0.18), uitools.lerp_hex(bg, "#000000", 0.32)
-    return uitools.lerp_hex(bg, "#ffffff", 0.22), uitools.lerp_hex(bg, "#ffffff", 0.38)
+        return uitools.lerp_hex(bg, "#000000", 0.34), uitools.lerp_hex(bg, "#000000", 0.55)
+    return uitools.lerp_hex(bg, "#ffffff", 0.40), uitools.lerp_hex(bg, "#ffffff", 0.62)
+
+
+def track_color(bg):
+    """Warna jalur scrollbar: tipis, tetapi terlihat, supaya penggeser mudah ditemukan dan dipegang."""
+    return uitools.lerp_hex(bg, "#000000" if is_light(bg) else "#ffffff", 0.07)
+
+
+MIN_THUMB = 56          # panjang minimal gagang (piksel) supaya mudah dipegang walau resi ribuan
 
 
 class ScrollB(tk.Canvas):
     """Scrollbar vertikal bulat. Pakai seperti ttk.Scrollbar: command=widget.yview, widget.configure(yscrollcommand=sb.set)."""
 
-    def __init__(self, parent, command, bg, width=14):
+    def __init__(self, parent, command, bg, width=22):
         super().__init__(parent, width=width, height=10, bg=bg, highlightthickness=0, bd=0)
         self.command, self.lo, self.hi = command, 0.0, 1.0
         self.c1, self.c2 = thumb_colors(bg)
+        self.ctrack = track_color(bg)
+        self.user_t = 0.0                  # kapan terakhir pengguna menggeser (untuk 'ikuti baris' pada tabel proses)
         self._hover = self._drag = False
         self._off = 0
         self.bind("<Configure>", lambda e: self._draw())
@@ -50,7 +60,7 @@ class ScrollB(tk.Canvas):
     def _geom(self):
         h = max(self.winfo_height(), 1)
         y1 = self.lo * h
-        y2 = max(self.hi * h, y1 + 32)
+        y2 = max(self.hi * h, y1 + MIN_THUMB)
         if y2 > h:
             y1, y2 = max(h - (y2 - y1), 0), h
         return y1, y2, h
@@ -62,19 +72,26 @@ class ScrollB(tk.Canvas):
             return
         y1, y2, _ = self._geom()
         col = self.c2 if (self._hover or self._drag) else self.c1
-        round_rect(self, 3, int(y1) + 1, w - 3, int(y2) - 1, 6, fill=col, outline=col)
+        round_rect(self, 2, 1, w - 2, max(self.winfo_height(), 3) - 1, 8, fill=self.ctrack, outline=self.ctrack)
+        round_rect(self, 3, int(y1) + 1, w - 3, int(y2) - 1, 8, fill=col, outline=col)
 
     def _press(self, e):
+        import time
+        self.user_t = time.time()
         y1, y2, h = self._geom()
         if y1 <= e.y <= y2:
             self._drag, self._off = True, e.y - y1
         else:
-            self.command("scroll", -1 if e.y < y1 else 1, "pages")
+            # klik di jalur: gagang langsung pindah ke sana (lalu bisa diseret), bukan sekadar satu halaman
+            self._drag, self._off = True, (y2 - y1) / 2
+            self._move(e)
         self._draw()
 
     def _move(self, e):
         if not self._drag:
             return
+        import time
+        self.user_t = time.time()
         y1, y2, h = self._geom()
         span = max(h - (y2 - y1), 1)
         top = min(max(e.y - self._off, 0), span)
@@ -83,6 +100,36 @@ class ScrollB(tk.Canvas):
     def _release(self, e):
         self._drag = False
         self._draw()
+
+    def watch(self, widget):
+        """Roda mouse, papan ketik dan sentuhan pada widget juga dihitung sebagai 'pengguna sedang menggeser'."""
+        import time
+
+        def touch(_e=None):
+            self.user_t = time.time()
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<Prior>", "<Next>", "<Home>", "<End>", "<B1-Motion>"):
+            widget.bind(seq, touch, add="+")
+
+    def recent(self, secs=20.0):
+        import time
+        return (time.time() - self.user_t) < secs
+
+
+def keep_scroll(tv, fn):
+    """Jalankan fn (mengisi ulang tabel) tanpa melempar tampilan ke atas: posisi gulir dipulihkan."""
+    try:
+        top = tv.yview()[0]
+    except Exception:
+        top = 0.0
+    try:
+        return fn()
+    finally:
+        try:
+            tv.update_idletasks()
+            if top > 0:
+                tv.yview_moveto(top)
+        except Exception:
+            pass
 
 
 class ComboB(tk.Canvas):

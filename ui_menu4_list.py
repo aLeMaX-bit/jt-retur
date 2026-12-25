@@ -143,6 +143,8 @@ class ListSection:
         self.tv = ttk.Treeview(fr, columns=COLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
+        sb.watch(self.tv)
+        self.sb = sb
         for c, k, w in zip(COLS, COL_KEYS, COL_W):
             self.tv.heading(c, text=t(k), anchor="w")
             self.tv.column(c, width=w, minwidth=40, anchor="w", stretch=(c == "why"))
@@ -152,10 +154,7 @@ class ListSection:
             self.tv.tag_configure(tag, foreground=col)
         self.tv.bind("<Delete>", lambda e: (self.delete_selected(), "break")[1])
         self.tv.bind("<Double-1>", self._dbl)
-        for seq in ("<Control-c>", "<Control-C>"):
-            self.tv.bind(seq, lambda e: (retry_ui.copy_table(self.app, self.tv, True, self.say), "break")[1])
-        for seq in ("<Control-a>", "<Control-A>"):
-            self.tv.bind(seq, lambda e: (self.tv.selection_set(self.tv.get_children()), "break")[1])
+        self.cc = retry_ui.attach_copy(self.app, self.tv, self.say, sync_rows=True)
 
     # ------------------------------------------------------------------ data
     def say(self, msg):
@@ -183,6 +182,7 @@ class ListSection:
 
     def refresh_table(self):
         rows = self.act.rows(self.flt())
+        _top = self.tv.yview()[0]
         self.tv.delete(*self.tv.get_children())
         self._iid = {}
         for r in rows:
@@ -191,6 +191,8 @@ class ListSection:
             tag = "done" if r["hist"] == L.DONE else "st_" + r["state"]
             self.tv.insert("", "end", iid=iid, tags=(tag,),
                            values=(r["n"], r["resi"], state_text(r["state"]), why_text(r), hist_text(r["hist"])))
+        self.tv.update_idletasks()
+        self.tv.yview_moveto(_top)
         self.refresh_summary()
 
     def refresh_summary(self):

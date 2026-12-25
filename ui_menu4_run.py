@@ -172,7 +172,7 @@ def begin_register(app, ctl, say):
         messagebox.showinfo(t("tab_podretur"), t("m4r_nothing_reg"), parent=app)
         return
     uitools.front(app)
-    limit = 5 if messagebox.askyesno(t("ask_test_title"), t("m4r_ask_test"), parent=app) else None
+    limit = None
     n = min(S["to_run"], limit or S["to_run"])
     if not messagebox.askyesno(t("tab_podretur"), t("m4r_confirm_reg", n), parent=app):
         return
@@ -259,6 +259,8 @@ class RunSection:
         self.tv = ttk.Treeview(fr, columns=RCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
+        sb.watch(self.tv)
+        self.sb = sb
         need = {"dec": [dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")] + [t("m4r_col_dec")],
                 "reason": [RUN.DD_TOLAK, RUN.DD_TIDAK, t("m4r_col_reason")],
                 "state": [state_text(x) for x in RUN.STATES] + [t("m4r_s_nofolder"), t("m4r_col_state")]}
@@ -269,10 +271,7 @@ class RunSection:
         sb.pack(side="right", fill="y")
         for tag, col in tag_colors(pal).items():
             self.tv.tag_configure(tag, foreground=col)
-        for seq in ("<Control-c>", "<Control-C>"):
-            self.tv.bind(seq, lambda e: (retry_ui.copy_table(self.app, self.tv, True, self.say), "break")[1])
-        for seq in ("<Control-a>", "<Control-A>"):
-            self.tv.bind(seq, lambda e: (self.tv.selection_set(self.tv.get_children()), "break")[1])
+        self.cc = retry_ui.attach_copy(self.app, self.tv, self.say, sync_rows=True)
 
     # ------------------------------------------------------------------ data
     def say(self, msg):
@@ -359,18 +358,22 @@ class RunSection:
 
     def refresh_table(self):
         flt = self.flt()
+        _top = self.tv.yview()[0]
         self.tv.delete(*self.tv.get_children())
         for it in self.ctl.items:
             if flt and self.shown(it) not in flt:
                 continue
             self.tv.insert("", "end", iid=it["awb"], values=self.row(it), tags=("st_" + self.shown(it),))
+        self.tv.update_idletasks()
+        self.tv.yview_moveto(_top)
         self.refresh_summary()
 
     def update_row(self, it):
         try:
             if self.tv.exists(it["awb"]):
                 self.tv.item(it["awb"], values=self.row(it), tags=("st_" + self.shown(it),))
-                self.tv.see(it["awb"])
+                if not self.sb.recent():           # pengguna sedang menggeser sendiri: jangan ditarik kembali
+                    self.tv.see(it["awb"])
         except Exception:
             pass
 
@@ -457,7 +460,7 @@ class RunSection:
             messagebox.showinfo(self.title(), t("m4r_nothing"), parent=self.app)
             return
         uitools.front(self.app)
-        limit = 5 if messagebox.askyesno(t("ask_test_title"), t("m4r_ask_test"), parent=self.app) else None
+        limit = None
         if fetch:
             ok = messagebox.askyesno(self.title(), t("m4w_chk_start", min(n_miss, limit or n_miss)) + "\n\n" + t("m4r_confirm_start", S["to_analyse"] + min(n_miss, limit or n_miss)), parent=self.app)
         elif S["to_analyse"]:
@@ -577,6 +580,8 @@ class CheckSection:
         self.tv = ttk.Treeview(fr, columns=CCOLS, show="headings", selectmode="extended")
         sb = widgets_b.ScrollB(fr, self.tv.yview, pal["field"])
         self.tv.configure(yscrollcommand=sb.set)
+        sb.watch(self.tv)
+        self.sb = sb
         need = {"dec": [dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")] + [t("m4r_col_dec")],
                 "sug": [RUN.DD_TIDAK, t("m4r_ck_col_sug")],
                 "why": [why_text(e) for e in RUN.ML.EVID_ID] + [t("m4r_ck_col_why")]}
@@ -588,10 +593,7 @@ class CheckSection:
         for tag, col in tag_colors(pal).items():
             self.tv.tag_configure(tag, foreground=col)
         self.tv.bind("<Double-1>", self._dbl)
-        for seq in ("<Control-c>", "<Control-C>"):
-            self.tv.bind(seq, lambda e: (retry_ui.copy_table(self.app, self.tv, True, self.say), "break")[1])
-        for seq in ("<Control-a>", "<Control-A>"):
-            self.tv.bind(seq, lambda e: (self.tv.selection_set(self.tv.get_children()), "break")[1])
+        self.cc = retry_ui.attach_copy(self.app, self.tv, self.say, sync_rows=True)
 
     # ------------------------------------------------------------------ data
     def say(self, msg):
@@ -632,11 +634,14 @@ class CheckSection:
 
     def refresh_table(self):
         flt = self.flt()
+        _top = self.tv.yview()[0]
         self.tv.delete(*self.tv.get_children())
         for it in self.ctl.checks():
             if flt and it["state"] not in flt:
                 continue
             self.tv.insert("", "end", iid=it["awb"], values=self.row(it), tags=("st_" + it["state"],))
+        self.tv.update_idletasks()
+        self.tv.yview_moveto(_top)
         self.refresh_summary()
 
     def update_row(self, it):

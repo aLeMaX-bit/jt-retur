@@ -431,6 +431,12 @@ import queue as _q5
 import sqlite3
 import threading as _th5
 import m4_run as RUN
+# Aturan 24 Des: foto tanpa balasan (TIDAK) otomatis didaftarkan "Penerima Tidak Dapat Dihubungi"; hanya PERIKSA (ragu) menunggu admin.
+check("Aturan baru: AUTO_TIDAK menyala secara bawaan", RUN.AUTO_TIDAK is True)
+check("Aturan baru: TOLAK -> SIAP 'Penerima Menolak Menerima Paket'", RUN.decide(pv.TOLAK) == (RUN.SIAP, "Penerima Menolak Menerima Paket"))
+check("Aturan baru: TIDAK -> SIAP 'Penerima Tidak Dapat Dihubungi'", RUN.decide(pv.TIDAK) == (RUN.SIAP, "Penerima Tidak Dapat Dihubungi"))
+check("Aturan baru: foto ragu (PERIKSA) tetap ke Daftar Periksa tanpa alasan", RUN.decide(pv.PERIKSA) == (RUN.PERIKSA, ""))
+RUN.AUTO_TIDAK = False  # bagian uji di bawah memakai kasus TIDAK sebagai "menunggu admin" (saklar dimatikan)
 
 _db5 = core.DB(os.path.join(tempfile.mkdtemp(), "run.db"))
 _f5 = tempfile.mkdtemp()
@@ -518,7 +524,7 @@ check("Proses: resi dari daftar diteruskan ke mesin foto", sorted(_calls5) == so
       [(_R[0] + ".jpg", _R[0]), (_R[1] + ".jpeg", _R[1]), (_R[2] + ".jpg", _R[2]), (_R[4] + ".jpg", _R[4]), (_R[5] + ".jpg", _R[5])]), str(_calls5))
 check("Proses: TOLAK -> SIAP dengan alasan 'Penerima Menolak Menerima Paket'",
       _by5[_R[0]]["state"] == RUN.SIAP and _by5[_R[0]]["reason"] == "Penerima Menolak Menerima Paket" and _by5[_R[0]]["by_admin"] == 0)
-check("Proses: TIDAK tidak didaftar otomatis (menunggu admin), usulan tersedia",
+check("Proses (saklar AUTO_TIDAK mati): TIDAK menunggu admin, usulan tersedia",
       RUN.AUTO_TIDAK is False and _by5[_R[1]]["state"] == RUN.PERIKSA and _by5[_R[1]]["reason"] == "" and
       RUN.suggestion(pv.TIDAK) == "Penerima Tidak Dapat Dihubungi" and RUN.suggestion(pv.TOLAK) == "")
 check("Proses: PERIKSA menunggu admin", _by5[_R[2]]["state"] == RUN.PERIKSA)

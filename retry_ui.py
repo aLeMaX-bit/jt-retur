@@ -68,7 +68,7 @@ def copy_table(app, tv, selected_only=True, log=None):
     return len(rows)
 
 
-def attach_copy(app, tv, log=None):
+def attach_copy(app, tv, log=None, sync_rows=False):
     """Pilih sel / blok sel lalu Ctrl+C menyalin hanya sel terpilih (lihat cellcopy.CellCopy)."""
     from cellcopy import CellCopy
-    return CellCopy(app, tv, log)
+    return CellCopy(app, tv, log, sync_rows)

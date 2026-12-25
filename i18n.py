@@ -827,11 +827,13 @@ for _k, _i, _e, _z in [
     ("m4r_c_todo", "Belum selesai", "Not finished", "未完成"),
     ("m4r_hint",
      "Pilih Folder Foto (nama foto = nomor resi), lalu Mulai Proses. Foto dengan balasan penerima didaftarkan otomatis "
-     "(Penerima Menolak Menerima Paket); sisanya masuk Daftar Periksa. Hasil simpan tidak jelas: bot berhenti dan tidak mengulang.",
+     "(Penerima Menolak Menerima Paket); foto tanpa balasan juga otomatis (Penerima Tidak Dapat Dihubungi); hanya foto yang "
+     "diragukan masuk Daftar Periksa. Hasil simpan tidak jelas: bot berhenti dan tidak mengulang.",
      "Select the photo folder (photo name = resi number), then Start Process. Photos with a recipient reply are registered "
-     "automatically (Penerima Menolak Menerima Paket); the rest go to the Review List. If a save result is unclear, the bot "
+     "automatically (Penerima Menolak Menerima Paket); photos with no reply are also registered automatically (Penerima "
+     "Tidak Dapat Dihubungi); only doubtful photos go to the Review List. If a save result is unclear, the bot "
      "stops and never repeats it.",
-     "选择照片文件夹（照片名 = 运单号），然后点击“开始处理”。有收件人回复的照片会自动登记（Penerima Menolak Menerima Paket）；"
+     "选择照片文件夹（照片名 = 运单号），然后点击“开始处理”。有收件人回复的照片会自动登记（Penerima Menolak Menerima Paket）；无回复的照片也会自动登记（Penerima Tidak Dapat Dihubungi）；只有存疑的照片进入待查清单。"
      "其余进入待查清单。保存结果不明确时，机器人会停止，不会重复。"),
     ("m4r_pick", "Pilih Folder Foto", "Select Photo Folder", "选择照片文件夹"),
     ("m4r_analyse", "Analisis Foto", "Analyse Photos", "分析照片"),
@@ -951,13 +953,11 @@ for _k, _i, _e, _z in [
     ("m4r_error_ck", "Bagian Daftar Periksa tidak bisa dibuka: %s", "The Review List section could not be opened: %s",
      "无法打开“待查清单”部分：%s"),
     ("m4r_ck_hint",
-     "Foto di sini belum bisa diputuskan sendiri oleh bot: bot melihat tanpa balasan (usulan: Penerima Tidak Dapat "
-     "Dihubungi) atau ragu. Pilih alasan retur seperti dropdown JMS untuk resi terpilih, lalu daftarkan. Pilihan Anda juga "
+     "Foto di sini diragukan oleh bot (tidak bisa diputuskan sendiri). Pilih alasan retur seperti dropdown JMS untuk resi terpilih, lalu daftarkan. Pilihan Anda juga "
      "menjadi bukti akurasi bot.",
-     "The bot cannot decide these photos on its own: it sees no reply (suggestion: Penerima Tidak Dapat Dihubungi) or is "
-     "unsure. Choose the return reason as in the JMS dropdown for the selected resi, then register. Your choices also become "
+     "The bot is unsure about these photos (it cannot decide on its own). Choose the return reason as in the JMS dropdown for the selected resi, then register. Your choices also become "
      "evidence of the bot's accuracy.",
-     "机器人无法自行判断这些照片：看不到回复（建议：Penerima Tidak Dapat Dihubungi）或不确定。请像 JMS 下拉菜单那样为所选运单号选择退件原因，"
+     "机器人对这些照片存疑（无法自行判断）。请像 JMS 下拉菜单那样为所选运单号选择退件原因，"
      "然后登记。您的选择也会成为机器人准确率的证据。"),
     ("m4r_ck_c_wait", "Menunggu keputusan", "Waiting for a decision", "等待决定"),
     ("m4r_ck_c_picked", "Alasan sudah dipilih", "Reason chosen", "已选原因"),
@@ -1073,10 +1073,10 @@ for _k, _i, _e, _z in [
     ("m4w_added", "%d resi dimasukkan ke daftar \"%s\".", "%d resi added to the list \"%s\".", "已将 %d 个运单号加入列表“%s”。"),
     ("m4w_sb_ask",
      "Mode Standby memantau pesan baru di grup POD secara otomatis. Resi baru dimasukkan ke daftar, lalu bot cek JMS, unduh foto, dan "
-     "mendaftarkan hanya yang pasti \"Penerima Menolak Menerima Paket\". Yang ragu masuk Daftar Periksa. Lanjutkan?",
+     "mendaftarkan yang pasti (\"Penerima Menolak Menerima Paket\" atau tanpa balasan \"Penerima Tidak Dapat Dihubungi\"). Yang ragu masuk Daftar Periksa. Lanjutkan?",
      "Standby mode watches the POD group for new messages. New resi go into the list, then the bot checks JMS, downloads the photo and "
-     "registers only the ones that are clearly \"Recipient Refused the Package\". Doubtful ones go to the Review List. Continue?",
-     "待命模式会自动监视 POD 群的新消息。新运单号加入列表后，机器人检查 JMS、下载照片，只登记明确为“收件人拒收”的件，存疑的进入待查清单。继续？"),
+     "registers the clear ones (\"Recipient Refused the Package\" or, with no reply, \"Recipient Cannot Be Contacted\"). Doubtful ones go to the Review List. Continue?",
+     "待命模式会自动监视 POD 群的新消息。新运单号加入列表后，机器人检查 JMS、下载照片，登记明确的件（“收件人拒收”，或无回复时“无法联系收件人”），存疑的进入待查清单。继续？"),
     ("m4w_sb_need_folder", "Pilih folder foto di bagian Proses dulu (foto diunduh ke sana).",
      "Pick the photo folder in the Process section first (photos are downloaded there).", "请先在“处理”部分选择照片文件夹（照片会下载到那里）。"),
     ("m4w_sb_on", "Standby aktif: memantau pesan baru ...", "Standby is on: watching for new messages ...", "待命已开启：正在监视新消息 ..."),
@@ -1109,3 +1109,94 @@ for _k, _i, _e, _z in [
 ]:
     _add(_k, _i, _e, _z)
 _add("m4w_error", "Bagian WhatsApp tidak bisa dibuka: %s", "The WhatsApp section could not be opened: %s", "无法打开 WhatsApp 部分：%s")
+
+# ---- v0.20.0: Input Resi Manual di tiga menu lama ----
+for _k, _i, _e, _z in [
+    ("man_btn", "Input Resi Manual", "Manual Resi Input", "手动输入运单号"),
+    ("man_title", "Input Resi Manual", "Manual Resi Input", "手动输入运单号"),
+    ("man_hint", "Tempel nomor resi di kotak di bawah (satu per baris, atau dipisah spasi / koma / Tab). Sampai %d resi. Resi ganda otomatis dibuang. "
+     "Daftar ini menggantikan Excel selama dipakai; memilih Excel lagi akan menggantikannya.",
+     "Paste resi numbers in the box below (one per line, or separated by spaces / commas / Tabs). Up to %d resi. Duplicates are dropped. "
+     "This list replaces the Excel while in use; choosing an Excel again replaces it.",
+     "把运单号粘贴到下面的框中（每行一个，或用空格 / 逗号 / Tab 分隔），最多 %d 个。重复的会自动去掉。使用期间此列表代替 Excel；再次选择 Excel 会替换它。"),
+    ("man_hint_retur", "Tempel nomor resi di kotak di bawah (satu per baris, atau dipisah spasi / koma / Tab). Sampai %d resi. "
+     "Alasan retur memakai pilihan di bawah untuk semua baris; bila satu baris punya alasan sendiri, tulis 'RESI;alasan' atau tempel dua kolom dari Excel. "
+     "Daftar ini menggantikan Excel selama dipakai.",
+     "Paste resi numbers in the box below (one per line, or separated by spaces / commas / Tabs). Up to %d resi. "
+     "The return reason uses the choice below for every line; for a line with its own reason write 'RESI;reason' or paste two Excel columns. "
+     "This list replaces the Excel while in use.",
+     "把运单号粘贴到下面的框中（每行一个，或用空格 / 逗号 / Tab 分隔），最多 %d 个。退件原因对所有行使用下面的选择；某行有自己的原因时写“运单号;原因”，或粘贴 Excel 两列。使用期间此列表代替 Excel。"),
+    ("man_reason", "Alasan retur:", "Return reason:", "退件原因："),
+    ("man_use", "Pakai Daftar Ini", "Use This List", "使用此列表"),
+    ("man_close", "Tutup", "Close", "关闭"),
+    ("man_count", "Terbaca %d resi (%d perlu diperiksa).", "Read %d resi (%d need checking).", "读到 %d 个运单号（%d 个需检查）。"),
+    ("man_empty", "Belum ada resi yang bisa dibaca.", "No resi could be read yet.", "还没有可读取的运单号。"),
+    ("man_label", "Input manual (%d resi)", "Manual input (%d resi)", "手动输入（%d 个）"),
+    ("man_ok", "Input manual: %d resi masuk daftar.", "Manual input: %d resi added to the list.", "手动输入：%d 个运单号已加入列表。"),
+]:
+    _add(_k, _i, _e, _z)
+
+_add("m4w_count", "Jumlah resi di tabel: %d", "Resi in the table: %d", "表中运单数：%d")
+
+for _k, _i, _e, _z in [
+    ("m4a_busy_other", "Mode Full Otomatis (POD → Retur) sedang berjalan dan memakai Chrome JMS dan WhatsApp. Hentikan dulu bila ingin memakai menu ini.",
+     "Full Automatic mode (POD → Return) is running and uses the JMS and WhatsApp Chrome. Stop it first to use this menu.",
+     "全自动模式（POD → 退件）正在运行，占用 JMS 和 WhatsApp 的 Chrome。要使用本菜单请先停止它。"),
+    ("m4a_started", "Full Otomatis dimulai. Rentang: %s", "Full Automatic started. Range: %s", "全自动已开始。范围：%s"),
+    ("m4a_standby_only", "hanya Standby (pesan baru)", "Standby only (new messages)", "仅待命（新消息）"),
+    ("m4a_wa_wait", "WhatsApp belum siap (%s). Mencoba lagi dalam %d detik.", "WhatsApp is not ready (%s). Retrying in %d s.",
+     "WhatsApp 未就绪（%s）。%d 秒后重试。"),
+    ("m4a_group_closed", "Grup WhatsApp tidak terbaca. Buka grup POD di WhatsApp Web.", "The WhatsApp group cannot be read. Open the POD group in WhatsApp Web.",
+     "无法读取 WhatsApp 群。请在 WhatsApp Web 打开 POD 群。"),
+    ("m4a_scanning", "Membaca grup: %d pesan terbaca, tertua %s", "Reading the group: %d messages read, oldest %s", "读取群：已读 %d 条消息，最早 %s"),
+    ("m4a_standby_on", "Standby: memantau pesan baru", "Standby: watching for new messages", "待命：监视新消息"),
+    ("m4a_downloading", "Mengunduh %d foto dari WhatsApp", "Downloading %d photos from WhatsApp", "正在从 WhatsApp 下载 %d 张照片"),
+    ("m4a_jms_wait", "JMS belum siap (%s). Menunggu %d detik lalu mencoba lagi.", "JMS is not ready (%s). Waiting %d s, then retrying.",
+     "JMS 未就绪（%s）。等待 %d 秒后重试。"),
+    ("m4a_jms_retry", "JMS berhenti sementara (%s). Mencoba lagi dalam %d detik.", "JMS paused (%s). Retrying in %d s.",
+     "JMS 暂停（%s）。%d 秒后重试。"),
+    ("m4a_fatal_cek", "Hasil simpan atau halaman JMS tidak jelas. Semua dihentikan dan resi itu TIDAK diulang. Periksa resi bertanda PERLU PEMERIKSAAN di JMS.",
+     "The save result or JMS page is unclear. Everything is stopped and that resi is NOT repeated. Check the resi marked NEEDS CHECKING in JMS.",
+     "保存结果或 JMS 页面不明确。已全部停止，该运单不会重复。请在 JMS 检查标记为“需要检查”的运单。"),
+    ("m4a_fatal_err", "Galat berulang saat mendaftar (%d kali berturut-turut). Semua dihentikan.", "Repeated errors while registering (%d in a row). Everything is stopped.",
+     "登记时连续出错（%d 次）。已全部停止。"),
+    ("m4a_chk_gave_up", "Pemeriksaan JMS gagal dua kali: periksa manual di JMS", "JMS check failed twice: check manually in JMS", "JMS 检查失败两次：请在 JMS 手动检查"),
+    ("m4a_scan_end", "Pembacaan rentang selesai: %d resi ditemukan.", "Range reading finished: %d resi found.", "范围读取完成：找到 %d 个运单。"),
+    ("m4a_status", "Full Otomatis: ditemukan %d · BERHASIL %d · sedang dikerjakan %d · tidak bisa %d · perlu periksa %d · foto gagal %d",
+     "Full Automatic: found %d · SUCCESS %d · in progress %d · cannot %d · need check %d · photo failed %d",
+     "全自动：发现 %d · 成功 %d · 进行中 %d · 无法 %d · 需检查 %d · 照片失败 %d"),
+    ("m4a_end_fatal", "Full Otomatis berhenti: %s (BERHASIL %d, tidak bisa %d, perlu periksa %d)", "Full Automatic stopped: %s (SUCCESS %d, cannot %d, need check %d)",
+     "全自动已停止：%s（成功 %d，无法 %d，需检查 %d）"),
+    ("m4a_end_done", "Full Otomatis selesai: ditemukan %d, BERHASIL %d, tidak bisa %d, perlu periksa %d, foto gagal %d.",
+     "Full Automatic finished: found %d, SUCCESS %d, cannot %d, need check %d, photo failed %d.",
+     "全自动完成：发现 %d，成功 %d，无法 %d，需检查 %d，照片失败 %d。"),
+    ("m4a_end_stop", "Full Otomatis dihentikan: ditemukan %d, BERHASIL %d, tidak bisa %d, perlu periksa %d, foto gagal %d.",
+     "Full Automatic stopped: found %d, SUCCESS %d, cannot %d, need check %d, photo failed %d.",
+     "全自动已停止：发现 %d，成功 %d，无法 %d，需检查 %d，照片失败 %d。"),
+    ("m4a_l_mode", "Mode:", "Mode:", "模式："),
+    ("m4a_mode_semi", "Semi Otomatis", "Semi Automatic", "半自动"),
+    ("m4a_mode_full", "Full Otomatis", "Full Automatic", "全自动"),
+    ("m4a_keep_standby", "Lanjut Standby setelah rentang selesai", "Continue Standby after the range is done", "范围完成后继续待命"),
+    ("m4a_start", "Mulai Full Otomatis", "Start Full Automatic", "开始全自动"),
+    ("m4a_stop", "Hentikan Full Otomatis", "Stop Full Automatic", "停止全自动"),
+    ("m4a_sb_start", "Standby Full Otomatis", "Full Automatic Standby", "全自动待命"),
+    ("m4a_hint", "Full Otomatis: setiap resi yang ditemukan langsung dicek di JMS; bila layak fotonya diunduh dari WhatsApp, dianalisis, "
+                 "lalu didaftarkan. Pembacaan grup lanjut tanpa menunggu. Folder Foto harus sudah dipilih, grup POD terbuka di WhatsApp Web, "
+                 "dan halaman Registrasi Retur terbuka di JMS.",
+     "Full Automatic: every resi found is checked in JMS right away; if eligible its photo is downloaded from WhatsApp, analysed and registered. "
+     "Group reading continues without waiting. The Photo Folder must be chosen, the POD group open in WhatsApp Web, and the Return Registration page open in JMS.",
+     "全自动：发现的每个运单立即在 JMS 检查；符合条件则从 WhatsApp 下载照片、分析并登记。读取群不会等待。需先选好照片文件夹，在 WhatsApp Web 打开 POD 群，并在 JMS 打开退件登记页。"),
+    ("m4a_ask_range", "Mulai Full Otomatis untuk rentang %s?\n\nBot akan membaca grup, mengecek tiap resi di JMS, mengunduh foto yang layak, menganalisis, lalu mendaftarkan. "
+                      "Foto yang jelas (ada balasan atau tanpa balasan) didaftarkan otomatis; yang diragukan masuk Daftar Periksa. Hasil simpan tidak jelas: semuanya berhenti.\n\n%s",
+     "Start Full Automatic for range %s?\n\nThe bot reads the group, checks each resi in JMS, downloads eligible photos, analyses and registers them. "
+     "Clear photos (with or without a reply) are registered automatically; doubtful ones go to the Review List. An unclear save result stops everything.\n\n%s",
+     "对范围 %s 开始全自动？\n\n机器人将读取群、在 JMS 检查每个运单、下载符合条件的照片、分析并登记。明确的照片（有回复或无回复）自动登记；存疑的进入待查清单。保存结果不明确时全部停止。\n\n%s"),
+    ("m4a_ask_standby", "Mulai Full Otomatis (hanya Standby)?\n\nBot memantau pesan baru di grup. Tiap resi baru langsung dicek di JMS, fotonya diunduh, dianalisis, dan didaftarkan. Berjalan sampai dihentikan.",
+     "Start Full Automatic (Standby only)?\n\nThe bot watches for new messages. Each new resi is checked in JMS, its photo downloaded, analysed and registered. Runs until stopped.",
+     "开始全自动（仅待命）？\n\n机器人监视群里的新消息。每个新运单立即在 JMS 检查、下载照片、分析并登记。运行到停止为止。"),
+    ("m4a_semi_busy_auto", "Full Otomatis sedang berjalan. Hentikan dulu untuk memakai tombol ini.", "Full Automatic is running. Stop it first to use this button.",
+     "全自动正在运行。请先停止再使用此按钮。"),
+    ("m4a_no_jms", "Buka halaman Registrasi Retur di JMS dulu (tombol Buka Website J&T).", "Open the Return Registration page in JMS first (Open J&T Website button).",
+     "请先在 JMS 打开退件登记页（“打开 J&T 网站”按钮）。"),
+]:
+    _add(_k, _i, _e, _z)

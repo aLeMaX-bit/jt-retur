@@ -36,7 +36,7 @@ TERMINAL_FAIL = (TIDAK_BISA, CEK_JMS)
 RUNNABLE = (SIAP, ALASAN)      # yang boleh didaftarkan
 
 # aturan 19 Des 2026: "Tidak bisa dihubungi otomatis" tetap MATI sampai ada bukti 299 foto tanpa salah
-AUTO_TIDAK = False
+AUTO_TIDAK = True  # 24 Des: foto tanpa balasan ikut didaftarkan otomatis (Penerima Tidak Dapat Dihubungi); hanya foto ragu ke Daftar Periksa
 DD_TOLAK = reasons.DD_MENOLAK_PAKET
 DD_TIDAK = reasons.DD_TIDAK_DIHUBUNGI
 

@@ -913,6 +913,19 @@ try:
             _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
             check("WhatsApp (%s): tombol tidak terpotong" % _lg, not _clipw, str(_clipw))
             check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati" % _lg, _wa.b_standby._text == UR5.t("m4w_sb_start"), _wa.b_standby._text)
+            check("WhatsApp (%s): pilihan mode Semi Otomatis (bawaan) dan Full Otomatis" % _lg, _wa.wa_auto.current() == 0 and not _wa.full_mode())
+            check("WhatsApp (%s): tabel punya kolom No dan jumlah resi tampil" % _lg,
+                  "n" in _wa.tv["columns"] and _wa.tv.set(_wa.tv.get_children()[1], "n") == "2" and str(_wa.cnt.cget("text")).endswith("3"), str(_wa.cnt.cget("text")))
+            _wa.wa_auto.current(1); _wa.sync_buttons(); a.update()
+            check("WhatsApp (%s): mode Full Otomatis mengganti label tombol" % _lg,
+                  _wa.full_mode() and _wa.b_read._text == UR5.t("m4a_start") and _wa.b_stop._text == UR5.t("m4a_stop") and
+                  _wa.b_standby._text == UR5.t("m4a_sb_start"), str((_wa.b_read._text, _wa.b_stop._text, _wa.b_standby._text)))
+            _clipw2 = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
+            check("WhatsApp (%s): tombol Full Otomatis tidak terpotong" % _lg, not _clipw2, str(_clipw2))
+            if _lg != "id":
+                shot(a, "m4_wa_full_" + _lg)
+            _wa.wa_auto.current(0); _wa.sync_buttons(); a.update()
+            check("WhatsApp (%s): kembali ke Semi Otomatis, label semula" % _lg, _wa.b_read._text == UR5.t("m4w_read") and _wa.b_standby._text == UR5.t("m4w_sb_start"))
             if _lg != "id":
                 shot(a, "m4_wa_" + _lg)
             _wa.rows[:] = []
@@ -972,6 +985,23 @@ try:
         a.menu4_tab.show_section("list"); a.update(); shot(a, "m4_daftar_" + _lg); a.menu4_tab.show_section("uji"); a.update()
         shot(a, "m4_" + _lg)
     a.v_lang.set("id"); a.change_lang(); a.update()
+
+    # ---- Input Resi Manual di tiga menu lama (v0.20)
+    import ui_manual_old as _MO
+    _rp = _MO.rows_pod("JY2345678901 JY2345678902\nJY2345678901")
+    check("Input manual (POD/Print): dua resi unik terbaca valid", len(_rp) == 2 and all(r["valid"] for r in _rp), str(_rp))
+    _rr = _MO.rows_retur("JY2345678901;Menolak pembayaran DFOD / COD\nJY2345678902", "Telepon tidak diangkat atau non-aktif")
+    check("Input manual (Registrasi Retur): alasan per baris atau bawaan",
+          len(_rr) == 2 and _rr[0]["reason"] == "Menolak pembayaran DFOD / COD" and _rr[1]["reason"] == "Telepon tidak diangkat atau non-aktif", str(_rr))
+    for _mk, _tab in (("retur", "retur"), ("pod", "pod"), ("print", "print")):
+        a.show_tab(_tab); a.update()
+        _got = []
+        _md = _MO.open_manual(a, _mk, _got.append, with_reason=(_mk == "retur")); a.update()
+        _md.txt.insert("1.0", "JY2345678901\nJY2345678902 JY2345678903"); _md.recount(); a.update()
+        check("Input manual (%s): kotak terbuka dan jumlah tampil" % _mk, "3" in str(_md.lbl.cget("text")), str(_md.lbl.cget("text")))
+        _md.use(); a.update()
+        check("Input manual (%s): 'Pakai' mengirim 3 baris dan menutup kotak" % _mk, len(_got) == 1 and len(_got[0]) == 3 and not _md.dlg.winfo_exists())
+        a._manual_old = None
 
     # tema terang
     a.theme = "light"; a.build_all(); a.update()

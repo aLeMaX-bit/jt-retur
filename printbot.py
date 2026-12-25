@@ -19,6 +19,8 @@ SEL_WB = ("xpath=//label[contains(.,'No. Waybill')]/following::input[1]",
           "input[placeholder*='Waybill' i]", "input[placeholder*='waybill' i]")
 CLODOP_RE = re.compile(r"clodop|plug-?in|catatan|unduh", re.I)
 PRINT_BTN_RE = re.compile(r"^\s*(print|cetak|打印)\s*$", re.I)
+PREVIEW_WAIT = 10          # detik menunggu jendela 'Preview for Print' (dulu 25; resi bermasalah jadi lama sekali)
+
 DIAG = os.path.join(DATA_DIR, "print_diagnosa.txt")
 
 
@@ -643,7 +645,7 @@ class PrintMixin:
         self.hold_popups = True
         t0 = time.time()
         prev = None
-        while time.time() - t0 < 25:
+        while time.time() - t0 < PREVIEW_WAIT:
             time.sleep(0.3)
             if stop.is_set():
                 raise PrintStop("Dihentikan.")
@@ -662,7 +664,7 @@ class PrintMixin:
                                 "tombol Print AWB di website, lalu jalankan lagi.")
         if not prev:
             self.print_diag(p, resi, "jendela Preview for Print tidak muncul")
-            return PR_CHECK, "Jendela 'Preview for Print' tidak muncul dalam 25 detik"
+            return PR_CHECK, "Jendela 'Preview for Print' tidak muncul dalam %d detik" % PREVIEW_WAIT
         time.sleep(0.8)
         off = getattr(self, "print_btn_off", None)
         if test:  # uji coba: hanya mencari tombol Print, tidak menekannya

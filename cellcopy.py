@@ -9,8 +9,11 @@ from i18n import t
 
 
 class CellCopy:
-    def __init__(self, app, tv, log=None):
+    def __init__(self, app, tv, log=None, sync_rows=False):
+        """sync_rows=True (tabel Menu 4): baris yang tersentuh blok juga menjadi pilihan asli tabel, jadi tombol seperti
+        Hapus Terpilih / Terapkan Alasan ke Terpilih tetap bekerja pada baris yang Anda blok."""
         self.app, self.tv, self.log = app, tv, log
+        self.sync_rows, self._by_cols, self._auto = sync_rows, False, None
         self.sel = uitools.CellSelection()
         self.cols = list(tv["columns"])
         self._titles = {c: tv.heading(c)["text"] for c in self.cols}
@@ -25,6 +28,7 @@ class CellCopy:
         self._ctx.add_command(label=t("select_all"), command=self.select_all)
         tv.bind("<Button-1>", self.on_press)
         tv.bind("<B1-Motion>", self.on_drag)
+        tv.bind("<ButtonRelease-1>", self._stop_auto, add="+")
         tv.bind("<Button-3>", self.on_right)
         for seq in ("<Control-c>", "<Control-C>"):
             tv.bind(seq, lambda e: (self.copy("sel"), "break")[1])
@@ -60,6 +64,7 @@ class CellCopy:
         n = len(self._kids())
         col = self._col_at(e.x)
         ok_col = col is not None and 0 <= col < len(self.cols)
+        self._by_cols = region == "heading"
         if region == "heading":
             if n and ok_col:
                 (self.sel.extend_cols if shift else self.sel.set_cols)(col, n)
@@ -75,11 +80,42 @@ class CellCopy:
     def on_drag(self, e):
         if getattr(self, "_resizing", False):
             return None  # sedang menggeser batas kolom
-        row, col = self._row_at(e.y), self._col_at(e.x)
+        self._ev = e
+        self._drag_step()
+        return "break"
+
+    def _drag_step(self):
+        """Perluas blok mengikuti mouse; bila mouse di luar tabel (atas/bawah), tabel ikut menggulir sendiri."""
+        e = getattr(self, "_ev", None)
+        if e is None:
+            return
+        h = self.tv.winfo_height()
+        y = min(max(e.y, 24), max(h - 4, 25))
+        if e.y < 24:
+            self.tv.yview_scroll(-1, "units")
+        elif e.y > h - 4:
+            self.tv.yview_scroll(1, "units")
+        row, col = self._row_at(y), self._col_at(min(max(e.x, 1), max(self.tv.winfo_width() - 2, 2)))
         if row is not None and col is not None and 0 <= col < len(self.cols):
             self.sel.extend(row, col)
             self.paint()
-        return "break"
+        if self._auto is not None:
+            try:
+                self.tv.after_cancel(self._auto)
+            except Exception:
+                pass
+            self._auto = None
+        if e.y < 24 or e.y > h - 4:
+            self._auto = self.tv.after(70, self._drag_step)
+
+    def _stop_auto(self, _e=None):
+        self._ev = None
+        if self._auto is not None:
+            try:
+                self.tv.after_cancel(self._auto)
+            except Exception:
+                pass
+            self._auto = None
 
     def on_right(self, e):
         rc = self._rect()
@@ -104,11 +140,15 @@ class CellCopy:
 
     # ---------- tampilan ----------
     def paint(self):
+        rc = self._rect()
         try:
-            self.tv.selection_remove(self.tv.selection())  # tanpa sorotan baris penuh
+            if self.sync_rows and rc and not self._by_cols:
+                kids = self._kids()
+                self.tv.selection_set(kids[rc[0]:rc[1] + 1])
+            else:
+                self.tv.selection_remove(self.tv.selection())  # tanpa sorotan baris penuh
         except Exception:
             pass
-        rc = self._rect()
         for i, c in enumerate(self.cols):
             mark = "▸ " if rc and rc[2] <= i <= rc[3] else ""
             self.tv.heading(c, text=mark + self._titles[c].replace("▸ ", ""))

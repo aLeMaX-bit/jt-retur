@@ -38,7 +38,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.19.0"
+VERSION = "v0.20.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -80,6 +80,7 @@ class App(tk.Tk):
         core.cleanup_diagnostics()
         self.cfg = self.load_cfg()
         self.excel = self.cfg.get("excel", "")
+        self.manual_rows = None                # Input Resi Manual (menu Registrasi Retur); tidak disimpan di cfg
         self.folder = self.cfg.get("folder", "")
         i18n.set_lang(self.cfg.get("lang", "id"))
         self.theme = self.cfg.get("theme", "dark") if self.cfg.get("theme") in uitools.PALETTES else "dark"
@@ -490,6 +491,7 @@ class App(tk.Tk):
             top.sep(pal["border"])
 
         btn(t("pick_excel"), self.pick_excel)
+        btn(t("man_btn"), self.manual_input)
         btn(t("pick_folder_short"), self.pick_folder)
         btn(t("validate"), self.do_validate)
         sep()
@@ -571,7 +573,8 @@ class App(tk.Tk):
         self.after(0, _set)
 
     def refresh_labels(self):
-        self.lbl_path.config(text=t("path_label", os.path.basename(self.excel) or "-", self.folder or "-"))
+        src = t("man_label", len(self.manual_rows)) if self.manual_rows else (os.path.basename(self.excel) or "-")
+        self.lbl_path.config(text=t("path_label", src, self.folder or "-"))
 
     def row_values(self, it):
         return (str(it["urut"]), it["awb"], it["reason"], tr_status(it["status"]), tr_note(it["note"]))
@@ -1000,8 +1003,20 @@ class App(tk.Tk):
         p = filedialog.askopenfilename(filetypes=[("Excel", "*.xlsx *.xlsm")])
         if p:
             self.excel = p
+            self.manual_rows = None            # Excel yang baru dipilih menggantikan daftar manual
             self.save_cfg()
             self.refresh_labels()
+
+    def manual_input(self):
+        import ui_manual_old
+        ui_manual_old.open_manual(self, "retur", self._manual_ok, with_reason=True)
+
+    def _manual_ok(self, rows):
+        self.manual_rows, self.excel = rows, ""
+        self.save_cfg()
+        self.refresh_labels()
+        self.log(t("man_ok", len(rows)))
+        self.do_validate()
 
     def pick_folder(self):
         p = filedialog.askdirectory(initialdir=self.folder or None)
@@ -1011,12 +1026,12 @@ class App(tk.Tk):
             self.refresh_labels()
 
     def do_validate(self):
-        if not self.excel:
+        if not self.excel and not self.manual_rows:
             return messagebox.showwarning(t("excel_title"), t("warn_pick_excel"))
-        if not os.path.isfile(self.excel):
+        if not self.manual_rows and not os.path.isfile(self.excel):
             return messagebox.showwarning(t("excel_title"), t("err_excel_missing", self.excel))
         try:
-            rows = core.read_excel(self.excel)
+            rows = self.manual_rows or core.read_excel(self.excel)
         except Exception as e:
             return messagebox.showerror(t("excel_title"), t("err_excel_read", e))
         if not rows:
@@ -1111,10 +1126,16 @@ class App(tk.Tk):
     def speed_factor(self):
         return SPEED_FACTOR.get(self.speed_key, 1.0)
 
+    def full_auto_running(self):
+        """Mode Full Otomatis (Menu 4) sedang berjalan? Memakai Chrome JMS dan Chrome WhatsApp sekaligus."""
+        a = self.m4_state.get("actl")
+        return bool(a is not None and a.running)
+
     def any_busy(self):
         pod = self.pod_state.get("thread")
         m4 = self.m4_state.get("thread")
-        return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy") or (m4 and m4.is_alive()))
+        return bool(self.running or (pod and pod.is_alive()) or self.print_state.get("busy") or (m4 and m4.is_alive())
+                    or self.full_auto_running())
 
     # ---------- Mode Tahan Latar / Jendela Mengambang ----------
     def toggle_keep(self):
@@ -1222,7 +1243,7 @@ class App(tk.Tk):
         self.only_awb = None
         if not todo:
             return messagebox.showinfo(t("process_title"), t("no_todo"))
-        n = min(5, len(todo)) if messagebox.askyesno(t("ask_test_title"), t("ask_test", len(todo))) else len(todo)
+        n = len(todo)
         if not messagebox.askyesno(t("ask_confirm_title"), t("ask_confirm", n)):
             return
         self.running = True
