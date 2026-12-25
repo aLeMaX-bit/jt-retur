@@ -491,7 +491,6 @@ class App(tk.Tk):
             top.sep(pal["border"])
 
         btn(t("pick_excel"), self.pick_excel)
-        btn(t("man_btn"), self.manual_input)
         btn(t("pick_folder_short"), self.pick_folder)
         btn(t("validate"), self.do_validate)
         sep()
@@ -517,6 +516,8 @@ class App(tk.Tk):
         self.speed_cb.pack(side="right")
         ttk.Label(info, text=t("speed")).pack(side="right", padx=(0, 6))
         self.float_toggle(info, "retur", "jms")
+        AnimButton(info, t("man_btn"), self.manual_input, pal, "normal", font=(self.font_family, 10),
+                   bg=pal["bg"]).pack(side="left", padx=(0, 8))
         pbox, self.lbl_path = ui_b.path_box(info, self.pal("retur"), self.font_family)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
 

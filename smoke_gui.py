@@ -710,13 +710,13 @@ try:
         # ---- Mulai Proses: analisis (satu foto sungguhan) lalu daftar; resi ke-6 hasilnya tidak jelas -> berhenti
         _fw.script[RS[1]] = (_core4.TIDAK_BISA, "Informasi paket tidak muncul")
         _fw.script[RS[5]] = (_core4.PERIKSA, "Hasil simpan tidak jelas")
-        _ans5[:] = [False, True]                        # "uji 5 pertama?" -> Tidak; "mulai?" -> Ya
+        _ans5[:] = [True]                               # "mulai?" -> Ya (pertanyaan uji 5 AWB sudah dihapus)
         _t0 = time.time()
         run.start_all(); a.update()
         check("Proses: Mulai Proses menjalankan fase analisis dan bot lain terhitung sibuk", ctl.busy() and a.any_busy())
         check("Proses: resi tanpa foto -> ditanya dulu apakah dicek di JMS dan diunduh dari WhatsApp (1 resi)",
               len(_msg5["fetch"]) == 1 and str(_msg5["fetch"][0][1]).startswith("1 resi"), str(_msg5["fetch"][:1]))
-        check("Proses: dua pertanyaan konfirmasi (uji dulu, mulai)", len(_msg5["yn"]) >= 2 and "5 resi pertama" in str(_msg5["yn"][-2]), str(_msg5["yn"][-2:]))
+        check("Proses: hanya satu pertanyaan konfirmasi (tanpa uji 5 AWB)", len(_msg5["yn"]) >= 1 and all("5 resi pertama" not in str(x) for x in _msg5["yn"]), str(_msg5["yn"][-2:]))
         check("Proses: proses selesai", _wait(lambda: not ctl.busy() and not a.any_busy() and ctl.q.empty()), ctl.last)
         print("Proses: seluruh proses (analisis + daftar) %.1f detik" % (time.time() - _t0), flush=True)
         _by = {i["awb"]: i for i in ctl.items}
@@ -787,7 +787,7 @@ try:
         # ---- Daftarkan yang siap: dikunci selama berjalan, hasil BERHASIL
         _fw.calls.clear(); _fw.in_call.clear()
         _fw.gate = _thr.Event()
-        _ans5[:] = [False, True]
+        _ans5[:] = [True]
         chk.register(); a.update()
         check("Daftar Periksa: pendaftaran jalan di utas bot", _wait(lambda: _fw.in_call.is_set(), 60), str(_fw.calls))
         check("Daftar Periksa: selama mendaftar, penanda berjalan menyala dan bot lain sibuk", a.running is True and a.any_busy() and not ctl.can_edit())
@@ -812,7 +812,7 @@ try:
         # ---- Ulangi yang Gagal (TIDAK DAPAT REGISTRASI RETUR + PERLU PEMERIKSAAN)
         m4.show_section("run"); a.update()
         _fw.calls.clear(); _fw.script.clear(); _fw.gate = None
-        _ans5[:] = [True, False, True]                  # peringatan PERIKSA -> Ya; uji 5 pertama -> Tidak; mulai -> Ya
+        _ans5[:] = [True, True]                         # peringatan PERIKSA -> Ya; mulai -> Ya
         run.retry_failed(); a.update()
         check("Proses: Ulangi yang Gagal memperingatkan soal PERLU PEMERIKSAAN", any("Tetap ulangi" in str(x) or "SUDAH tersimpan" in str(x) for x in _msg5["yn"][-4:]), str(_msg5["yn"][-3:]))
         check("Proses: yang gagal diulang sampai selesai", _wait(lambda: not ctl.busy() and not a.any_busy()) and sorted(c[0] for c in _fw.calls) == sorted([RS[1], RS[5]]),
@@ -832,7 +832,7 @@ try:
         a.db.set(RS[1], 2, "Penerima Menolak Menerima Paket", _core4.TIDAK_BISA, "dibuat ulang untuk uji")
         _fw.page_ok = False
         _fw.calls.clear()
-        _ans5[:] = [False, True]
+        _ans5[:] = [True]
         _nw = len(_msg5["warn"])
         run.retry_failed(); a.update()
         check("Proses: halaman Registrasi Retur tidak terdeteksi -> peringatan dan tidak ada resi disentuh",
@@ -841,7 +841,7 @@ try:
         check("Proses: setelah pra-pemeriksaan gagal, resi tetap siap (bukan BERHASIL, bukan gagal)", ctl.items[1]["state"] == RUN5.SIAP and
               a.db.get(RS[1])[0] == _core4.BELUM and a.running is False)
         _fw.page_ok = True
-        _ans5[:] = [False, True]
+        _ans5[:] = [True]
         run.start_all(); a.update()
         check("Proses: halaman pulih -> Mulai Proses mendaftarkan resi yang tersisa", _wait(lambda: not ctl.busy() and not a.any_busy()) and
               [c[0] for c in _fw.calls] == [RS[1]] and a.db.get(RS[1])[0] == _core4.BERHASIL, str(_fw.calls))
