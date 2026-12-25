@@ -833,7 +833,7 @@ for _k, _i, _e, _z in [
      "automatically (Penerima Menolak Menerima Paket); photos with no reply are also registered automatically (Penerima "
      "Tidak Dapat Dihubungi); only doubtful photos go to the Review List. If a save result is unclear, the bot "
      "stops and never repeats it.",
-     "选择照片文件夹（照片名 = 运单号），然后点击“开始处理”。有收件人回复的照片会自动登记（Penerima Menolak Menerima Paket）；无回复的照片也会自动登记（Penerima Tidak Dapat Dihubungi）；只有存疑的照片进入待查清单。"
+     "选择照片文件夹（照片名 = 运单号），然后点击“开始处理”。有回复或无回复的照片都自动登记；只有存疑的照片进入待查清单。"
      "其余进入待查清单。保存结果不明确时，机器人会停止，不会重复。"),
     ("m4r_pick", "Pilih Folder Foto", "Select Photo Folder", "选择照片文件夹"),
     ("m4r_analyse", "Analisis Foto", "Analyse Photos", "分析照片"),
