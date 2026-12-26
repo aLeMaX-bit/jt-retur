@@ -61,6 +61,34 @@ def _icon(parent, pal, kind):
     return c
 
 
+def _msg_area(parent, text, pal, fam, dlg, wrap=430):
+    """Teks pesan. Bila teksnya panjang dan tidak muat di layar, tingginya dibatasi dan bisa digulir
+    (roda mouse atau scrollbar); tombol di bawah tetap terlihat."""
+    import widgets_b
+    try:
+        maxh = max(160, dlg.winfo_screenheight() - 340)
+    except Exception:
+        maxh = 400
+    host = tk.Frame(parent, bg=pal["bg"])
+    cv = tk.Canvas(host, bg=pal["bg"], highlightthickness=0, bd=0, width=wrap + 4, height=10)
+    lab = tk.Label(cv, text=text, bg=pal["bg"], fg=pal["fg"], font=(fam, 11), justify="left", anchor="w",
+                   wraplength=wrap)
+    cv.create_window((0, 0), window=lab, anchor="nw")
+    cv.pack(side="left", fill="both", expand=True)
+    lab.update_idletasks()
+    h = lab.winfo_reqheight()
+    cv.configure(height=min(h, maxh), scrollregion=(0, 0, wrap + 4, h))
+    if h > maxh:
+        sb = widgets_b.ScrollB(host, cv.yview, pal["bg"], width=14)
+        cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        wheel = lambda e: cv.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        for w in (cv, lab):
+            w.bind("<MouseWheel>", wheel)
+        dlg.bind("<MouseWheel>", wheel)
+    return host
+
+
 def _ask(kind, title, message, buttons, parent=None, cancel=None):
     """buttons: [(label, value, accent?)] urutan kiri ke kanan. Mengembalikan value tombol yang diklik."""
     dlg, parent, pal, fam = _make(title, parent)
@@ -70,10 +98,9 @@ def _ask(kind, title, message, buttons, parent=None, cancel=None):
     row = tk.Frame(outer, bg=pal["bg"])
     row.pack(fill="x")
     _icon(row, pal, kind).pack(side="left", anchor="n")
-    tk.Label(row, text=str(message), bg=pal["bg"], fg=pal["fg"], font=(fam, 11), justify="left", anchor="w",
-             wraplength=430).pack(side="left", padx=(16, 0), fill="x")
+    _msg_area(row, str(message), pal, fam, dlg).pack(side="left", padx=(16, 0), fill="both", expand=True)
     bt = tk.Frame(outer, bg=pal["bg"])
-    bt.pack(fill="x", pady=(22, 0))
+    bt.pack(side="bottom", fill="x", pady=(22, 0))
 
     def done(v):
         res["v"] = v

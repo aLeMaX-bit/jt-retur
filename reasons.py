@@ -37,7 +37,8 @@ def default_cfg():
     return {"pairs": [dict(p) for p in DEFAULT_PAIRS],
             "jms_options": list(JMS_OPTIONS),
             "empty_mode": "default", "empty_jms": DD_TIDAK_DIHUBUNGI,
-            "unknown_mode": "skip", "unknown_jms": DD_TIDAK_DIHUBUNGI}
+            "unknown_mode": "skip", "unknown_jms": DD_TIDAK_DIHUBUNGI,
+            "favorites": []}
 
 
 def norm(text):
@@ -54,6 +55,12 @@ def load(path=PATH):
                             for p in d["pairs"] if norm(p.get("keyword")) and str(p.get("jms", "")).strip()]
         if isinstance(d.get("jms_options"), list) and d["jms_options"]:
             cfg["jms_options"] = [str(x) for x in d["jms_options"]]
+        if isinstance(d.get("favorites"), list):
+            fav = []
+            for x in d["favorites"]:
+                if isinstance(x, str) and x.strip() and x not in fav:
+                    fav.append(x)
+            cfg["favorites"] = fav
         for k in ("empty_jms", "unknown_jms"):
             if d.get(k):
                 cfg[k] = str(d[k])
@@ -69,6 +76,45 @@ def save(cfg, path=PATH):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=2)
+
+
+class Favs:
+    """Alasan retur favorit (tombol bintang di dropdown). Urutan = urutan klik; bisa dipindah atas/bawah.
+    Disimpan di reasons.json. Bila cfg diberikan (dialog Alasan Retur) perubahan ditulis ke cfg itu juga,
+    supaya tidak tertimpa saat dialog menyimpan."""
+
+    def __init__(self, cfg=None, path=None):
+        self.cfg, self.path = cfg, path
+
+    def _c(self):
+        return self.cfg if self.cfg is not None else load(self.path or PATH)
+
+    def _save(self, c):
+        save(c, self.path or PATH)
+
+    def get(self):
+        return list(self._c().get("favorites", []))
+
+    def toggle(self, v):
+        c = self._c()
+        fav = list(c.get("favorites", []))
+        if v in fav:
+            fav.remove(v)
+        else:
+            fav.append(v)
+        c["favorites"] = fav
+        self._save(c)
+
+    def move(self, v, delta):
+        c = self._c()
+        fav = list(c.get("favorites", []))
+        if v in fav:
+            i = fav.index(v)
+            j = i + (1 if delta > 0 else -1)
+            if 0 <= j < len(fav):
+                fav[i], fav[j] = fav[j], fav[i]
+        c["favorites"] = fav
+        self._save(c)
 
 
 def match(text, cfg):

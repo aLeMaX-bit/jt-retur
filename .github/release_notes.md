@@ -1,5 +1,10 @@
-Perubahan v0.20.1: aturan baca Excel yang baru. Di semua menu, bot hanya membaca kolom A (Registrasi Retur membaca kolom A dan B, karena alasan retur ada di kolom B). Bila sel A1 berisi nomor resi, pembacaan mulai dari A1; bila A1 berisi judul/header (mis. "No. Waybill"), pembacaan mulai dari A2. Kolom lain diabaikan dan Excel asli tidak pernah diubah. Berlaku di Registrasi Retur, Download POD, Print Resi, dan Daftar Resi menu ungu (Excel dan CSV).
+Perubahan v0.20.2:
+- Kunci grup WhatsApp dihapus. Bot membaca grup yang sedang terbuka, jadi error "Grup yang terbuka ('2') berbeda dari grup sebelumnya ('3')" tidak muncul lagi. Tombol Reset Grup dan tulisan "Grup terkunci" ikut dihapus.
+- Dropdown di seluruh aplikasi menampilkan paling banyak 7 baris dan bisa digulir (roda mouse atau scrollbar). Dropdown tidak lagi keluar layar: bila ruang di bawah kurang, daftar membuka ke atas.
+- Dropdown alasan retur punya bintang favorit di kanan tiap baris. Alasan berbintang naik ke paling atas sesuai urutan klik, bisa dipindah atas/bawah dengan panah, dan tersimpan permanen. Tabel di Pengaturan > Alasan Retur menampilkan 7 baris.
+- Kotak pesan panjang dan Tentang Pengembang menyesuaikan tinggi layar dan bisa digulir.
+- Tombol Full Otomatis tidak terpotong lagi (lebar mengikuti teks). Teks status di bawah tabel dibungkus ke baris berikutnya. Isi sel tabel yang terpotong tampil penuh saat mouse diarahkan ke sel.
+- Menu baru Pengaturan > Alamat Web JMS: alamat Registrasi Retur dan Print Resi bisa diubah sendiri bila J&T mengganti link (harus diawali https://, ada tombol Kembalikan ke Bawaan).
+- Petunjuk dan tutorial: sebutan "Uji Coba" yang sudah dihapus dibersihkan.
 
-Dari v0.20.0: Full Otomatis di menu ungu "POD → Retur" (bagian WhatsApp: pilih mode Full Otomatis, rentang waktu, lalu Mulai Full Otomatis; setelah rentang selesai bisa lanjut Standby). Foto tanpa balasan penerima juga didaftarkan otomatis sebagai "Penerima Tidak Dapat Dihubungi"; hanya foto yang diragukan masuk Daftar Periksa. Notifikasi "uji 5 AWB" dan tombol "Uji coba" Print Resi dihapus. Input Resi Manual di tiga menu lama. Print Resi menunggu jendela cetak maksimal 10 detik.
-
-Catatan jujur: aturan kolom A lolos uji otomatis dengan Excel buatan sendiri, belum dicoba pada Excel asli Anda. Full Otomatis masih BELUM pernah dicoba di WhatsApp Web dan JMS asli.
+Catatan jujur: semua perubahan lolos uji otomatis (Windows CI) tetapi belum dicoba di komputer kantor Anda. Full Otomatis belum pernah dicoba di WhatsApp Web dan JMS asli.

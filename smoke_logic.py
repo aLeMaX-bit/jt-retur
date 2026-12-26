@@ -403,6 +403,26 @@ check("Kolom A: CSV A1 resi -> mulai A1, kolom B diabaikan",
 check("Kolom A: cell_is_resi membedakan judul dan resi",
       all(R2.cell_is_resi(x) for x in ("JY2281623672", "JY22816236", 1328162367, "JY 2281623672"))
       and not any(R2.cell_is_resi(x) for x in ("No. Waybill", "AWB", "Resi", "Nomor Resi", None, "")))
+# ---- v0.20.2: favorit alasan retur dan alamat web JMS
+import jmsurl as _ju2
+_fp2 = os.path.join(_dd, "fav.json")
+_fv2 = reasons.Favs(path=_fp2)
+for _x in ("B", "C", "A"):
+    _fv2.toggle(_x)
+_fv2.move("A", -1)
+check("Favorit alasan: urutan klik dan pindah atas/bawah, tersimpan", _fv2.get() == ["B", "A", "C"] and reasons.load(_fp2)["favorites"] == ["B", "A", "C"])
+_fv2.toggle("B")
+check("Favorit alasan: toggle kedua melepas", reasons.load(_fp2)["favorites"] == ["A", "C"])
+_jp = os.path.join(_dd, "jms.json")
+check("Alamat JMS: bawaan bila belum disimpan", _ju2.load(_jp) == {"reg": _ju2.DEFAULT_REG, "print": _ju2.DEFAULT_PRINT})
+_ju2.save({"reg": "https://baru.example.id/a/b", "print": "https://baru.example.id/c?x=1"}, _jp)
+check("Alamat JMS: tersimpan dan terbaca", _ju2.load(_jp)["reg"] == "https://baru.example.id/a/b" and _ju2.load(_jp)["print"].endswith("?x=1"))
+check("Alamat JMS: validasi",
+      not _ju2.check("")[0] and not _ju2.check("http://jms.jntexpress.id/a")[0] and not _ju2.check("https://a b.id")[0]
+      and _ju2.check("https://jms.jntexpress.id/a")[2] and not _ju2.check("https://lain.id/a")[2] and _ju2.check("https://lain.id/a")[0])
+open(_jp, "w").write('{"reg": "bukan alamat", "print": ""}')
+check("Alamat JMS: isi rusak diabaikan, kembali ke bawaan", _ju2.load(_jp)["reg"] == _ju2.DEFAULT_REG and _ju2.load(_jp)["print"] == _ju2.DEFAULT_PRINT)
+check("Alamat JMS: halaman Management Retur dikenali", _ju2.is_print_page(_ju2.DEFAULT_PRINT) and not _ju2.is_print_page(_ju2.DEFAULT_REG))
 _cp = os.path.join(_dd, "c.csv"); open(_cp, "w", encoding="utf-8").write("Resi;Nama\nJY2281623672;A\nJY2281623673;B\n")
 check("Tahap 2: CSV titik koma", len(R2.read_resi_file(_cp)["items"]) == 2)
 _tp = os.path.join(_dd, "t.txt"); open(_tp, "w", encoding="utf-8").write("JY2281623672\r\nJY2281623673\r\n")

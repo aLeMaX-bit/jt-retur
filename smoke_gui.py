@@ -171,6 +171,53 @@ try:
     check("menu font besar", str(a.menu_items[3][1].cget("font")).find("12") >= 0, str(a.menu_items[3][1].cget("font")))
     a.show_tab("retur"); a.update(); shot(a, "menu_atas")
 
+    # ---- v0.20.2: dropdown maksimal 7 baris + scroll + tetap di layar, bintang favorit, dialog Alamat Web JMS
+    import tkinter as _tk
+    import widgets_b as _wb, reasons as _rs, jmsurl as _ju, ui_extra as _ue, dlg_b as _db
+    _sw, _sh = a.winfo_screenwidth(), a.winfo_screenheight()
+    _tl = _tk.Toplevel(a)
+    _tl.geometry("460x90+80+%d" % max(0, _sh - 130))        # dekat tepi bawah layar: popup harus naik ke atas / dijepit
+    _fv = _rs.Favs(path=os.path.join(tempfile.mkdtemp(), "r.json"))
+    _cb = _wb.ComboB(_tl, a.pal(), (a.font_family, 10), list(_rs.JMS_OPTIONS), width=40, favs=_fv)
+    _cb.pack(pady=20); _tl.update(); a.update()
+    _cb._open(); a.update()
+    _pp = _cb._pop
+    _rowh = max(_cb._body.winfo_reqheight() // 11, 1)
+    check("dropdown 11 alasan: popup di dalam layar", _pp.winfo_rooty() >= 0 and _pp.winfo_rooty() + _pp.winfo_height() <= _sh,
+          "%s+%s/%s" % (_pp.winfo_rooty(), _pp.winfo_height(), _sh))
+    check("dropdown 11 alasan: paling banyak 7 baris terlihat dan bisa digulir",
+          _cb._scrolling and _pp.winfo_height() <= 7 * _rowh + 6, "%s %s" % (_pp.winfo_height(), _rowh))
+    _cb._cv.yview_moveto(1.0); a.update()
+    check("dropdown 11 alasan: gulir sampai pilihan terakhir", _cb._cv.yview()[1] >= 0.999, str(_cb._cv.yview()))
+    _names = list(_rs.JMS_OPTIONS)
+    _cb._fav_act("toggle", _names.index("Dangerous Goods")); _cb._fav_act("toggle", _names.index("Paket Crosslabel"))
+    _cb._fav_act("toggle", _names.index("Alamat Tidak Dapat Ditemukan"))
+    check("favorit: urutan klik, tampil paling atas",
+          _fv.get() == ["Dangerous Goods", "Paket Crosslabel", "Alamat Tidak Dapat Ditemukan"]
+          and [_names[i] for i in _cb._order()[0][:3]] == _fv.get() and _cb._order()[1] == 3, str(_fv.get()))
+    _cb._fav_act("move", _names.index("Alamat Tidak Dapat Ditemukan"), -1)
+    check("favorit: bisa dipindah ke atas",
+          _fv.get() == ["Dangerous Goods", "Alamat Tidak Dapat Ditemukan", "Paket Crosslabel"], str(_fv.get()))
+    _cb._fav_act("move", _names.index("Dangerous Goods"), 1)
+    check("favorit: bisa dipindah ke bawah",
+          _fv.get() == ["Alamat Tidak Dapat Ditemukan", "Dangerous Goods", "Paket Crosslabel"], str(_fv.get()))
+    _cb._fav_act("toggle", _names.index("Dangerous Goods"))
+    check("favorit: klik bintang lagi melepas favorit", _fv.get() == ["Alamat Tidak Dapat Ditemukan", "Paket Crosslabel"])
+    check("favorit tersimpan permanen", _rs.Favs(path=_fv.path).get() == _fv.get())
+    _cb._pick(_names.index("Pengirim Meminta Retur")); a.update()
+    check("dropdown: memilih alasan tetap berfungsi", _cb.get() == "Pengirim Meminta Retur" and _cb._pop is None, _cb.get())
+    _tl.destroy(); a.update()
+    # kotak pesan panjang: tinggi dibatasi dan ada scrollbar
+    _tm = _tk.Toplevel(a); a.update()
+    _long = "\n".join("Baris pesan panjang nomor %d untuk menguji gulir." % i for i in range(120))
+    _ma = _db._msg_area(_tm, _long, a.pal(), a.font_family, _tm); _ma.pack(fill="both", expand=True); _tm.update(); a.update()
+    check("kotak pesan panjang: tinggi dibatasi layar dan bisa digulir", _ma.winfo_height() < _sh - 200, "%s/%s" % (_ma.winfo_height(), _sh))
+    _tm.destroy()
+    # dialog Alamat Web JMS
+    _jd = _ue.jms_url_dialog(a); a.update()
+    check("dialog Alamat Web JMS terbuka dan memuat dua kolom alamat", _jd.winfo_exists() and _jd.winfo_height() > 150)
+    _jd.destroy(); a.update()
+
     # tutorial 3 bagian
     a.show_tab("tutorial"); a.update()
     shot(a, "tutorial_retur")

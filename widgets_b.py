@@ -136,9 +136,12 @@ class ComboB(tk.Canvas):
     """Dropdown bulat (pengganti ttk.Combobox). Mendukung current(), get(), set(), configure(values=),
     textvariable, dan event <<ComboboxSelected>>."""
 
-    def __init__(self, parent, pal, font, values=(), width=16, textvariable=None, bg=None):
+    MAX_ROWS = 7                  # baris yang terlihat sekaligus; sisanya digulir (seperti dropdown di web JMS)
+
+    def __init__(self, parent, pal, font, values=(), width=16, textvariable=None, bg=None, favs=None):
         self.p = pal
         self._font = tkfont.Font(font=font)
+        self._favs = favs             # objek favorit (get/toggle/move) atau None; bila ada, tiap baris diberi bintang
         self._values = list(values)
         self._index = -1
         self._var = textvariable
@@ -209,6 +212,78 @@ class ComboB(tk.Canvas):
                 pass
         self._pop = None
 
+    # ---- urutan tampilan: favorit (urutan klik) di atas, lalu sisanya sesuai urutan asli
+    def _order(self):
+        names = [str(v) for v in self._values]
+        fav = []
+        if self._favs is not None:
+            for f in self._favs.get():
+                if f in names and names.index(f) not in fav:
+                    fav.append(names.index(f))
+        return fav + [i for i in range(len(names)) if i not in fav], len(fav)
+
+    def _fill(self):
+        """Isi ulang baris-baris popup (dipakai saat dibuka dan setelah bintang/panah diklik)."""
+        for w in self._body.winfo_children():
+            w.destroy()
+        order, nfav = self._order()
+        pal = self.p
+        for pos, i in enumerate(order):
+            v = self._values[i]
+            sel = i == self._index
+            bg0 = pal["btn_active"] if sel else pal["field"]
+            row = tk.Frame(self._body, bg=bg0)
+            row.pack(fill="x")
+            if self._favs is not None:
+                isfav = pos < nfav
+                star = tk.Label(row, text="\u2605" if isfav else "\u2606", padx=10, pady=7, font=self._font, bg=bg0,
+                                fg="#f5b301" if isfav else pal["sub"], cursor="hand2")
+                star.pack(side="right")
+                star.bind("<ButtonRelease-1>", lambda e, k=i: self._fav_act("toggle", k))
+                if isfav:
+                    for txt, d, ok in (("\u25BC", 1, pos < nfav - 1), ("\u25B2", -1, pos > 0)):
+                        ar = tk.Label(row, text=txt, padx=6, pady=7, font=self._font, bg=bg0,
+                                      fg=pal["fg"] if ok else pal["border"], cursor="hand2" if ok else "arrow")
+                        ar.pack(side="right")
+                        if ok:
+                            ar.bind("<ButtonRelease-1>", lambda e, k=i, dd=d: self._fav_act("move", k, dd))
+            lb = tk.Label(row, text=str(v), anchor="w", padx=14, pady=7, font=self._font, bg=bg0, fg=pal["fg"],
+                          cursor="hand2")
+            lb.pack(side="left", fill="x", expand=True)
+            hv = [row, lb]
+            lb.bind("<Enter>", lambda e, ws=hv: [w.configure(bg=pal["btn"]) for w in ws])
+            lb.bind("<Leave>", lambda e, ws=hv, c=bg0: [w.configure(bg=c) for w in ws])
+            lb.bind("<ButtonRelease-1>", lambda e, k=i: self._pick(k))
+        self._bind_wheel(self._body)
+
+    def _fav_act(self, what, i, d=0):
+        try:
+            v = str(self._values[i])
+            if what == "toggle":
+                self._favs.toggle(v)
+            else:
+                self._favs.move(v, d)
+        except Exception:
+            pass
+        y = self._cv.yview()[0]
+        self._fill()
+        self._pop.update_idletasks()
+        self._cv.configure(scrollregion=self._cv.bbox("all"))
+        self._cv.yview_moveto(y)
+
+    def _bind_wheel(self, w):
+        w.bind("<MouseWheel>", self._wheel)
+        for c in w.winfo_children():
+            self._bind_wheel(c)
+
+    def _wheel(self, e):
+        try:
+            if self._scrolling:
+                self._cv.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        except Exception:
+            pass
+        return "break"
+
     def _open(self):
         if not self._values:
             return
@@ -218,24 +293,51 @@ class ComboB(tk.Canvas):
         pop.attributes("-topmost", True)
         edge = tk.Frame(pop, bg=self.p["border"], padx=1, pady=1)
         edge.pack(fill="both", expand=True)
-        body = tk.Frame(edge, bg=self.p["field"])
-        body.pack(fill="both", expand=True)
-        rows = []
-        for i, v in enumerate(self._values):
-            sel = i == self._index
-            lb = tk.Label(body, text=str(v), anchor="w", padx=14, pady=7, font=self._font,
-                          bg=self.p["btn_active"] if sel else self.p["field"], fg=self.p["fg"], cursor="hand2")
-            lb.pack(fill="x")
-            lb.bind("<Enter>", lambda e, w=lb: w.configure(bg=self.p["btn"]))
-            lb.bind("<Leave>", lambda e, w=lb, s=sel: w.configure(bg=self.p["btn_active"] if s else self.p["field"]))
-            lb.bind("<ButtonRelease-1>", lambda e, k=i: self._pick(k))
-            rows.append(lb)
+        self._cv = tk.Canvas(edge, bg=self.p["field"], highlightthickness=0, bd=0)
+        self._sb = ScrollB(edge, self._cv.yview, self.p["field"], width=14)
+        self._cv.configure(yscrollcommand=self._sb.set, yscrollincrement=12)
+        self._cv.pack(side="left", fill="both", expand=True)
+        self._body = tk.Frame(self._cv, bg=self.p["field"])
+        self._cwin = self._cv.create_window((0, 0), window=self._body, anchor="nw")
+        self._cv.bind("<Configure>", lambda e: self._cv.itemconfigure(self._cwin, width=e.width))
+        self._scrolling = False
+        self._fill()
         pop.update_idletasks()
-        x, y = self.winfo_rootx(), self.winfo_rooty() + self.winfo_height() + 2
-        w = max(self.winfo_width(), pop.winfo_reqwidth())
-        pop.geometry("%dx%d+%d+%d" % (w, pop.winfo_reqheight(), x, y))
+        n = len(self._values)
+        rowh = max(self._body.winfo_reqheight() // max(n, 1), 20)
+        full = self._body.winfo_reqheight()
+        want = min(full, self.MAX_ROWS * rowh)
+        sh, sw = self.winfo_screenheight(), self.winfo_screenwidth()
+        x, ytop = self.winfo_rootx(), self.winfo_rooty()
+        below = sh - (ytop + self.winfo_height() + 2) - 52        # sisakan ruang untuk bilah tugas
+        above = ytop - 10
+        if want + 2 <= below:
+            h, y = want + 2, ytop + self.winfo_height() + 2
+        elif want + 2 <= above:
+            h, y = want + 2, ytop - want - 4
+        elif below >= above:
+            h = max(below, rowh * 2 + 2)
+            y = ytop + self.winfo_height() + 2
+        else:
+            h = max(above, rowh * 2 + 2)
+            y = max(0, ytop - h - 2)
+        self._scrolling = full > h - 2
+        if self._scrolling:
+            self._sb.pack(side="right", fill="y")
+        w = max(self.winfo_width(), self._body.winfo_reqwidth() + (16 if self._scrolling else 0) + 2)
+        w = min(w, sw - 8)
+        x = max(0, min(x, sw - w - 4))
+        pop.geometry("%dx%d+%d+%d" % (w, h, x, y))
+        pop.update_idletasks()
+        self._cv.configure(scrollregion=self._cv.bbox("all"))
+        if self._scrolling:                     # tampilkan pilihan yang sedang terpilih
+            order, _ = self._order()
+            if self._index in order:
+                self._cv.yview_moveto(max(0.0, (order.index(self._index) * rowh - rowh) / float(max(full, 1))))
         pop.bind("<Escape>", lambda e: self._close())
         pop.bind("<FocusOut>", lambda e: self.after(120, self._lost_focus))
+        pop.bind("<MouseWheel>", self._wheel)
+        self._cv.bind("<MouseWheel>", self._wheel)
         pop.focus_force()
 
     def _lost_focus(self):

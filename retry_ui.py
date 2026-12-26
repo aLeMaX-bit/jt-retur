@@ -71,4 +71,9 @@ def copy_table(app, tv, selected_only=True, log=None):
 def attach_copy(app, tv, log=None, sync_rows=False):
     """Pilih sel / blok sel lalu Ctrl+C menyalin hanya sel terpilih (lihat cellcopy.CellCopy)."""
     from cellcopy import CellCopy
+    try:
+        from celltip import CellTip
+        CellTip(app, tv)          # isi sel yang terpotong tampil lengkap saat mouse diarahkan
+    except Exception:
+        pass
     return CellCopy(app, tv, log, sync_rows)

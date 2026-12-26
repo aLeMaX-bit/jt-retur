@@ -87,13 +87,6 @@ class PodTab:
         self.app.float_toggle(info, "pod", "wa")
         pbox, self.lbl_path = ui_b.path_box(info, self.app.pal("pod"), self.app.font_family)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
-        pp = self.app.pal("pod")
-        g = tk.Frame(pg, bg=pp["bg"])
-        g.pack(fill="x", padx=10, pady=(6, 0))
-        self.lbl_group = tk.Label(g, text="", bg=pp["bg"], fg=pp["sub"], font=(self.app.font_family, 10))
-        self.lbl_group.pack(side="left")
-        self.btn(g, t("pod_reset_group"), self.reset_group)
-        g.winfo_children()[-1].pack_configure(padx=(12, 0))
         self.lbl_sum = ttk.Label(pg, text="", padding=(10, 6))
         self.prog = ui_b.ProgressCard(pg, self.app.pal("pod"), self.app.font_family)
         self.prog.pack(fill="x", padx=10, pady=(4, 4))
@@ -143,8 +136,6 @@ class PodTab:
     def refresh_all(self):
         src = t("man_label", len(self.st["manual"])) if self.st.get("manual") else (os.path.basename(self.st["excel"]) or "-")
         self.lbl_path.config(text=t("pod_path", src, self.st["folder"] or "-"))
-        g = self.app.pod_group
-        self.lbl_group.config(text=t("pod_group_label", g) if g else t("pod_group_none"))
         self.refresh_table()
 
     def refresh_table(self):
@@ -283,12 +274,6 @@ class PodTab:
                 self.app.after(0, lambda m=msg: messagebox.showerror("Download POD", t("pod_check_fail", m)))
         self.bg(work)
 
-    def reset_group(self):
-        self.app.pod_group = ""
-        self.app.save_cfg()
-        self.refresh_all()
-        self.log(t("pod_group_reset"))
-
     RETRY = (wa_pod.ST_FAIL, wa_pod.ST_NOTFOUND, wa_pod.ST_STOP)
 
     def retry_failed(self):
@@ -338,8 +323,7 @@ class PodTab:
             self.refresh_table()
         stop = self.st["stop"]
         stop.clear()
-        cfg = {"folder": self.st["folder"], "jeda": self.st["jeda"], "group": self.app.pod_group,
-               "on_group": self.set_group}
+        cfg = {"folder": self.st["folder"], "jeda": self.st["jeda"]}
         app = self.app
 
         def on_item(it):
@@ -356,10 +340,6 @@ class PodTab:
             finally:
                 app.after(0, lambda: (self.refresh_all(), self.log(t("pod_done"))))
         self.st["thread"] = self.bg(work)
-
-    def set_group(self, name):
-        self.app.pod_group = name
-        self.app.save_cfg()
 
     def stop(self):
         self.st["stop"].set()

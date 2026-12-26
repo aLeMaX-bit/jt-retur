@@ -639,13 +639,7 @@ class PodBot:
         todo = [x for x in items if x["status"] == ST_TODO]
         self.log("Memproses %d resi..." % len(todo))
         self.check_group_open()
-        cur = self.group_title()
-        if self.group and cur and norm_name(self.group) != norm_name(cur):
-            raise RuntimeError("Grup yang terbuka ('%s') berbeda dari grup sebelumnya ('%s'). Buka grup yang benar, "
-                               "atau tekan 'Reset Grup' bila memang ingin mengganti." % (cur, self.group))
-        if cur and not self.group and self.on_group:
-            self.on_group(cur)
-            self.log("Grup dikunci: %s" % cur)
+        # v0.20.2: tidak ada lagi kunci/pembanding nama grup (judul grup sering salah terbaca); bot membaca grup yang terbuka.
         self.ensure_search()
         for n, it in enumerate(todo, 1):
             if self.stop.is_set():
@@ -701,7 +695,6 @@ def check_job(log):
             bot = PodBot(page, ".", log, __import__("threading").Event())
             res["Tab WhatsApp"] = "siap" if page.evaluate("() => !!document.querySelector('#pane-side')") else "belum login"
             res["Grup terbuka"] = "ya" if page.locator("#main").count() else "TIDAK"
-            res["Nama grup"] = bot.group_title() or "(tidak terbaca)"
             res["Pesan terbaca"] = page.eval_on_selector_all("#main div[data-id]", "els => els.length")
             res["Kolom Cari Pesan"] = "terbuka" if bot.search_ready() else "belum terbuka"
             res["Kaca pembesar"] = "terdeteksi" if page.evaluate(JS_MAGNIFIER) else "tidak terdeteksi"

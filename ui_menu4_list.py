@@ -136,6 +136,7 @@ class ListSection:
         self.sum.pack(fill="x")
         self.sum.bind("<Configure>", lambda e, w=self.sum: w.configure(wraplength=max(300, e.width - 28)))
         self.status = ttk.Label(pg, text=self.st.get("list_msg", ""), anchor="w", padding=(6, 2), style="Hint.TLabel")
+        ui_b.wrap_status(self.status)
         self.status.pack(side="bottom", fill="x")
         card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
         card.pack(fill="both", expand=True, padx=10, pady=(2, 10))

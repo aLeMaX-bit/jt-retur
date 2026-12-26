@@ -6,11 +6,12 @@ import socket
 import time
 import threading
 import queue
+import jmsurl
 import keepalive
 import subprocess
 from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
 
-URL = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManageAdd"
+URL = jmsurl.DEFAULT_REG        # bawaan; alamat yang dipakai bot diambil dari jmsurl.reg_url() (bisa diubah di Pengaturan)
 
 # Selector awal berbasis teks label. Jika ada yang gagal, ubah lewat selectors.json
 # di folder data (tanpa perlu build ulang). Tombol "Periksa Halaman" membantu kalibrasi.
@@ -139,7 +140,7 @@ class Worker(PrintMixin, threading.Thread):
                     live = [p for p in self.ctx.pages if not p.is_closed()]
                     self.page = live[0]
                     self.page.bring_to_front()
-                    self.page.goto(URL)
+                    self.page.goto(jmsurl.reg_url())
                     return "Browser sudah terbuka, halaman dimuat ulang."
                 except Exception:
                     pass
@@ -184,7 +185,7 @@ class Worker(PrintMixin, threading.Thread):
             except Exception:
                 pass
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
-        self.page.goto(URL)
+        self.page.goto(jmsurl.reg_url())
         return "Website dibuka. Silakan login manual, lalu buka halaman Registrasi Retur."
 
     def close_browser(self):

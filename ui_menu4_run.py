@@ -9,6 +9,7 @@ from tkinter import ttk, filedialog
 
 import m4_ctl as CTL
 import m4_run as RUN
+import reasons
 import retry_ui
 import ui_b
 import uitools
@@ -252,6 +253,7 @@ class RunSection:
         self.sum.pack(fill="x")
         self.sum.bind("<Configure>", lambda e, w=self.sum: w.configure(wraplength=max(300, e.width - 28)))
         self.status = ttk.Label(pg, text=self.ctl.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
+        ui_b.wrap_status(self.status)
         self.status.pack(side="bottom", fill="x")
         card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
         card.pack(fill="both", expand=True, padx=10, pady=(2, 10))
@@ -567,12 +569,13 @@ class CheckSection:
         rr = ttk.Frame(pg, padding=(10, 6, 10, 0))
         rr.pack(fill="x")
         ttk.Label(rr, text=t("m4r_ck_reason")).pack(side="left", padx=(0, 8))
-        self.cbr = widgets_b.ComboB(rr, pal, (fam, 10), RUN.reason_options(), width=46, bg=pal["bg"])
+        self.cbr = widgets_b.ComboB(rr, pal, (fam, 10), RUN.reason_options(), width=46, bg=pal["bg"], favs=reasons.Favs())
         self.cbr.pack(side="left")
         self.sum = ttk.Label(pg, text="", justify="left", wraplength=700, padding=(12, 4, 12, 4))
         self.sum.pack(fill="x")
         self.sum.bind("<Configure>", lambda e, w=self.sum: w.configure(wraplength=max(300, e.width - 28)))
         self.status = ttk.Label(pg, text=self.ctl.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
+        ui_b.wrap_status(self.status)
         self.status.pack(side="bottom", fill="x")
         card = ui_b.RoundBox(pg, pal["field"], pal["bg"], radius=18, pad=10)
         card.pack(fill="both", expand=True, padx=10, pady=(2, 10))

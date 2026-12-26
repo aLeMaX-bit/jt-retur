@@ -100,6 +100,7 @@ class WaSection:
         self.group(t("m4w_l_to"), entry(self.v_t2, 6))
         self.group(t("m4w_l_dir"), combo(DIR_KEYS, "wa_dir", 24))
         self.status = ttk.Label(pg, text=self.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
+        ui_b.wrap_status(self.status)
         self.status.pack(side="bottom", fill="x")
         self.cnt = ttk.Label(pg, text="", anchor="w", padding=(12, 0, 12, 0))
         self.cnt.pack(fill="x")

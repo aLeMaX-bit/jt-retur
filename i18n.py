@@ -214,6 +214,22 @@ for _k, _i, _e, _z in [
 
 # ---- v0.8.2: Alasan Retur, Laporan, animasi
 for _k, _i, _e, _z in [
+    ("jmsu_menu", "Alamat Web JMS...", "JMS Web Addresses...", "JMS 网址..."),
+    ("jmsu_title", "Alamat Web JMS", "JMS Web Addresses", "JMS 网址"),
+    ("jmsu_hint", "Ubah alamat bila J&T mengganti link JMS. Berlaku saat 'Buka Website J&T' atau 'Buka Halaman Management Retur' dipakai berikutnya. Alamat harus diawali https://.",
+     "Change an address if J&T changes the JMS link. It applies the next time 'Open J&T Website' or 'Open Management Retur' is used. The address must start with https://.",
+     "J&T 更改 JMS 链接时在此修改。下次使用“打开 J&T 网站”或“打开退件管理页”时生效。地址必须以 https:// 开头。"),
+    ("jmsu_reg", "Registrasi Retur (juga dipakai menu POD → Retur):", "Return Registration (also used by POD → Return):", "退件登记（POD → 退件 也使用）："),
+    ("jmsu_print", "Print Resi (Management Retur):", "Print Waybill (Management Retur):", "打印运单（退件管理）："),
+    ("jmsu_save", "Simpan", "Save", "保存"),
+    ("jmsu_default", "Kembalikan ke Bawaan", "Restore Defaults", "恢复默认"),
+    ("jmsu_saved", "Tersimpan. Alamat baru dipakai saat halaman dibuka berikutnya.", "Saved. The new address is used the next time the page is opened.", "已保存。下次打开页面时使用新地址。"),
+    ("jmsu_bad_empty", "Alamat %s masih kosong.", "The %s address is empty.", "%s 的地址为空。"),
+    ("jmsu_bad_scheme", "Alamat %s harus diawali https:// dan tanpa spasi.", "The %s address must start with https:// and contain no spaces.", "%s 的地址必须以 https:// 开头且不含空格。"),
+    ("jmsu_bad_host", "Alamat %s tidak memiliki nama situs yang benar.", "The %s address has no valid site name.", "%s 的地址没有有效的网站名。"),
+    ("jmsu_warn_host", "Alamat %s bukan jms.jntexpress.id. Tetap simpan?", "The %s address is not jms.jntexpress.id. Save anyway?", "%s 的地址不是 jms.jntexpress.id。仍要保存吗？"),
+    ("jmsu_reg_short", "Registrasi Retur", "Return Registration", "退件登记"),
+    ("jmsu_print_short", "Print Resi", "Print Waybill", "打印运单"),
     ("rs_menu", "Alasan Retur...", "Return Reasons...", "退件原因..."),
     ("rs_title", "Alasan Retur: Pasangan Excel dan JMS", "Return Reasons: Excel to JMS pairs", "退件原因：Excel 与 JMS 配对"),
     ("rs_excel_col", "Alasan di Excel", "Reason in Excel", "Excel 中的原因"),
@@ -314,10 +330,6 @@ for _k, _i, _e, _z in [
     ("pod_stop", "Berhenti", "Stop", "停止"),
     ("pod_export", "Ekspor Laporan", "Export Report", "导出报告"),
     ("pod_diag", "Simpan Diagnosa", "Save Diagnostics", "保存诊断"),
-    ("pod_reset_group", "Reset Grup", "Reset Group", "重置群组"),
-    ("pod_group_label", "Grup terkunci: %s", "Locked group: %s", "已锁定群组：%s"),
-    ("pod_group_none", "Grup belum dikunci (dikunci otomatis saat unduhan pertama)", "Group not locked yet (locks on first download)",
-     "群组尚未锁定（首次下载时自动锁定）"),
     ("pod_pace", "Jeda antar resi:", "Pause between waybills:", "运单间隔："),
     ("pod_pace_fast", "Cepat (1,5 dtk)", "Fast (1.5 s)", "快 (1.5 秒)"),
     ("pod_pace_normal", "Normal (3 dtk)", "Normal (3 s)", "正常 (3 秒)"),
@@ -359,14 +371,13 @@ for _k, _i, _e, _z in [
     ("pod_diag_ok", "Diagnosa disimpan:\n%s\n\nKirim isi file itu ke Claude (hanya struktur halaman, bukan isi chat).",
      "Diagnostics saved:\n%s\n\nSend that file to Claude (page structure only, no chat content).",
      "诊断已保存：\n%s\n\n请把该文件发给 Claude（仅含页面结构，不含聊天内容）。"),
-    ("pod_group_reset", "Kunci grup dihapus.", "Group lock cleared.", "群组锁定已清除。"),
     ("pod_report_ok", "Laporan tersimpan:\n%s", "Report saved:\n%s", "报告已保存：\n%s"),
 ]:
     _add(_k, _i, _e, _z)
 
-_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A).  3) Klik 'Buka Halaman Management Retur'.  4) Coba dulu 'Uji Coba' (berhenti di pratinjau, tidak mencetak). Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
-     "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A).  3) Click 'Open Management Retur'.  4) Try 'Test Run' first (stops at the preview, prints nothing), then 'Start Printing'. Waybills are printed one by one in Excel order.",
-     "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列）。3）点“打开退件管理页”。4）先点“试运行”（停在预览，不打印），再点“开始打印”。按 Excel 顺序逐个打印。")
+_add("prt_hint", "Langkah: 1) Di tab Registrasi Retur klik 'Buka Website J&T' dan login.  2) Pilih Excel resi (kolom A).  3) Klik 'Buka Halaman Management Retur'.  4) Bila tombol Print tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print'. Lalu klik 'Mulai Cetak'. Resi dicetak satu per satu sesuai urutan Excel.",
+     "Steps: 1) In the Return Registration tab click 'Open J&T Website' and log in.  2) Pick the waybill Excel (column A).  3) Click 'Open Management Retur'. 4) If the Print button is not found automatically, click 'Calibrate Print Button'. Then click 'Start Printing'. Waybills are printed one by one in Excel order.",
+     "步骤：1）在退件登记页点“打开 J&T 网站”并登录。2）选择运单 Excel（A 列）。3）点“打开退件管理页”。4）若找不到打印按钮，点“校准打印按钮”，再点“开始打印”。按 Excel 顺序逐个打印。")
 _add("prt_open_site", "Buka Website J&T", "Open J&T Website", "打开 J&T 网站")
 _add("prt_site_login", "Chrome J&T dibuka. Login dulu secara manual, lalu klik 'Buka Halaman Management Retur'.",
      "J&T Chrome opened. Log in manually, then click 'Open Management Retur'.",

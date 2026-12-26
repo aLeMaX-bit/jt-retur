@@ -7,10 +7,11 @@ import re
 import time
 import datetime as dt
 
+import jmsurl
 import printwin
 from core import DATA_DIR
 
-URL_PRINT = "https://jms.jntexpress.id/app/operatingPlatformIndex/returnManage?title=Management%20Retur&moduleCode="
+URL_PRINT = jmsurl.DEFAULT_PRINT   # bawaan; alamat yang dipakai bot dari jmsurl.print_url()
 PR_TODO, PR_OK, PR_TEST = "BELUM DIPROSES", "TERCETAK", "UJI COBA OK"
 PR_NOTFOUND, PR_CLODOP, PR_CHECK = "AWB TIDAK DITEMUKAN", "PLUG-IN CETAK BELUM ADA", "PERLU PEMERIKSAAN"
 PR_BAD, PR_DUP, PR_STOP = "RESI TIDAK VALID", "DUPLIKAT", "DIHENTIKAN"
@@ -107,12 +108,12 @@ class PrintMixin:
         pg = None
         for p in self.ctx.pages:
             u = p.url or ""
-            if "returnManage" in u and "returnManageAdd" not in u:
+            if jmsurl.is_print_page(u):
                 pg = p
                 break
         if pg is None:
             pg = self.ctx.new_page()
-            pg.goto(URL_PRINT)
+            pg.goto(jmsurl.print_url())
         self.print_page = pg
         return pg
 

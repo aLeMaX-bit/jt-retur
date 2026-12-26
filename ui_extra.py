@@ -5,6 +5,7 @@ from tkinter import ttk, filedialog
 
 import about_dev
 import core
+import jmsurl
 import reasons
 import uitools
 import widgets_b
@@ -94,7 +95,7 @@ def reasons_dialog(app):
     cl, left = _card(mid, pal, 14, True)
     cl.grid(row=0, column=0, sticky="nsew")
     tk.Label(left, text=t("rs_excel_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
-    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 3, pal)
+    f1, tv_x = _tree(left, [("r", t("rs_excel_col"))], [380], 7, pal)
     f1.pack(fill="both", expand=True, pady=8)
     lb = tk.Frame(left, bg=pal["field"])
     lb.pack(fill="x")
@@ -105,7 +106,7 @@ def reasons_dialog(app):
     cr, right = _card(mid, pal, 14, True)
     cr.grid(row=0, column=2, sticky="nsew")
     tk.Label(right, text=t("rs_jms_col"), bg=pal["field"], fg=pal["fg"], font=(fam, 11, "bold"), anchor="w").pack(fill="x")
-    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 3, pal)
+    f2, tv_j = _tree(right, [("j", t("rs_jms_col"))], [380], 7, pal)
     f2.pack(fill="both", expand=True, pady=8)
     rb = tk.Frame(right, bg=pal["field"])
     rb.pack(fill="x")
@@ -321,7 +322,8 @@ def reasons_dialog(app):
         row = tk.Frame(lf, bg=pal["field"])
         row.pack(anchor="w", fill="x")
         r(row, t("rs_m_default"), "default").pack(side="left")
-        cb = widgets_b.ComboB(row, pal, (fam, 10), cfg["jms_options"], width=42, textvariable=vj, bg=pal["field"])
+        cb = widgets_b.ComboB(row, pal, (fam, 10), cfg["jms_options"], width=42, textvariable=vj, bg=pal["field"],
+                              favs=reasons.Favs(cfg))
         cb.bind("<<ComboboxSelected>>", changed)
         cb.pack(side="left", padx=8, pady=2)
         combos.append(cb)
@@ -450,3 +452,51 @@ def report_dialog(app):
     AnimButton(row, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 11), bg=pal["bg"]).pack(side="left", padx=10)
     preview()
     app.center(dlg)
+
+
+# ---------------------------------------------------------------- alamat web JMS
+def jms_url_dialog(app):
+    pal, fam = app.pal(), app.font_family
+    dlg = app.make_dialog(t("jmsu_title"))
+    wrap = tk.Frame(dlg, bg=pal["bg"])
+    wrap.pack(fill="both", expand=True, padx=22, pady=18)
+    tk.Label(wrap, text=t("jmsu_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=620).pack(fill="x", pady=(0, 12))
+    cur = jmsurl.load()
+    vars_ = {"reg": tk.StringVar(value=cur["reg"]), "print": tk.StringVar(value=cur["print"])}
+    defaults = {"reg": jmsurl.DEFAULT_REG, "print": jmsurl.DEFAULT_PRINT}
+    for key, lab in (("reg", "jmsu_reg"), ("print", "jmsu_print")):
+        tk.Label(wrap, text=t(lab), bg=pal["bg"], fg=pal["fg"], font=(fam, 10, "bold"), anchor="w").pack(fill="x", pady=(6, 3))
+        box, _en = widgets_b.entry_b(wrap, pal, (fam, 10), vars_[key], width=80)
+        box.pack(fill="x")
+    msg = tk.Label(wrap, text="", bg=pal["bg"], fg=pal["sub"], font=(fam, 10), anchor="w")
+    msg.pack(fill="x", pady=(10, 0))
+
+    def save():
+        res = {}
+        names = {"reg": t("jmsu_reg_short"), "print": t("jmsu_print_short")}
+        for key in ("reg", "print"):
+            v = vars_[key].get().strip()
+            ok, why, known = jmsurl.check(v)
+            if not ok:
+                messagebox.showwarning(t("jmsu_title"), t("jmsu_bad_" + why, names[key]), parent=dlg)
+                return
+            if not known and not messagebox.askyesno(t("jmsu_title"), t("jmsu_warn_host", names[key]), parent=dlg):
+                return
+            res[key] = v
+        jmsurl.save(res)
+        msg.config(text=t("jmsu_saved"))
+
+    def restore():
+        for key in ("reg", "print"):
+            vars_[key].set(defaults[key])
+        jmsurl.save(dict(defaults))
+        msg.config(text=t("jmsu_saved"))
+
+    bt = tk.Frame(wrap, bg=pal["bg"])
+    bt.pack(fill="x", pady=(16, 0))
+    AnimButton(bt, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right")
+    AnimButton(bt, t("jmsu_save"), save, pal, "accent", font=(fam, 10), bg=pal["bg"]).pack(side="right", padx=(0, 8))
+    AnimButton(bt, t("jmsu_default"), restore, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+    app.center(dlg)
+    return dlg

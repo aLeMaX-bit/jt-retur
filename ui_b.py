@@ -260,6 +260,7 @@ class Flow(tk.Frame):
     def add(self, w):
         self.items.append(w)
         w.place(x=0, y=0)
+        w.bind("<Configure>", lambda e: self.after_idle(self.layout), add="+")   # ukuran tombol berubah (teks baru)
         self.after_idle(self.layout)
 
     def layout(self):
@@ -402,3 +403,9 @@ class ChipLayer:
 def ttk_lookup(tv):
     from tkinter import ttk
     return ttk.Style(tv).lookup("Treeview", "background") or "#23252b"
+
+
+def wrap_status(label, margin=24):
+    """Teks status di bawah tabel: bila lebih panjang dari lebar jendela, dibungkus ke baris berikutnya (tidak terpotong)."""
+    label.bind("<Configure>", lambda e, w=label: w.configure(wraplength=max(200, e.width - margin)), add="+")
+    return label

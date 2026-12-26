@@ -1,4 +1,4 @@
-# Dadju v0.20.1
+# Dadju v0.20.2
 
 Satu aplikasi Windows dengan 4 menu:
 - Registrasi Retur (merah): otomatisasi JMS J&T (pilih Alasan Retur, unggah foto POD, Simpan dan Tambah Baru).

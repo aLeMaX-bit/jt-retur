@@ -33,7 +33,7 @@ DATA = {
             ("Running the bot", [
                 ("Open J&T Website", "Click 'Open J&T Website'. The app's own Chrome opens. Log in to your J&T account yourself (the app never stores usernames, passwords or OTP), then open the Return Registration page and leave it open."),
                 ("Choose Speed", "Choose the speed at the top right of the list. Auto follows the website's response; Fast, Medium and Slow can be chosen if the connection is often slow."),
-                ("Click Start", "The app offers a 5-waybill test first, recommended for first use. Then confirm to start."),
+                ("Click Start", "Confirm to start. The bot then processes every waybill that is ready."),
                 ("The bot works", "For each waybill the bot fills No. Waybill, presses Search, checks the package information, picks the return reason, uploads the photo through Attachment Management and presses 'Save and Add'. SUCCESS is only given when the success notice appears and the form is empty again."),
                 ("Pause, Resume, Stop", "Pause holds the run, Resume continues. Stop waits for the current waybill to finish. Kill Bot stops all bots (Registration, Download POD, Print Waybill)."),
             ]),
@@ -59,7 +59,7 @@ DATA = {
             ]),
             ("Running the bot", [
                 ("Open WhatsApp Chrome", "Click 'Open WhatsApp Chrome'. Log in by scanning the QR code, then open the target POD group and leave it open."),
-                ("Check WhatsApp", "Click 'Check WhatsApp' to make sure Chrome and the group are ready. The group is locked automatically at the first download so the wrong group is never used. Use 'Reset Group' to switch groups."),
+                ("Check WhatsApp", "Click 'Check WhatsApp' to make sure Chrome and the group are ready. The bot reads the group that is currently open, so make sure the right POD group is open before you start."),
                 ("Click Start Download", "Choose 'Delay between waybills' (Fast / Normal / Slow), then click 'Start Download'. The bot opens the Search Messages panel, pastes the waybill, opens the result and downloads the photo."),
                 ("Stop and Kill Bot", "Stop halts after the current waybill is done. Kill Bot stops all bots."),
             ]),
@@ -86,7 +86,6 @@ DATA = {
             ]),
             ("Running the bot", [
                 ("Open J&T Website", "Click 'Open J&T Website', log in manually, then click 'Open Management Retur Page'."),
-                ("Test run first", "Click 'Test Run (no print)'. The bot runs every step and stops at the preview without printing, so it is safe to check."),
                 ("Calibrate Print Button", "If the Print AWB button is not found automatically, click 'Calibrate Print Button' and follow the instructions once."),
                 ("Click Start Printing", "Choose 'Delay between waybills', then click 'Start Printing'. For each waybill the bot presses Print AWB, chooses Print in the Windows window and waits for the 'Print successful' notice."),
                 ("Stop and Kill Bot", "Stop halts after the current waybill is done. Kill Bot stops all bots."),
@@ -117,7 +116,7 @@ DATA = {
             ("运行机器人", [
                 ("打开 J&T 网站", "点击“打开 J&T 网站”。程序专用的 Chrome 会打开。请自己手动登录 J&T 账号(程序不会保存用户名、密码或验证码),然后打开退件登记页面并保持打开。"),
                 ("选择速度", "在列表右上角选择速度。自动会根据网站响应调整;网络经常卡顿时可选择快、中、慢。"),
-                ("点击开始处理", "程序会先建议试运行 5 个运单,首次使用建议这样做。然后确认开始。"),
+                ("点击开始处理", "确认开始，机器人会直接处理所有就绪的运单。"),
                 ("机器人工作中", "对每个运单,机器人填写运单号,点击查询,检查包裹信息,选择退件原因,通过附件管理上传照片,然后点击“保存并新增”。只有出现成功提示且表单恢复为空时才标记为成功。"),
                 ("暂停、继续、停止", "暂停会暂时停住,继续会接着运行。停止会等当前运单完成。关闭机器人会停止所有机器人(退件登记、下载POD、打印面单)。"),
             ]),
@@ -143,7 +142,7 @@ DATA = {
             ]),
             ("运行机器人", [
                 ("打开 WhatsApp Chrome", "点击“打开 WhatsApp Chrome”。扫描二维码登录,然后打开目标 POD 群并保持打开。"),
-                ("检查 WhatsApp", "点击“检查 WhatsApp”确认 Chrome 和群已就绪。第一次下载时会自动锁定群,避免选错群。需要换群时使用“重置群”。"),
+                ("检查 WhatsApp", "点击“检查 WhatsApp”确认 Chrome 和群已就绪。机器人读取当前打开的群,开始前请确认已打开正确的 POD 群。"),
                 ("点击开始下载", "选择“运单间隔”(快 / 正常 / 慢),然后点击“开始下载”。机器人会打开搜索消息面板,粘贴运单号,打开结果并下载照片。"),
                 ("停止和关闭机器人", "停止会在当前运单完成后停下。关闭机器人会停止所有机器人。"),
             ]),
@@ -170,7 +169,6 @@ DATA = {
             ]),
             ("运行机器人", [
                 ("打开 J&T 网站", "点击“打开 J&T 网站”,手动登录,然后点击“打开退件管理页面”。"),
-                ("先试运行", "点击“试运行(不打印)”。机器人执行所有步骤并停在预览处,不会打印,检查很安全。"),
                 ("校准打印按钮", "如果没有自动找到“打印 AWB”按钮,点击“校准打印按钮”并按提示操作一次即可。"),
                 ("点击开始打印", "选择“运单间隔”,再点击“开始打印”。对每个运单,机器人点击打印 AWB,在 Windows 窗口中选择打印,然后等待“打印成功”提示。"),
                 ("停止和关闭机器人", "停止会在当前运单完成后停下。关闭机器人会停止所有机器人。"),

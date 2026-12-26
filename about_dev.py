@@ -77,7 +77,11 @@ def developer_dialog(app):
     dlg.resizable(False, True)
     outer = tk.Frame(dlg, bg=p["bg"])
     outer.pack(fill="both", expand=True)
-    cv = tk.Canvas(outer, bg=p["bg"], highlightthickness=0, width=500, height=640)
+    try:
+        _h = max(300, min(640, dlg.winfo_screenheight() - 200))   # layar pendek: tinggi mengikuti layar, isi digulir
+    except Exception:
+        _h = 640
+    cv = tk.Canvas(outer, bg=p["bg"], highlightthickness=0, width=500, height=_h)
     import widgets_b
     sb = widgets_b.ScrollB(outer, cv.yview, p["bg"])
     cv.configure(yscrollcommand=sb.set)

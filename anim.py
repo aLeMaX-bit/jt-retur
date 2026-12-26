@@ -55,6 +55,10 @@ class AnimButton(tk.Canvas):
     def configure(self, cnf=None, **kw):
         if "text" in kw:
             self._text = kw.pop("text")
+            try:       # lebar tombol mengikuti teks baru (teks Mulai/Hentikan berganti menurut mode)
+                super().configure(width=self._font.measure(self._text) + 34)
+            except Exception:
+                pass
             self._draw()
         if cnf or kw:
             return super().configure(cnf, **kw)

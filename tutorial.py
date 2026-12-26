@@ -31,7 +31,7 @@ DATA = {
             ("Menjalankan bot", [
                 ("Buka Website J&T", "Klik 'Buka Website J&T'. Chrome khusus aplikasi terbuka. Login ke akun J&T sendiri secara manual (aplikasi tidak pernah menyimpan username, password, atau OTP), lalu buka halaman Registrasi Retur dan biarkan terbuka."),
                 ("Pilih Kecepatan", "Pilih Kecepatan di kanan atas daftar. Otomatis menyesuaikan dengan respons website; Cepat, Sedang, dan Lambat bisa dipilih bila koneksi sering tersendat."),
-                ("Klik Mulai Proses", "Aplikasi menawarkan uji coba 5 AWB lebih dulu. Disarankan untuk pemakaian pertama. Lalu konfirmasi untuk mulai."),
+                ("Klik Mulai Proses", "Konfirmasi untuk mulai. Bot langsung memproses semua resi yang siap."),
                 ("Bot bekerja", "Untuk setiap AWB bot mengisi No. Waybill, menekan Cari, memeriksa informasi paket, memilih alasan retur, mengunggah foto lewat Kelola Lampiran, lalu menekan 'Simpan dan Tambah Baru'. Status BERHASIL hanya diberikan bila notifikasi berhasil muncul dan formulir kembali kosong."),
                 ("Jeda, Lanjutkan, Berhenti", "Jeda menahan proses, Lanjutkan meneruskan. Berhenti menunggu AWB yang sedang dikerjakan selesai. Matikan Bot menghentikan semua bot (Registrasi, Download POD, Print Resi)."),
             ]),
@@ -57,7 +57,7 @@ DATA = {
             ]),
             ("Menjalankan bot", [
                 ("Buka Chrome WhatsApp", "Klik 'Buka Chrome WhatsApp'. Login dengan scan QR, lalu buka grup POD yang dituju dan biarkan terbuka."),
-                ("Periksa WhatsApp", "Klik 'Periksa WhatsApp' untuk memastikan Chrome dan grup siap. Grup dikunci otomatis saat unduhan pertama supaya tidak salah grup. Pakai 'Reset Grup' bila ingin berpindah grup."),
+                ("Periksa WhatsApp", "Klik 'Periksa WhatsApp' untuk memastikan Chrome dan grup siap. Bot membaca grup yang sedang terbuka, jadi pastikan grup POD yang benar terbuka sebelum mulai."),
                 ("Klik Mulai Unduh", "Pilih 'Jeda antar resi' (Cepat / Normal / Lambat), lalu klik 'Mulai Unduh'. Bot membuka panel Cari Pesan, menempel resi, membuka hasilnya, dan mengunduh foto."),
                 ("Berhenti dan Matikan Bot", "Berhenti menghentikan setelah resi yang sedang dikerjakan selesai. Matikan Bot menghentikan semua bot."),
             ]),
@@ -84,7 +84,6 @@ DATA = {
             ]),
             ("Menjalankan bot", [
                 ("Buka Website J&T", "Klik 'Buka Website J&T', login manual, lalu klik 'Buka Halaman Management Retur'."),
-                ("Uji Coba dulu", "Klik 'Uji Coba (tanpa cetak)'. Bot menjalankan semua langkah dan berhenti di pratinjau tanpa mencetak, sehingga aman untuk memeriksa."),
                 ("Kalibrasi Tombol Print", "Bila tombol Print AWB tidak ditemukan otomatis, klik 'Kalibrasi Tombol Print' lalu ikuti petunjuknya sekali saja."),
                 ("Klik Mulai Cetak", "Pilih 'Jeda antar resi', lalu klik 'Mulai Cetak'. Untuk tiap resi bot menekan Print AWB, memilih Print di jendela Windows, lalu menunggu notifikasi 'Berhasil Cetak'."),
                 ("Berhenti dan Matikan Bot", "Berhenti menghentikan setelah resi yang sedang dikerjakan selesai. Matikan Bot menghentikan semua bot."),
