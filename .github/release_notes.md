@@ -1,10 +1,8 @@
-Perubahan v0.20.2:
-- Kunci grup WhatsApp dihapus. Bot membaca grup yang sedang terbuka, jadi error "Grup yang terbuka ('2') berbeda dari grup sebelumnya ('3')" tidak muncul lagi. Tombol Reset Grup dan tulisan "Grup terkunci" ikut dihapus.
-- Dropdown di seluruh aplikasi menampilkan paling banyak 7 baris dan bisa digulir (roda mouse atau scrollbar). Dropdown tidak lagi keluar layar: bila ruang di bawah kurang, daftar membuka ke atas.
-- Dropdown alasan retur punya bintang favorit di kanan tiap baris. Alasan berbintang naik ke paling atas sesuai urutan klik, bisa dipindah atas/bawah dengan panah, dan tersimpan permanen. Tabel di Pengaturan > Alasan Retur menampilkan 7 baris.
-- Kotak pesan panjang dan Tentang Pengembang menyesuaikan tinggi layar dan bisa digulir.
-- Tombol Full Otomatis tidak terpotong lagi (lebar mengikuti teks). Teks status di bawah tabel dibungkus ke baris berikutnya. Isi sel tabel yang terpotong tampil penuh saat mouse diarahkan ke sel.
-- Menu baru Pengaturan > Alamat Web JMS: alamat Registrasi Retur dan Print Resi bisa diubah sendiri bila J&T mengganti link (harus diawali https://, ada tombol Kembalikan ke Bawaan).
-- Petunjuk dan tutorial: sebutan "Uji Coba" yang sudah dihapus dibersihkan.
-
-Catatan jujur: semua perubahan lolos uji otomatis (Windows CI) tetapi belum dicoba di komputer kantor Anda. Full Otomatis belum pernah dicoba di WhatsApp Web dan JMS asli.
+Perubahan v0.21.0:
+- Toast JMS saat Cari dikenali: "sudah terdaftar" menjadi status SUDAH TERDAFTAR DI JMS (dilewati); "belum ada scan paket bermasalah" menjadi MENUNGGU SCAN BERMASALAH (dicek ulang tiap 15 menit, maksimal 12 jam, lalu PERLU DIPERIKSA MANUAL); "sudah konfirmasi" dan "sudah TTD" menjadi TIDAK DAPAT REGISTRASI RETUR dengan keterangan jelas.
+- Print Resi tidak lagi diblokir saat Full Otomatis menyala: Full Otomatis mengalah saat menganggur. Registrasi Retur lama dan Print memberi pesan jelas bila jalur JMS dipakai bot lain.
+- Lebih cepat: Standby tiap 5 detik, unduh foto mulai setelah 2 resi atau 20 detik, pemeriksaan halaman JMS dipakai ulang.
+- Rentang WhatsApp: kalender dan pemilih jam, tombol Hari Ini / Kemarin / 7 Hari Terakhir (isian ketik tetap bisa).
+- Print Resi: pilihan Urutan Asli / Balik Urutan.
+- Pembacaan WhatsApp tidak berhenti diam-diam di tengah: ada pemulihan bertahap (sekitar 3 menit) dan pesan jelas bila WhatsApp tidak memuat pesan lama.
+- Logo sidebar di tengah, roda mouse di Tentang Pengembang, dan dropdown tertutup sendiri saat klik di luar atau pindah menu.
