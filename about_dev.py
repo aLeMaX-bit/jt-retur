@@ -91,8 +91,19 @@ def developer_dialog(app):
     win = cv.create_window((0, 0), window=body, anchor="nw")
     body.bind("<Configure>", lambda e: cv.configure(scrollregion=cv.bbox("all")))
     cv.bind("<Configure>", lambda e: cv.itemconfigure(win, width=e.width))
-    cv.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
-    body.bind("<MouseWheel>", lambda e: cv.yview_scroll(-1 * (e.delta // 120), "units"))
+    def _wheel(e):
+        # Roda mouse harus bekerja di atas label/kartu/tombol mana pun di dalam dialog, bukan hanya di atas kanvas.
+        try:
+            if body.winfo_reqheight() > cv.winfo_height():
+                step = -1 if e.delta > 0 else 1
+                cv.yview_scroll(step * 3, "units")
+        except Exception:
+            pass
+        return "break"
+    dlg.bind("<MouseWheel>", _wheel)          # semua widget anak ikut (jendela ada di bindtags tiap widget)
+    cv.bind("<MouseWheel>", _wheel)
+    body.bind("<MouseWheel>", _wheel)
+    dlg._wheel_fn = _wheel                    # dipakai uji GUI
     pad = tk.Frame(body, bg=p["bg"])
     pad.pack(fill="both", expand=True, padx=20, pady=16)
 

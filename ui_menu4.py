@@ -207,6 +207,7 @@ class Menu4Tab:
         if sec not in dict(SECTIONS):
             sec = "list"
         self.st["sec"] = sec
+        widgets_b.ComboB.close_all()              # dropdown terbuka ikut tertutup saat pindah bagian
         for k, b in self.sec_btns.items():
             b.active = (k == sec)
             b.configure(bg=b._bg(False), fg=b._fg())

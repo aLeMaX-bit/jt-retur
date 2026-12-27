@@ -10,6 +10,7 @@ import m4_auto as AUTO
 import m4_ctl as CTL
 import m4_list as L
 import m4_wa as W
+import pickers
 import resi as R
 import retry_ui
 import ui_b
@@ -93,11 +94,27 @@ class WaSection:
         self.wa_auto.bind("<<ComboboxSelected>>", lambda e: self.sync_buttons())
         self.v_keep = tk.IntVar(value=int(self.st.get("wa_keep_sb", 1)))
         self.group("", lambda f: ttk.Checkbutton(f, text=t("m4a_keep_standby"), variable=self.v_keep).pack(side="left"))
+        def entry_pick(var, w, kind, on_pick=None):
+            """Kotak isian (tetap bisa diketik) + tombol ▾ pembuka kalender / pemilih jam."""
+            def mk(f):
+                e = ttk.Entry(f, textvariable=var, width=w)
+                e.pack(side="left")
+                cls = pickers.DatePick if kind == "date" else pickers.TimePick
+                b = cls(f, pal, (fam, 10), var, anchor=e, bg=pal["bg"], on_pick=on_pick)
+                b.pack(side="left", padx=(4, 0))
+                setattr(self, "pick_%s_%s" % (kind, str(var)), b)
+            return mk
+
+        def quick(f):
+            for key, kind in (("cal_q_today", "today"), ("cal_q_yesterday", "yesterday"), ("cal_q_last7", "last7")):
+                AnimButton(f, t(key), lambda k=kind: self.quick_range(k), pal, "normal", font=(fam, 10)).pack(side="left", padx=(0, 4))
+
         self.group(t("m4w_l_range"), combo(MODE_KEYS, "wa_mode", 16))
-        self.group(t("m4w_l_date"), entry(self.v_d1, 11))
-        self.group(t("m4w_l_to"), entry(self.v_d2, 11))
-        self.group(t("m4w_l_time"), entry(self.v_t1, 6))
-        self.group(t("m4w_l_to"), entry(self.v_t2, 6))
+        self.group("", quick)
+        self.group(t("m4w_l_date"), entry_pick(self.v_d1, 11, "date", lambda d: self.mode_after_pick(1)))
+        self.group(t("m4w_l_to"), entry_pick(self.v_d2, 11, "date", lambda d: self.mode_after_pick(2)))
+        self.group(t("m4w_l_time"), entry_pick(self.v_t1, 6, "time"))
+        self.group(t("m4w_l_to"), entry_pick(self.v_t2, 6, "time"))
         self.group(t("m4w_l_dir"), combo(DIR_KEYS, "wa_dir", 24))
         self.status = ttk.Label(pg, text=self.last, anchor="w", padding=(6, 2), style="Hint.TLabel")
         ui_b.wrap_status(self.status)
@@ -122,6 +139,27 @@ class WaSection:
         self.auto.on_list_changed = self.list_changed
         self.auto.on_found = self.auto_found
         self.sync_buttons()
+
+    def set_mode(self, mode):
+        self.wa_mode.current(MODES.index(mode))
+
+    def quick_range(self, kind):
+        """Hari Ini / Kemarin / 7 Hari Terakhir: mengisi mode, tanggal, dan jam sekaligus (isian ketik tetap bisa diubah)."""
+        mode, d1, d2 = pickers.quick_range(kind)
+        self.set_mode(mode)
+        self.v_d1.set(pickers.fmt_date(d1))
+        self.v_d2.set(pickers.fmt_date(d2))
+        self.v_t1.set("00:00")
+        self.v_t2.set("23:59")
+
+    def mode_after_pick(self, which):
+        """Memilih tanggal di kalender: mode 'Hari ini/Kemarin' tidak memakai tanggal, jadi otomatis jadi 'Satu tanggal'
+        (kalender Tanggal) atau 'Rentang tanggal' (kalender sampai)."""
+        cur = MODES[self.wa_mode.current()] if 0 <= self.wa_mode.current() < len(MODES) else "day"
+        if which == 2:
+            self.set_mode("span")
+        elif cur in ("today", "yesterday"):
+            self.set_mode("day")
 
     def full_mode(self):
         try:

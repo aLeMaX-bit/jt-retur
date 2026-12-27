@@ -385,5 +385,116 @@ import inspect
 src = inspect.getsource(W.scan)
 check("Semi Otomatis: scan() lama utuh (tidak dipanggil oleh Full Otomatis)", "def scan" in src and "AUTO" not in src and "m4_auto" not in inspect.getsource(CTL))
 
+# ------------------------------------------------------------------ 14. toast JMS: sudah terdaftar / menunggu scan / sudah konfirmasi
+import jmstoast
+T084 = "Informasi paket tidak muncul (999006084:AWB ini telah melakukan regis retur!)"
+T093 = "Informasi paket tidak muncul (999006093:Nomor resi ini tidak memiliki scan untuk paket bermasalah, pengembalian paket tidak diperbolehkan!)"
+T120 = "Informasi paket tidak muncul (999006120:AWB ini telah melakukan konfirmasi retur, tidak boleh retur!)"
+T122 = "Informasi paket tidak muncul (999006122:AWB ini telah TTD retur, tidak boleh retur!)"
+check("Toast: empat teks asli dikenali", [jmstoast.classify(x) for x in (T084, T093, T120, T122)] ==
+      [jmstoast.SUDAH_REGIS, jmstoast.NO_SCAN, jmstoast.SUDAH_KONFIRMASI, jmstoast.SUDAH_TTD])
+check("Toast: teks tidak dikenal tidak ditebak", jmstoast.classify("Informasi paket tidak muncul (Waybill tidak ada)") == "" and jmstoast.classify("") == "")
+
+RUN.WAIT_EVERY_MIN = 0            # uji: cek ulang langsung jatuh tempo
+AUTO.WAIT_POLL = 0.2
+U, V, X, Y = "JY2281624071", "JY2281624082", "JY2281624091", "JY2281624101"   # U menunggu lalu layak; V sudah terdaftar; X konfirmasi; Y TTD
+t14 = build(photos={U, V, X, Y}, rounds=[[U, V, X, Y], []])
+answers = {U: [T093, ""], V: [T084], X: [T120], Y: [T122]}
+
+
+def toast_search(w, awb, factor=1.0):
+    t14["searched"].append(awb)
+    lst = answers[awb]
+    msg = lst.pop(0) if len(lst) > 1 else lst[0]
+    return (True, "", 0.1) if not msg else (False, msg, 0.1)
+CTL.JMS.search_awb = toast_search
+t14["ac"].start(rng(), standby=True)
+ok14 = t14["app"].drive(lambda: {i["awb"]: i["state"] for i in t14["ctl"].items}.get(U) == RUN.BERHASIL, 40)
+b14 = {i["awb"]: i for i in t14["ctl"].items}
+t14["ctl"].stop()
+t14["app"].drive(lambda: not t14["ac"].running, 20)
+check("Toast 093: resi menunggu lalu dicek ulang dan akhirnya BERHASIL (hanya sekali didaftarkan)",
+      ok14 and t14["searched"].count(U) >= 2 and [c[0] for c in t14["worker"].calls].count(U) == 1, str((t14["searched"], t14["ctl"].last)))
+check("Toast 093: baris tunggu dibersihkan setelah selesai", not RUN.wait_has(t14["db"], U))
+check("Toast 084: SUDAH_JMS (selesai, bukan BERHASIL), tidak diunduh/didaftarkan, tabel pusat SUDAH TERDAFTAR DI JMS",
+      b14[V]["state"] == RUN.SUDAH_JMS and t14["db"].get(V)[0] == core.SUDAH_JMS and all(V not in x for x in t14["env"]["dl_batches"])
+      and all(c[0] != V for c in t14["worker"].calls), str((b14[V]["state"], t14["db"].get(V))))
+check("Toast 120/122: TIDAK_BISA dengan keterangan jelas, tidak didaftarkan",
+      b14[X]["state"] == RUN.TIDAK_BISA and "konfirmasi" in b14[X]["note"].lower() and b14[Y]["state"] == RUN.TIDAK_BISA and "TTD" in b14[Y]["note"]
+      and all(c[0] not in (X, Y) for c in t14["worker"].calls), str((b14[X]["note"], b14[Y]["note"])))
+check("SUDAH_JMS dianggap selesai (is_done) tapi bukan BERHASIL", core.is_done(core.SUDAH_JMS) and core.SUDAH_JMS != core.BERHASIL)
+t14b = build(photos={V}, rounds=[[V], []])               # dijalankan lagi: V sudah selesai di tabel pusat -> dilewati
+t14b["db"].set(V, 1, TOLAK_R, core.SUDAH_JMS, "x")
+t14b["ac"].start(rng(), standby=False)
+t14b["app"].drive(lambda: not t14b["ac"].running, 20)
+check("SUDAH_JMS dilewati di putaran berikutnya (tidak dicek lagi di JMS)", V not in t14b["searched"] and t14b["ac"].skip_done == 1)
+
+# ------------------------------------------------------------------ 15. antrean tunggu: batas 12 jam dan penjagaan keadaan
+dbw = core.DB(os.path.join(tempfile.mkdtemp(), "w.db"))
+RUN.WAIT_EVERY_MIN = 15
+t0 = dt.datetime(2026, 12, 27, 8, 0, 0)
+itw = {"awb": "JY2281624111"}
+RUN.wait_add(dbw, itw, RUN.FOTO_HILANG, now_dt=t0)
+check("Tunggu: belum jatuh tempo sebelum 15 menit", RUN.wait_due(dbw, t0 + dt.timedelta(minutes=14)) == [])
+d1 = RUN.wait_due(dbw, t0 + dt.timedelta(minutes=16))
+check("Tunggu: jatuh tempo sesudah 15 menit, bukan kedaluwarsa, keadaan pulih FOTO_HILANG", d1 == [("JY2281624111", RUN.FOTO_HILANG, False)], str(d1))
+RUN.wait_add(dbw, itw, RUN.FOTO_HILANG, now_dt=t0 + dt.timedelta(hours=5))        # tercatat lagi: first_seen TIDAK berubah
+d2 = RUN.wait_due(dbw, t0 + dt.timedelta(hours=12, minutes=1))
+check("Tunggu: batas 12 jam dihitung dari pertama kali, bukan dari catatan ulang", d2 == [("JY2281624111", RUN.FOTO_HILANG, True)], str(d2))
+RUN.wait_remove(dbw, "JY2281624111")
+check("Tunggu: dihapus -> kosong", RUN.wait_count(dbw) == 0)
+
+# ------------------------------------------------------------------ 16. toast saat DAFTAR (bukan saat cek): jalur register_batch
+P1, P2 = "JY2281624121", "JY2281624131"
+t16 = build(photos={P1, P2}, script={P1: (core.MENUNGGU_SCAN, "Belum ada scan"), P2: (core.SUDAH_JMS, "Sudah terdaftar retur di JMS (999006084)")},
+            rounds=[[P1, P2], []])
+CTL.JMS.search_awb = lambda w, awb, factor=1.0: (True, "", 0.1)
+t16["ac"].start(rng(), standby=False)
+t16["app"].drive(lambda: not t16["ac"].running, 30)
+b16 = {i["awb"]: i for i in t16["ctl"].items}
+check("Daftar: toast 'menunggu scan' -> MENUNGGU + baris tunggu, tidak dianggap berhasil/gagal",
+      b16[P1]["state"] == RUN.MENUNGGU and RUN.wait_has(t16["db"], P1) and t16["db"].get(P1)[0] == core.MENUNGGU_SCAN, str((b16[P1]["state"], t16["ctl"].last)))
+check("Daftar: toast 'sudah terdaftar' -> SUDAH_JMS", b16[P2]["state"] == RUN.SUDAH_JMS and t16["db"].get(P2)[0] == core.SUDAH_JMS)
+check("Daftar: resi MENUNGGU tidak ikut dihitung sebagai bermasalah di ringkasan", RUN.summary(t16["ctl"].items)[RUN.MENUNGGU] == 1)
+
+# ------------------------------------------------------------------ 17. Full Otomatis mengalah ke menu lain (Print Resi) saat menganggur
+class QWorker(FWorker):
+    """Antrean sungguhan seperti automation.Worker: satu utas, urutan masuk-keluar."""
+
+    def __init__(self):
+        FWorker.__init__(self)
+        self.q = queue.Queue()
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    def _loop(self):
+        while True:
+            fn = self.q.get()
+            try:
+                fn()
+            except Exception:
+                pass
+
+    def submit(self, fn):
+        self.q.put(fn)
+
+
+CTL.JMS.search_awb = lambda w, awb, factor=1.0: (True, "", 0.1)
+G1, G2 = "JY2281624141", "JY2281624152"
+t17 = build(photos={G1, G2}, rounds=[[G1], []], later=[[], [], [G2]])
+qw = QWorker()
+t17["app"].worker = qw
+t17["worker"] = qw
+t17["ac"].start(rng(), standby=True)
+t17["app"].drive(lambda: {i["awb"]: i["state"] for i in t17["ctl"].items}.get(G1) == RUN.BERHASIL, 30)
+printed = []
+qw.submit(lambda: (time.sleep(0.5), printed.append("print-selesai")))         # pekerjaan Print yang masuk saat FO menganggur
+ok17 = t17["app"].drive(lambda: bool(printed), 15)
+check("Mengalah: pekerjaan Print dikerjakan padahal Full Otomatis (Standby) masih berjalan", ok17 and t17["ac"].running, str(printed))
+ok17b = t17["app"].drive(lambda: {i["awb"]: i["state"] for i in t17["ctl"].items}.get(G2) == RUN.BERHASIL, 30)
+check("Mengalah: Full Otomatis menyambung lagi sesudah Print dan resi baru tetap diproses (tanpa hilang)", ok17b, str(t17["ctl"].last))
+t17["ctl"].stop()
+t17["app"].drive(lambda: not t17["ac"].running, 20)
+check("Mengalah: Full Otomatis berhenti normal sesudahnya", not t17["ac"].running)
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)

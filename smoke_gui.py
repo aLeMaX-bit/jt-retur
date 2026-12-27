@@ -1081,6 +1081,138 @@ try:
     t1 = time.time(); a.refresh_table(); full = time.time() - t1
     check("tabel 3000 baris: refresh_row jauh lebih cepat dari refresh_table", one * 4 < full, "satu=%.4fs penuh=%.3fs" % (one, full))
     check("tabel 3000 baris: jumlah berhasil benar", a.cards is not None and "20" in str(a.lbl_sum.cget("text")), str(a.lbl_sum.cget("text")))
+
+    # ---- v0.21.0 (butir 9-11): logo seimbang, roda mouse Tentang Pengembang, dropdown tertutup sendiri
+    import tkinter as _tk2
+    import widgets_b as _wb2, reasons as _rs2
+    a.theme = "light"; a.build_all(); a.update(); a.show_tab("retur"); a.update()
+    _heads = [w for w in kids(a.sidebar) if w.winfo_class() == "Label" and str(w.cget("text")) == core.APP_NAME]
+    if _heads:
+        _h = _heads[0]
+        _mid = _h.winfo_rootx() - a.sidebar.winfo_rootx() + _h.winfo_width() / 2.0
+        check("logo/judul sidebar: seimbang kiri-kanan", abs(_mid - a.sidebar.winfo_width() / 2.0) <= 6,
+              "tengah=%.0f lebar=%s" % (_mid, a.sidebar.winfo_width()))
+    else:
+        check("logo/judul sidebar: label ditemukan", False)
+    a.developer_dialog(); a.update()
+    _dt = tops()
+    if _dt:
+        _cv = [w for w in kids(_dt[-1]) if w.winfo_class() == "Canvas"]
+        _wf = getattr(_dt[-1], "_wheel_fn", None)
+        check("Tentang Pengembang: roda terpasang di jendela", _wf is not None)
+        if _cv and _wf is not None:
+            _c0 = _cv[0]
+            _c0.update_idletasks()
+            _scrollable = _c0.yview() != (0.0, 1.0)
+            _ev = type("Ev", (), {"delta": -120})()
+            _wf(_ev); a.update()
+            if _scrollable:
+                check("Tentang Pengembang: roda menggulir ke bawah", _c0.yview()[0] > 0.0, str(_c0.yview()))
+                _ev2 = type("Ev", (), {"delta": 120})()
+                _wf(_ev2); _wf(_ev2); _wf(_ev2); a.update()
+                check("Tentang Pengembang: roda menggulir kembali ke atas", _c0.yview()[0] < 0.05, str(_c0.yview()))
+            else:
+                check("Tentang Pengembang: isi muat (tanpa gulir) tidak error", True)
+        # roda di atas label anak (bukan kanvas) tetap sampai ke jendela: bindtags anak memuat jendela
+        _lab = [w for w in kids(_dt[-1]) if w.winfo_class() == "Label"]
+        check("Tentang Pengembang: label anak ikut bindtag jendela",
+              bool(_lab) and str(_dt[-1]) in [str(x) for x in _lab[0].bindtags()])
+        _dt[-1].destroy()
+    else:
+        check("dialog pengembang terbuka (uji roda)", False)
+    a.update()
+
+    def _mkcb(parent):
+        fv = _rs2.Favs(path=os.path.join(tempfile.mkdtemp(), "r2.json"))
+        c = _wb2.ComboB(parent, a.pal(), (a.font_family, 10), list(_rs2.JMS_OPTIONS), width=40, favs=fv)
+        return c
+    _fr = _tk2.Frame(a); _fr.place(x=40, y=60); a.update()
+    _c1 = _mkcb(_fr); _c1.pack(); a.update()
+    _c1._open(); a.update()
+    check("dropdown terbuka", _c1._pop is not None and _c1 in _wb2.ComboB._OPEN)
+    a.show_tab("print"); a.update()
+    check("dropdown tertutup saat pindah menu (show_tab)", _c1._pop is None and not _wb2.ComboB._OPEN)
+    _c1._open(); a.update()
+    _fake = type("Ev", (), {"widget": a})()
+    _wb2.ComboB._press_anywhere(_fake); a.update()
+    check("dropdown tertutup saat klik di luar", _c1._pop is None)
+    _c1._open(); a.update()
+    _inside = type("Ev", (), {"widget": _c1._pop})()
+    _wb2.ComboB._press_anywhere(_inside); a.update()
+    check("klik di dalam popup tidak menutupnya", _c1._pop is not None)
+    _selfev = type("Ev", (), {"widget": _c1})()
+    _wb2.ComboB._press_anywhere(_selfev); a.update()
+    check("klik pada kotak dropdown sendiri ditangani toggle (tidak ditutup di sini)", _c1._pop is not None)
+    _c1.pack_forget(); a.update(); time.sleep(0.6); a.update()
+    check("dropdown tertutup sendiri saat kotaknya disembunyikan", _c1._pop is None and not _wb2.ComboB._OPEN)
+    _c1.pack(); a.update()
+    _c1._open(); a.update()
+    _d = a.make_dialog("uji"); a.update()
+    check("dropdown tertutup saat dialog dibuka", _c1._pop is None)
+    _d.destroy()
+    _c1._open(); a.update(); _c1.destroy(); a.update()
+    check("dropdown dihancurkan: popup ikut hilang", not _wb2.ComboB._OPEN)
+    _fr.destroy(); a.update()
+    # ---- v0.21.0: kalender + pemilih jam (Full Otomatis)
+    import datetime as _dt3
+    import pickers as _pk
+    import m4_wa as _w3
+    check("pickers: kalender Des 2026 mulai Selasa (kolom 2), 31 hari, Senin dulu",
+          _pk.month_grid(2026, 12)[0] == [0, 1, 2, 3, 4, 5, 6] and max(max(r) for r in _pk.month_grid(2026, 12)) == 31, str(_pk.month_grid(2026, 12)[0]))
+    check("pickers: ganti bulan lewat tahun", _pk.shift_month(2026, 12, 1) == (2027, 1) and _pk.shift_month(2026, 1, -1) == (2025, 12))
+    _td = _dt3.date(2026, 12, 27)
+    check("pickers: Hari Ini / Kemarin / 7 Hari Terakhir",
+          _pk.quick_range("today", _td) == ("today", _td, _td) and _pk.quick_range("yesterday", _td)[1] == _dt3.date(2026, 12, 26)
+          and _pk.quick_range("last7", _td) == ("span", _dt3.date(2026, 12, 21), _td))
+    check("pickers: format terbaca parse_date/parse_clock bawaan",
+          _w3.parse_date(_pk.fmt_date(_td)) == _td and _w3.parse_clock(_pk.fmt_clock(8, 5)) == (8, 5))
+    a.show_tab("retur"); a.update()
+    _fr3 = _tk2.Frame(a); _fr3.place(x=40, y=60); a.update()
+    _v3 = _tk2.StringVar(value="15/12/2026")
+    _e3 = _tk2.Entry(_fr3); _e3.pack(side="left")
+    _got3 = []
+    _dp = _pk.DatePick(_fr3, a.pal(), (a.font_family, 10), _v3, anchor=_e3, on_pick=lambda d: _got3.append(d)); _dp.pack(side="left"); a.update()
+    _dp._open(); a.update()
+    check("kalender terbuka dan terdaftar untuk tutup-sendiri", _dp._pop is not None and _dp in _wb2.ComboB._OPEN)
+    check("kalender menampilkan bulan dari isian (Desember 2026)", _dp.ym == (2026, 12))
+    _dp.move(1); a.update()
+    check("kalender: tombol bulan berikutnya", _dp.ym == (2027, 1) and _dp._pop is not None)
+    _dp.move(-1); a.update()
+    _dp.pick(_dt3.date(2026, 12, 24)); a.update()
+    check("kalender: pilih tanggal mengisi kotak, memanggil on_pick, lalu menutup",
+          _v3.get() == "24/12/2026" and _got3 == [_dt3.date(2026, 12, 24)] and _dp._pop is None and not _wb2.ComboB._OPEN)
+    _dp._open(); a.update()
+    _wb2.ComboB._press_anywhere(type("Ev", (), {"widget": a})()); a.update()
+    check("kalender tertutup saat klik di luar", _dp._pop is None)
+    _dp._open(); a.update()
+    a.show_tab("print"); a.update()
+    check("kalender tertutup saat pindah menu", _dp._pop is None)
+    a.show_tab("retur"); a.update()
+    _v4 = _tk2.StringVar(value="08:30")
+    _tp = _pk.TimePick(_fr3, a.pal(), (a.font_family, 10), _v4, anchor=_e3); _tp.pack(side="left"); a.update()
+    _tp._open(); a.update()
+    check("pemilih jam terbuka dengan jam dari isian", _tp._pop is not None and _tp.hm == (8, 30))
+    _tp.set_hour(14); a.update()
+    check("pemilih jam: pilih jam, popup tetap terbuka", _v4.get() == "14:30" and _tp._pop is not None)
+    _tp.set_minute(45); a.update()
+    check("pemilih jam: pilih menit mengisi dan menutup", _v4.get() == "14:45" and _tp._pop is None)
+    _v4.set("salah"); _tp._open(); a.update()
+    check("pemilih jam: isian tak terbaca -> 00:00, tidak error", _tp.hm == (0, 0))
+    _tp._close(); _fr3.destroy(); a.update()
+    # mode ikut berubah saat memilih tanggal di kalender
+    import ui_menu4_wa as _uw
+    class _FW:
+        def __init__(s, i): s.i = i
+        def current(s): return s.i
+        def set_mode(s, m): s.i = _uw.MODES.index(m)
+    class _FS:
+        def __init__(s, i): s.wa_mode = _FW(i)
+        def set_mode(s, m): s.wa_mode.set_mode(m)
+    _f1 = _FS(0); _uw.WaSection.mode_after_pick(_f1, 1)
+    _f2 = _FS(3); _uw.WaSection.mode_after_pick(_f2, 1)
+    _f3 = _FS(1); _uw.WaSection.mode_after_pick(_f3, 2)
+    check("kalender 'Tanggal': Hari ini -> Satu tanggal; Rentang tetap; kalender 'sampai' -> Rentang tanggal",
+          _uw.MODES[_f1.wa_mode.i] == "day" and _uw.MODES[_f2.wa_mode.i] == "span" and _uw.MODES[_f3.wa_mode.i] == "span")
 except Exception:
     traceback.print_exc(); FAILS.append("exception")
 print("RINGKAS GAGAL=%s" % FAILS, flush=True)

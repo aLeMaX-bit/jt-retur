@@ -195,6 +195,7 @@ JS_SCROLL = """dir => {
   }
   if (!sc || sc === document.body) return null;
   if (dir === 'bottom') sc.scrollTop = sc.scrollHeight;
+  else if (dir === 'down') sc.scrollTop = Math.min(sc.scrollHeight, sc.scrollTop + Math.max(150, sc.clientHeight * 0.4));
   else sc.scrollTop = Math.max(0, sc.scrollTop - Math.max(200, sc.clientHeight * 0.85));
   return {top: sc.scrollTop, h: sc.scrollHeight, c: sc.clientHeight};
 }"""
@@ -370,7 +371,7 @@ def classify(entries, db, in_list=()):
     out = []
     for e in entries:
         h = db.get(e["resi"])
-        if h and h[0] == core.BERHASIL:
+        if h and core.is_done(h[0]):
             st = S_DONE
         elif e["resi"] in have:
             st = S_IN_LIST
@@ -482,8 +483,13 @@ class Scanner:
     (supaya gambar sempat dimuat). Arah "lama dulu": seluruh rentang dibaca sampai selesai, baru resi diberikan
     berurutan dari yang paling lama. Resi yang sama hanya diberikan satu kali."""
 
-    def __init__(self, page, rng, stop=None, log=None, hint=None, max_seconds=6 * 3600, settle=1.1, min_reads=3):
+    RECOVER_WAITS = (5, 10, 20, 30, 45, 60)      # detik; pemulihan bertahap bila WhatsApp berhenti memuat pesan lama (total ~3 menit)
+
+    def __init__(self, page, rng, stop=None, log=None, hint=None, max_seconds=6 * 3600, settle=1.1, min_reads=3,
+                 recover_waits=None):
         self.page, self.rng, self.stop = page, rng, stop
+        self.recover_waits = tuple(self.RECOVER_WAITS if recover_waits is None else recover_waits)
+        self.stage = 0                  # tahap pemulihan yang sudah dijalani (0 = belum macet)
         self.log = log or (lambda m: None)
         self.rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
         self.seen = _Seen(self.rd)
@@ -564,13 +570,45 @@ class Scanner:
                 self._add(self.page.evaluate(JS_HARVEST) or [])
             if len(self.seen.m) == n0:
                 self.no_growth += 1
-                if self.no_growth >= 3:                       # awal chat
-                    self.finished, self.complete, self.reason = True, True, TOP
-                    return
+                if self.no_growth >= 3:                       # tidak ada pesan lama yang dimuat: awal chat ATAU WhatsApp macet
+                    g = self._recover_stage()
+                    if g is True:                             # pesan lama akhirnya dimuat
+                        self.no_growth, self.stage = 0, 0
+                    elif g is None:                           # semua tahap pemulihan habis: jangan berpura-pura lengkap
+                        self.finished, self.complete, self.reason = True, False, TOP
+                        return
             else:
-                self.no_growth = 0
+                self.no_growth, self.stage = 0, 0
         else:
             self.no_growth = 0
+
+    def _recover_stage(self):
+        """Satu tahap pemulihan (satu panggilan step = satu tahap, jadi unduhan dan tombol Hentikan tetap berjalan):
+        geser sedikit ke bawah lalu ke atas (memancing WhatsApp memuat), lalu tunggu `recover_waits[stage]` detik.
+        True = pesan bertambah; False = belum, tahap berikutnya menyusul; None = tahap habis. Hanya MEMBACA dan
+        menggulir; tidak pernah mengetik atau mengklik."""
+        if self.stage >= len(self.recover_waits):
+            return None
+        wait = self.recover_waits[self.stage]
+        self.stage += 1
+        n0 = len(self.seen.m)
+        try:
+            self.page.evaluate(JS_SCROLL, "down")
+            _sleep(min(0.4, wait), self.stop)
+            self.page.evaluate(JS_SCROLL, "up")
+        except Exception:
+            pass
+        end = time.time() + wait
+        while time.time() < end and not (self.stop is not None and self.stop.is_set()):
+            time.sleep(min(0.3, max(0.01, wait / 5)))
+            self._add(self.page.evaluate(JS_HARVEST) or [])
+            if len(self.seen.m) > n0:
+                return True
+        return False
+
+    def recovering(self):
+        """(tahap sekarang, jumlah tahap) bila sedang memulihkan, kalau tidak None. Dipakai untuk teks status."""
+        return (self.stage, len(self.recover_waits)) if self.stage > 0 and not self.finished else None
 
     def take_new(self):
         """Entri {"resi","when","id"} yang baru siap diberikan (lihat penjelasan kelas)."""

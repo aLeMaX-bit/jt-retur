@@ -38,7 +38,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.20.2"
+VERSION = "v0.21.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -50,7 +50,8 @@ COL_WIDTHS = (50, 130, 220, 190, 360)
 
 STATUS_KEYS = {core.BERHASIL: "st_ok", GAGAL: "st_fail", core.DUPLIKAT: "st_dup", BELUM: "st_todo",
                core.PERIKSA: "st_check", core.ALASAN_KOSONG: "st_reason_empty", core.ALASAN_ASING: "st_reason_unknown",
-               core.FOTO_HILANG: "st_photo_missing", core.TIDAK_BISA: "st_cannot", core.RESI_BURUK: "st_bad_resi"}
+               core.FOTO_HILANG: "st_photo_missing", core.TIDAK_BISA: "st_cannot", core.RESI_BURUK: "st_bad_resi",
+               core.SUDAH_JMS: "st_already_jms", core.MENUNGGU_SCAN: "st_waiting_scan"}
 NOTE_KEYS = {"Format resi tidak sesuai standar J&T": "note_bad_resi", "Foto AWB .jpg/.jpeg tidak ditemukan": "note_photo_missing", "AWB ganda di Excel": "note_dup",
              "Sudah berhasil sebelumnya, dilewati": "note_done"}
 ABOUT_FIELDS = ["developer", "position", "email", "phone", "website", "address", "notes"]
@@ -461,6 +462,7 @@ class App(tk.Tk):
         if key not in uitools.TABS and key != "tutorial":
             key = "retur"
         self.tab = key
+        widgets_b.ComboB.close_all()              # dropdown yang terbuka ikut tertutup saat pindah menu
         if key in uitools.TABS:
             self.last_bot_tab = key
         for k, page in self.pages.items():
@@ -746,6 +748,7 @@ class App(tk.Tk):
             pass
 
     def make_dialog(self, title):
+        widgets_b.ComboB.close_all()              # popup dropdown tidak boleh tertinggal di bawah/atas dialog
         dlg = tk.Toplevel(self)
         dlg.title(title)
         about_dev.set_icon(dlg)
@@ -1234,7 +1237,13 @@ class App(tk.Tk):
         self.start()
 
     def start(self):
-        if not self.need_worker() or self.running:
+        if not self.need_worker():
+            return
+        if self.running:                                  # jalur JMS dipegang bot lain: beri tahu, jangan diam saja
+            messagebox.showinfo(t("process_title"), t("m4a_busy_other") if self.full_auto_running() else t("lane_busy_reg"))
+            return
+        if self.print_state.get("busy"):
+            messagebox.showinfo(t("process_title"), t("lane_busy_print"))
             return
         if not self.items:
             self.do_validate()

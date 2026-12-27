@@ -137,6 +137,38 @@ class ComboB(tk.Canvas):
     textvariable, dan event <<ComboboxSelected>>."""
 
     MAX_ROWS = 7                  # baris yang terlihat sekaligus; sisanya digulir (seperti dropdown di web JMS)
+    _OPEN = []                    # dropdown yang popup-nya sedang terbuka (semua jendela aplikasi)
+    _hooked = False
+
+    @classmethod
+    def close_all(cls):
+        """Tutup semua popup dropdown yang terbuka (dipanggil saat pindah menu atau membuka dialog)."""
+        for c in list(cls._OPEN):
+            try:
+                c._close()
+            except Exception:
+                pass
+        cls._OPEN.clear()
+
+    @staticmethod
+    def _press_anywhere(e):
+        """Klik di mana pun di aplikasi, di luar popup dan di luar kotak dropdown itu sendiri, menutup popup."""
+        if not ComboB._OPEN:
+            return
+        w = e.widget
+        for c in list(ComboB._OPEN):
+            try:
+                if w is c:
+                    continue                      # klik pada kotak dropdown sendiri ditangani _toggle
+                pop = c._pop
+                inside = pop is not None and hasattr(w, "winfo_toplevel") and w.winfo_toplevel() is pop
+                if not inside:
+                    c._close()
+            except Exception:
+                try:
+                    c._close()
+                except Exception:
+                    pass
 
     def __init__(self, parent, pal, font, values=(), width=16, textvariable=None, bg=None, favs=None):
         self.p = pal
@@ -205,12 +237,47 @@ class ComboB(tk.Canvas):
             self._open()
 
     def _close(self):
+        wid = getattr(self, "_wid", None)
+        if wid is not None:
+            try:
+                self.after_cancel(wid)
+            except Exception:
+                pass
+            self._wid = None
         if self._pop is not None:
             try:
                 self._pop.destroy()
             except Exception:
                 pass
         self._pop = None
+        try:
+            ComboB._OPEN.remove(self)
+        except ValueError:
+            pass
+
+    def destroy(self):
+        self._close()
+        super().destroy()
+
+    def _watch(self):
+        """Pengawas ringan selama popup terbuka: tutup bila kotak dropdown tidak lagi tampil (pindah menu/tab),
+        jendela diperkecil, atau jendela utama dipindah."""
+        self._wid = None
+        if self._pop is None:
+            return
+        try:
+            top = self.winfo_toplevel()
+            gone = (not self.winfo_ismapped()) or top.state() == "iconic" \
+                or (top.winfo_rootx(), top.winfo_rooty()) != self._pos0
+        except Exception:
+            gone = True
+        if gone:
+            self._close()
+            return
+        try:
+            self._wid = self.after(250, self._watch)
+        except Exception:
+            self._close()
 
     # ---- urutan tampilan: favorit (urutan klik) di atas, lalu sisanya sesuai urutan asli
     def _order(self):
@@ -287,8 +354,21 @@ class ComboB(tk.Canvas):
     def _open(self):
         if not self._values:
             return
+        ComboB.close_all()                      # hanya satu popup dropdown terbuka pada satu waktu
         pop = tk.Toplevel(self)
         self._pop = pop
+        ComboB._OPEN.append(self)
+        if not ComboB._hooked:
+            try:
+                self.bind_all("<ButtonPress>", ComboB._press_anywhere, add="+")
+                ComboB._hooked = True
+            except Exception:
+                pass
+        try:
+            top = self.winfo_toplevel()
+            self._pos0 = (top.winfo_rootx(), top.winfo_rooty())
+        except Exception:
+            self._pos0 = (0, 0)
         pop.overrideredirect(True)
         pop.attributes("-topmost", True)
         edge = tk.Frame(pop, bg=self.p["border"], padx=1, pady=1)
@@ -339,6 +419,7 @@ class ComboB(tk.Canvas):
         pop.bind("<MouseWheel>", self._wheel)
         self._cv.bind("<MouseWheel>", self._wheel)
         pop.focus_force()
+        self._wid = self.after(250, self._watch)
 
     def _lost_focus(self):
         try:

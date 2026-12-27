@@ -8,6 +8,7 @@ fotonya tidak diunduh. Keputusan layak/tidak layak persis sama dengan yang dipak
 import time
 
 import core
+import jmstoast
 import i18n
 import m4_run as RUN
 
@@ -70,8 +71,11 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
             res["stopped"] = "stop"
             break
         h = db.get(it["awb"])
-        if h and h[0] == core.BERHASIL:
-            it["state"], it["note"] = RUN.BERHASIL, RUN.NOTE_DONE
+        if h and core.is_done(h[0]):
+            if h[0] == core.SUDAH_JMS:
+                it["state"], it["note"] = RUN.SUDAH_JMS, RUN.NOTE_JMS_DONE
+            else:
+                it["state"], it["note"] = RUN.BERHASIL, RUN.NOTE_DONE
             RUN.save_row(db, it)
             res["skipped"] += 1
             if on_update:
@@ -102,10 +106,23 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
             it["elig"] = True
             res["layak"] += 1
         else:
-            it["state"], it["note"] = RUN.TIDAK_BISA, note
-            RUN.save_row(db, it)
-            db.set(it["awb"], it["urut"], it["reason"] or "", core.TIDAK_BISA, note)
-            res["tidak"] += 1
+            kind = jmstoast.classify(note)
+            if kind == jmstoast.SUDAH_REGIS:             # sudah terdaftar di JMS: selesai, jangan didaftarkan lagi
+                it["state"], it["note"] = RUN.SUDAH_JMS, jmstoast.note_for(kind, note)
+                RUN.save_row(db, it)
+                db.set(it["awb"], it["urut"], it["reason"] or "", core.SUDAH_JMS, it["note"])
+                res["sudah"] = res.get("sudah", 0) + 1
+            elif kind == jmstoast.NO_SCAN:               # belum ada scan paket bermasalah: tunggu, cek ulang berkala
+                RUN.wait_add(db, it, back_state=RUN.FOTO_HILANG)
+                it["state"], it["note"] = RUN.MENUNGGU, RUN.wait_note(db, it["awb"])
+                RUN.save_row(db, it)
+                db.set(it["awb"], it["urut"], it["reason"] or "", core.MENUNGGU_SCAN, it["note"])
+                res["menunggu"] = res.get("menunggu", 0) + 1
+            else:
+                it["state"], it["note"] = RUN.TIDAK_BISA, (jmstoast.note_for(kind, note) if kind else note)
+                RUN.save_row(db, it)
+                db.set(it["awb"], it["urut"], it["reason"] or "", core.TIDAK_BISA, it["note"])
+                res["tidak"] += 1
         if on_update:
             on_update(it)
         if on_progress:

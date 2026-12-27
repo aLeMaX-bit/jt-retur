@@ -1388,5 +1388,19 @@ check("Alur WhatsApp: popup JMS saat cek -> berhenti dengan peringatan, tidak ad
 CTL.JMS.search_awb, wa_pod.run_job, pv.analyse_file = _real_search, _real_run_job, _real_an
 check("WhatsApp: daftar dari WhatsApp diberi nama bertanggal", _L5.default_name(_L5.SRC_WA).startswith("WhatsApp "))
 
+# ------------------------------------------------------------------ v0.21.0: urutan cetak Print Resi
+import printbot as _PB
+_rows = [dict(resi="JY0000000001", raw="a", valid=True, dup=False), dict(resi="JY0000000002", raw="b", valid=True, dup=False),
+         dict(resi="JY0000000001", raw="c", valid=True, dup=True), dict(resi="XX", raw="d", valid=False, dup=False, why="salah"),
+         dict(resi="JY0000000003", raw="e", valid=True, dup=False)]
+_plan = _PB.build_plan(_rows, printed=("JY0000000002",))
+_fw = _PB.print_order([x for x in _plan if x["status"] == _PB.PR_TODO], False)
+_rv = _PB.print_order([x for x in _plan if x["status"] == _PB.PR_TODO], True)
+check("Urutan Asli: urutan Excel dipertahankan", [x["urut"] for x in _fw] == [1, 5])
+check("Balik Urutan: hanya urutan kerja dibalik, nomor urut Excel tetap", [x["urut"] for x in _rv] == [5, 1] and [x["resi"] for x in _rv] == ["JY0000000003", "JY0000000001"])
+check("Balik Urutan: resi ganda tetap 'Resi ganda' (resi teratas yang dipakai), salah baca & sudah tercetak tidak ikut",
+      [x["status"] for x in _plan] == [_PB.PR_TODO, _PB.PR_OK, _PB.PR_DUP, _PB.PR_BAD, _PB.PR_TODO] and _plan[2]["note"] == "Resi ganda di Excel")
+check("Balik Urutan: daftar asli tidak berubah (salinan baru)", [x["urut"] for x in _plan] == [1, 2, 3, 4, 5])
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)

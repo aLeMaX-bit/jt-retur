@@ -21,6 +21,11 @@ def _make(title, parent):
     app = APP
     parent = parent or app
     pal, fam = app.pal(), app.font_family
+    try:
+        import widgets_b
+        widgets_b.ComboB.close_all()
+    except Exception:
+        pass
     dlg = tk.Toplevel(parent)
     try:
         about_dev.set_icon(dlg)

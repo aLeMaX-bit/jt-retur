@@ -31,8 +31,13 @@ BERHASIL = "BERHASIL"
 FOTO_HILANG = "FOTO_HILANG"
 TIDAK_BISA = "TIDAK_BISA"      # JMS: informasi paket tidak muncul
 CEK_JMS = "CEK_JMS"            # hasil tidak jelas atau galat: periksa manual di JMS, jangan diulang sendiri
-STATES = (BARU, SIAP, PERIKSA, ALASAN, BERHASIL, FOTO_HILANG, TIDAK_BISA, CEK_JMS)
+SUDAH_JMS = "SUDAH_JMS"        # JMS: resi sudah terdaftar retur (toast 999006084) -> selesai, bukan hasil bot ini
+MENUNGGU = "MENUNGGU_SCAN"     # JMS: belum ada scan paket bermasalah (999006093) -> dicek ulang berkala
+STATES = (BARU, SIAP, PERIKSA, ALASAN, BERHASIL, FOTO_HILANG, TIDAK_BISA, CEK_JMS, SUDAH_JMS, MENUNGGU)
 TERMINAL_FAIL = (TIDAK_BISA, CEK_JMS)
+DONE_STATES = (BERHASIL, SUDAH_JMS)   # selesai: tidak boleh didaftarkan lagi
+WAIT_EVERY_MIN = 15            # menit antar cek ulang resi yang menunggu scan bermasalah
+WAIT_LIMIT_H = 12              # jam; lewat ini jadi CEK_JMS (periksa manual)
 RUNNABLE = (SIAP, ALASAN)      # yang boleh didaftarkan
 
 # aturan 19 Des 2026: "Tidak bisa dihubungi otomatis" tetap MATI sampai ada bukti 299 foto tanpa salah
@@ -42,10 +47,11 @@ DD_TIDAK = reasons.DD_TIDAK_DIHUBUNGI
 
 # status tabel pusat `awb` untuk hasil akhir dari menu ini
 AWB_STATUS = {BERHASIL: core.BERHASIL, TIDAK_BISA: core.TIDAK_BISA, FOTO_HILANG: core.FOTO_HILANG,
-              CEK_JMS: core.PERIKSA}
+              CEK_JMS: core.PERIKSA, SUDAH_JMS: core.SUDAH_JMS, MENUNGGU: core.MENUNGGU_SCAN}
 
 NOTE_NO_PHOTO = "Foto AWB .jpg/.jpeg tidak ditemukan"
 NOTE_DONE = "Sudah berhasil sebelumnya"
+NOTE_JMS_DONE = "Sudah terdaftar di JMS"
 
 COLS = ("awb", "urut", "photo", "state", "decision", "evidence", "detail", "secs", "size", "mtime", "ver",
         "reason", "by_admin", "agree", "note", "updated")
@@ -126,6 +132,88 @@ def delete_rows(db, resis):
         db.c.commit()
 
 
+# ------------------------------------------------------------------ resi menunggu scan bermasalah
+def ensure_wait_table(db):
+    if getattr(db, "_m4_tunggu_ok", False):
+        return
+    with db.lock:
+        db.c.execute("""CREATE TABLE IF NOT EXISTS m4_tunggu(
+            awb TEXT PRIMARY KEY, first_seen TEXT, next_check TEXT, tries INTEGER, back_state TEXT, note TEXT)""")
+        db.c.commit()
+    try:
+        db._m4_tunggu_ok = True
+    except AttributeError:
+        pass
+
+
+def _fmt(t):
+    return t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _parse(s):
+    return dt.datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
+
+
+def wait_add(db, it, back_state, now_dt=None):
+    """Catat resi yang menunggu scan bermasalah. first_seen tetap dari catatan pertama (batas 12 jam dihitung dari sana);
+    next_check = sekarang + 15 menit. back_state = keadaan yang dipulihkan saat dicek ulang (mis. FOTO_HILANG atau SIAP)."""
+    ensure_wait_table(db)
+    n = now_dt or dt.datetime.now()
+    with db.lock:
+        old = db.c.execute("SELECT first_seen, tries, back_state FROM m4_tunggu WHERE awb=?", (it["awb"],)).fetchone()
+        first = old[0] if old else _fmt(n)
+        tries = (old[1] if old else 0) + 1
+        back = old[2] if old and old[2] else back_state
+        if back in (MENUNGGU, None, ""):
+            back = FOTO_HILANG
+        db.c.execute("INSERT OR REPLACE INTO m4_tunggu(awb,first_seen,next_check,tries,back_state,note) VALUES(?,?,?,?,?,?)",
+                     (it["awb"], first, _fmt(n + dt.timedelta(minutes=WAIT_EVERY_MIN)), tries, back, ""))
+        db.c.commit()
+
+
+def wait_note(db, awb):
+    ensure_wait_table(db)
+    with db.lock:
+        r = db.c.execute("SELECT first_seen FROM m4_tunggu WHERE awb=?", (awb,)).fetchone()
+    return i18n.t("m4a_wait_note", WAIT_EVERY_MIN, WAIT_LIMIT_H, (r[0] if r else now())[11:16])
+
+
+def wait_remove(db, awb):
+    ensure_wait_table(db)
+    with db.lock:
+        db.c.execute("DELETE FROM m4_tunggu WHERE awb=?", (awb,))
+        db.c.commit()
+
+
+def wait_has(db, awb):
+    ensure_wait_table(db)
+    with db.lock:
+        return db.c.execute("SELECT 1 FROM m4_tunggu WHERE awb=?", (awb,)).fetchone() is not None
+
+
+def wait_count(db):
+    ensure_wait_table(db)
+    with db.lock:
+        return db.c.execute("SELECT COUNT(*) FROM m4_tunggu").fetchone()[0]
+
+
+def wait_due(db, now_dt=None):
+    """Resi yang waktunya dicek ulang: [(awb, back_state, expired)]. expired = sudah lewat batas 12 jam sejak pertama."""
+    ensure_wait_table(db)
+    n = now_dt or dt.datetime.now()
+    out = []
+    with db.lock:
+        rows = db.c.execute("SELECT awb, first_seen, next_check, back_state FROM m4_tunggu").fetchall()
+    for awb, first, nxt, back in rows:
+        try:
+            expired = n - _parse(first) >= dt.timedelta(hours=WAIT_LIMIT_H)
+            if expired or _parse(nxt) <= n:
+                out.append((awb, back or FOTO_HILANG, expired))
+        except Exception:
+            out.append((awb, back or FOTO_HILANG, True))
+    return out
+
+
 # ------------------------------------------------------------------ keputusan
 def decide(decision):
     """Keputusan bot -> (keadaan, alasan_dropdown_otomatis). TIDAK dan PERIKSA menunggu admin (kecuali AUTO_TIDAK)."""
@@ -179,13 +267,18 @@ def plan(db, resis, folder, touch_awb=True):
             for n, resi in enumerate(resis, 1):
                 p = prev.get(resi)
                 h = db.get(resi)
-                done = bool(h and h[0] == core.BERHASIL)
+                done = bool(h and core.is_done(h[0]))
+                done_state = SUDAH_JMS if (h and h[0] == core.SUDAH_JMS) else BERHASIL
                 photo = core.find_photo(folder, resi) if folder_ok else None
                 if done:
                     it = dict(p) if p else _blank(resi, n)
-                    it["state"] = BERHASIL
-                    if not (p and p["state"] == BERHASIL and p["note"]):
-                        it["note"] = NOTE_DONE
+                    it["state"] = done_state
+                    if not (p and p["state"] == done_state and p["note"]):
+                        it["note"] = NOTE_DONE if done_state == BERHASIL else NOTE_JMS_DONE
+                    if photo:
+                        it["photo"] = photo
+                elif p and p["state"] == MENUNGGU and wait_has(db, resi):
+                    it = dict(p)                                          # menunggu scan bermasalah: keadaan dijaga
                     if photo:
                         it["photo"] = photo
                 elif not photo:
@@ -398,8 +491,9 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
         if it["state"] not in RUNNABLE or not it["reason"]:
             continue
         h = db.get(it["awb"])
-        if h and h[0] == core.BERHASIL:                  # menu lain sudah berhasil: jangan daftar ganda
-            it["state"], it["note"] = BERHASIL, "Sudah berhasil sebelumnya, dilewati"
+        if h and core.is_done(h[0]):                     # menu lain sudah berhasil / sudah terdaftar di JMS: jangan daftar ganda
+            it["state"] = SUDAH_JMS if h[0] == core.SUDAH_JMS else BERHASIL
+            it["note"] = "Sudah berhasil sebelumnya, dilewati" if it["state"] == BERHASIL else NOTE_JMS_DONE + ", dilewati"
             save_row(db, it)
             res["skipped"] += 1
             if on_update:
@@ -441,6 +535,13 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
         if st == core.BERHASIL:
             finish(it, BERHASIL, note or "", core.BERHASIL)
             res["ok"] += 1
+        elif st == core.SUDAH_JMS:                       # JMS: sudah terdaftar (bukan oleh bot ini): selesai
+            finish(it, SUDAH_JMS, note, core.SUDAH_JMS)
+            res["sudah"] = res.get("sudah", 0) + 1
+        elif st == core.MENUNGGU_SCAN:                   # belum ada scan paket bermasalah: tunggu, cek ulang berkala
+            wait_add(db, it, back_state=it["state"])
+            finish(it, MENUNGGU, wait_note(db, it["awb"]), core.MENUNGGU_SCAN)
+            res["menunggu"] = res.get("menunggu", 0) + 1
         elif st == core.TIDAK_BISA:
             finish(it, TIDAK_BISA, note, core.TIDAK_BISA)
             res["tidak_bisa"] += 1
@@ -475,7 +576,8 @@ def export_xlsx(items, db, out_dir, name=""):
     ws.append(["Keadaan", "Jumlah"])
     labels = {BARU: "Belum dianalisis", SIAP: "Siap didaftarkan (TOLAK)", PERIKSA: "Menunggu admin (Daftar Periksa)",
               ALASAN: "Alasan dipilih admin, siap didaftarkan", BERHASIL: "BERHASIL", FOTO_HILANG: "FOTO TIDAK DITEMUKAN",
-              TIDAK_BISA: "TIDAK DAPAT REGISTRASI RETUR", CEK_JMS: "PERLU PEMERIKSAAN di JMS"}
+              TIDAK_BISA: "TIDAK DAPAT REGISTRASI RETUR", CEK_JMS: "PERLU PEMERIKSAAN di JMS",
+              SUDAH_JMS: "SUDAH TERDAFTAR DI JMS", MENUNGGU: "MENUNGGU SCAN BERMASALAH"}
     for st in STATES:
         ws.append([labels[st], S[st]])
     ws.append(["Total resi", S["total"]])

@@ -30,7 +30,7 @@ CCOL_KEYS = ("m4r_col_no", "m4r_col_resi", "m4r_col_dec", "m4r_ck_col_sug", "m4r
 CCOL_W = (40, 112, 112, 200, 170, 200)
 CSTRETCH = {"pick": 140, "why": 130}
 RFILTERS = (("m4r_f_all", None),
-            ("m4r_f_todo", (RUN.BARU, RUN.SIAP, RUN.PERIKSA, RUN.ALASAN)),
+            ("m4r_f_todo", (RUN.BARU, RUN.SIAP, RUN.PERIKSA, RUN.ALASAN, RUN.MENUNGGU)),
             ("m4r_f_wait", (RUN.PERIKSA, RUN.ALASAN)),
             ("m4r_f_fail", (RUN.FOTO_HILANG, RUN.TIDAK_BISA, RUN.CEK_JMS)),
             ("m4r_f_ok", (RUN.BERHASIL,)))
@@ -123,6 +123,8 @@ def tag_colors(pal):
             "st_" + RUN.CEK_JMS: c("#c2410c", "#fb923c"),
             "st_" + RUN.TIDAK_BISA: c("#dc2626", "#ff7b7b"),
             "st_" + RUN.FOTO_HILANG: c("#dc2626", "#ff7b7b"),
+            "st_" + RUN.SUDAH_JMS: c("#0f766e", "#5eead4"),
+            "st_" + RUN.MENUNGGU: c("#a16207", "#facc15"),
             "st_" + RUN.BARU: pal["sub"]}
 
 

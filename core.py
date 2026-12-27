@@ -25,6 +25,14 @@ ALASAN_ASING = "ALASAN TIDAK DIKENALI"
 FOTO_HILANG = "FOTO TIDAK DITEMUKAN"
 TIDAK_BISA = "TIDAK DAPAT REGISTRASI RETUR"
 RESI_BURUK = "RESI TIDAK VALID"
+SUDAH_JMS = "SUDAH TERDAFTAR DI JMS"          # JMS menolak karena resi sudah didaftarkan retur (bukan oleh bot ini)
+MENUNGGU_SCAN = "MENUNGGU SCAN BERMASALAH"    # JMS: belum ada scan paket bermasalah; dicek ulang berkala
+DONE = (BERHASIL, SUDAH_JMS)                   # keadaan selesai: tidak boleh didaftarkan lagi
+
+
+def is_done(status):
+    """Resi dengan status ini tidak boleh dikerjakan lagi (sudah berhasil, atau sudah terdaftar di JMS)."""
+    return status in DONE
 
 import reasons
 import resi as resi_std
@@ -148,8 +156,9 @@ def validate(rows, folder, db):
         photo = find_photo(folder, r["awb"])
         prev = db.get(r["awb"])
         status, note = BELUM, ""
-        if prev and prev[0] == BERHASIL:
-            status, note = BERHASIL, "Sudah berhasil sebelumnya, dilewati"
+        if prev and prev[0] in DONE:
+            status = prev[0]
+            note = "Sudah berhasil sebelumnya, dilewati" if status == BERHASIL else "Sudah terdaftar di JMS, dilewati"
         elif r["dup"]:
             status, note = DUPLIKAT, "AWB ganda di Excel"
         elif not valid:
@@ -165,7 +174,7 @@ def validate(rows, folder, db):
             note = warn
         items.append({"urut": i, "awb": r["awb"], "reason": r["reason"], "dropdown": dd, "remark": remark,
                       "photo": photo, "status": status, "note": note})
-        if not r["dup"] and not (prev and prev[0] == BERHASIL):
+        if not r["dup"] and not (prev and prev[0] in DONE):
             same = bool(prev) and prev[0] == status and (prev[1] or "") == (note or "")
             db.set(r["awb"], i, r["reason"], status, note, touch=not same)
     return items
@@ -228,7 +237,8 @@ def export_report(db, out_dir, dates=None, awbs=None, hide_belum=False):
     cnt = lambda *st: sum(1 for r in rows if r[3] in st)
     bermasalah = cnt(PERIKSA, ALASAN_KOSONG, ALASAN_ASING, FOTO_HILANG, TIDAK_BISA, RESI_BURUK)
     for line in [("Total AWB", len(rows)), ("Berhasil", cnt(BERHASIL)), ("Gagal", cnt(GAGAL)),
-                 ("Duplikat", cnt(DUPLIKAT)), ("Bermasalah", bermasalah), ("Belum diproses", cnt(BELUM))]:
+                 ("Duplikat", cnt(DUPLIKAT)), ("Bermasalah", bermasalah), ("Belum diproses", cnt(BELUM)),
+                 ("Sudah terdaftar di JMS", cnt(SUDAH_JMS)), ("Menunggu scan bermasalah", cnt(MENUNGGU_SCAN))]:
         s.append(line)
     d = wb.create_sheet("Detail AWB")
     d.append(["No", "AWB", "Alasan Excel", "Status", "Keterangan", "Waktu proses"])

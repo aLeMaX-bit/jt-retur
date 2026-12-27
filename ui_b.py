@@ -112,10 +112,10 @@ def build_sidebar(app, parent, version, font_family):
     if logo is not None:
         app._side_logo = logo.subsample(2)
         lb = tk.Label(head, image=app._side_logo, bg=SIDE_BG, cursor="hand2")
-        lb.pack(anchor="w")
+        lb.pack(anchor="center")          # logo dan judul dipusatkan (kiri-kanan seimbang)
         lb.bind("<Button-1>", lambda e: app.about_dialog())
-    tk.Label(head, text=core.APP_NAME, bg=SIDE_BG, fg="#ffffff", font=(font_family, 16, "bold")).pack(anchor="w", pady=(6, 0))
-    tk.Label(head, text="J&T by aLeMaX", bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="w")
+    tk.Label(head, text=core.APP_NAME, bg=SIDE_BG, fg="#ffffff", font=(font_family, 16, "bold")).pack(anchor="center", pady=(6, 0))
+    tk.Label(head, text="J&T by aLeMaX", bg=SIDE_BG, fg="#6b7280", font=(font_family, 9)).pack(anchor="center")
     btns = tk.Frame(side, bg=SIDE_BG)
     btns.pack(fill="x", padx=12, pady=(6, 0))
     foot = tk.Frame(side, bg=SIDE_BG)

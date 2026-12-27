@@ -76,6 +76,12 @@ class PrintTab:
         self.cb.bind("<<ComboboxSelected>>", self.on_pace)
         self.cb.pack(side="right")
         ttk.Label(info, text=t("pod_pace")).pack(side="right", padx=(0, 6))
+        self.cb_order = widgets_b.ComboB(info, self.app.pal("print"), (self.app.font_family, 10),
+                                         [t("prt_order_orig"), t("prt_order_rev")], width=16, bg=self.app.pal("print")["bg"])
+        self.cb_order.current(1 if self.st.get("reverse") else 0)
+        self.cb_order.bind("<<ComboboxSelected>>", self.on_order)
+        self.cb_order.pack(side="right", padx=(0, 12))
+        ttk.Label(info, text=t("prt_order")).pack(side="right", padx=(0, 6))
         self.app.float_toggle(info, "print", "jms")
         pbox, self.lbl_path = ui_b.path_box(info, self.app.pal("print"), self.app.font_family)
         pbox.pack(side="left", fill="x", expand=True, padx=(0, 10))
@@ -114,6 +120,11 @@ class PrintTab:
             self.st["jeda"] = PACES[i][1]
             self.app.save_cfg()
 
+    def on_order(self, _e=None):
+        """Urutan Asli / Balik Urutan. Tidak disimpan ke pengaturan: tiap aplikasi dibuka kembali ke Urutan Asli."""
+        self.st["reverse"] = (self.cb_order.current() == 1)
+        self.refresh_table()
+
     def log(self, msg):
         self.st["last"] = msg
 
@@ -132,7 +143,7 @@ class PrintTab:
 
     def refresh_table(self):
         self.tv.delete(*self.tv.get_children())
-        for it in self.st["items"]:
+        for it in PB.print_order(self.st["items"], self.st.get("reverse", False)):   # tabel = urutan cetak sebenarnya
             self.tv.insert("", "end", iid="r%d" % it["urut"], values=(it["urut"], it["resi"], it["status"], it["note"]))
         self.refresh_summary()
 
@@ -257,8 +268,9 @@ class PrintTab:
         self.start(False, retry=True)
 
     def start(self, test, retry=False):
-        if self.app.full_auto_running():
-            messagebox.showinfo("Print Resi", t("m4a_busy_other"))
+        # Full Otomatis TIDAK menghalangi Print Resi: saat menganggur ia mengalah dan Print dikerjakan di Chrome JMS yang sama.
+        if self.app.running and not self.app.full_auto_running():
+            messagebox.showinfo("Print Resi", t("lane_busy_reg"))     # Registrasi Retur lama memegang jalur JMS
             return
         if self.running():
             messagebox.showinfo("Print Resi", t("pod_running"))
@@ -277,6 +289,7 @@ class PrintTab:
         if not todo:
             messagebox.showinfo("Print Resi", t("pod_nothing"))
             return
+        todo = PB.print_order(todo, self.st.get("reverse", False))      # sesudah validasi: hanya urutan kerja yang dibalik
         if test:
             todo = todo[:3]
         uitools.front(self.app)

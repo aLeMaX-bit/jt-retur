@@ -38,13 +38,15 @@ from i18n import t
 PUMP_MS = 250
 JMS_BATCH = 5
 RETRY_WAIT = 60.0              # detik, menunggu sebelum mencoba lagi (WhatsApp/JMS belum siap)
-STANDBY_EVERY = 15.0           # detik antar pembacaan pesan baru
-DL_BATCH_MIN = 5               # unduh dimulai bila sudah ada sekian resi layak...
-DL_MAX_WAIT = 90.0             # ...atau sudah menunggu selama ini
+STANDBY_EVERY = 5.0            # detik antar pembacaan pesan baru
+DL_BATCH_MIN = 2               # unduh dimulai bila sudah ada sekian resi layak...
+DL_MAX_WAIT = 20.0             # ...atau sudah menunggu selama ini
 MAX_ERR = 3                    # galat berturut-turut saat mendaftar sebelum semuanya berhenti
 FATAL_TXT = "demi keamanan"
 
-TERMINAL = (RUN.BERHASIL, RUN.TIDAK_BISA, RUN.CEK_JMS, RUN.PERIKSA)
+TERMINAL = (RUN.BERHASIL, RUN.TIDAK_BISA, RUN.CEK_JMS, RUN.PERIKSA, RUN.SUDAH_JMS, RUN.MENUNGGU)
+DIAG_REUSE = 60.0              # detik: hasil periksa halaman yang baik dipakai ulang bila batch sebelumnya bersih
+WAIT_POLL = 30.0               # detik antar pemeriksaan resi yang menunggu scan bermasalah
 
 
 class WaPort:
@@ -124,6 +126,8 @@ class AutoCtl:
         self.last_say = 0.0
         self.refresh_due = False
         self.last_refresh = 0.0
+        self.last_wait = 0.0
+        self.cur_scanner = None
         self.on_list_changed = None
         self.on_found = None
         self._pumping = False
@@ -297,6 +301,7 @@ class AutoCtl:
         if scanner is None:
             scanner = port.scanner(self.rng)
             scanner.start()
+        self.cur_scanner = scanner
         scanner.step()
         new = scanner.take_new()
         if new:
@@ -321,8 +326,12 @@ class AutoCtl:
             self.q.put(("scan_end", scanner.reason, scanner.complete))
             self.wa_phase = "standby" if self.standby else "drain"
         else:
-            self.q.put(("wa_text", t("m4a_scanning", len(scanner.seen.m),
-                                     scanner.seen.oldest().strftime("%d-%m %H:%M") if scanner.seen.oldest() else "-")))
+            rec = scanner.recovering() if hasattr(scanner, "recovering") else None
+            old = scanner.seen.oldest().strftime("%d-%m %H:%M") if scanner.seen.oldest() else "-"
+            if rec:
+                self.q.put(("wa_text", t("m4a_scan_recover", old, rec[0], rec[1])))
+            else:
+                self.q.put(("wa_text", t("m4a_scanning", len(scanner.seen.m), old)))
         return scanner
 
     def _standby_round(self, port, watcher, rid):
@@ -403,16 +412,24 @@ class AutoCtl:
         a = self.app
         if rid != self.run_id:
             return                                  # pekerjaan basi (sudah dibatalkan / dimulai ulang)
+        yielded = False
+        self.q.put(("jms_text", ""))
         try:
             auto = ctl_automation(self.ctl)
             env = CTL._Env(a.worker, lambda m: self.q.put(("log", m)))
             tr = t
             reg_err = 0
+            diag, diag_t = None, 0.0
             idle_t = time.time()
             while not self.stopped(rid):
                 self._pause_wait(rid)
                 kind, batch = self._next_batch()
                 if not batch:
+                    if self._others_waiting():       # menu lain (mis. Print Resi) menunggu giliran: mengalah, antre di belakang
+                        yielded = True
+                        self.q.put(("jms_text", t("m4a_yield")))
+                        a.worker.submit(lambda: self._jms_main(rid))
+                        return
                     if time.time() - idle_t > 20:
                         idle_t = time.time()
                         try:
@@ -424,10 +441,19 @@ class AutoCtl:
                 idle_t = time.time()
                 need = CTL.PREFLIGHT if kind == "reg" else CTL.PREFLIGHT_CHECK
                 try:
-                    d = a.worker.diagnose()
+                    if diag is not None and time.time() - diag_t < DIAG_REUSE:
+                        d = diag                     # batch sebelumnya bersih: halaman sama, tidak perlu diperiksa ulang
+                    else:
+                        d = a.worker.diagnose()
                     bad = [k for k in need if d.get(k) != "TERDETEKSI"]
+                    if bad and d is diag:            # hasil lama tidak memenuhi: periksa ulang sungguhan
+                        d = a.worker.diagnose()
+                        bad = [k for k in need if d.get(k) != "TERDETEKSI"]
+                    if not bad and d is not diag:
+                        diag, diag_t = d, time.time()
                 except Exception as e:
                     bad = [self._first(e)]
+                    diag = None
                 if bad:                              # bukan halaman Registrasi Retur / belum login: tunggu, jangan menebak
                     self._back(kind, batch)
                     self.q.put(("jms_text", t("m4a_jms_wait", ", ".join(bad), int(self.retry_wait))))
@@ -446,6 +472,8 @@ class AutoCtl:
                         self._count_error(batch)
                 self.q.put(("batch", kind, batch, res))
                 stopped = res.get("stopped", "")
+                if stopped:
+                    diag = None                      # ada gangguan: periksa halaman lagi sebelum batch berikutnya
                 if kind == "reg":
                     reg_err = reg_err + 1 if stopped == "error" else (0 if res.get("ok") or res.get("tidak_bisa") else reg_err)
                 if stopped == "cek":
@@ -465,8 +493,17 @@ class AutoCtl:
             CTL.log_error(e, "Full Otomatis (JMS)")
             self.q.put(("fatal", "%s: %s" % (type(e).__name__, str(e)[:200])))
         finally:
-            self.jms_alive = False
-            self.q.put(("jms_end",))
+            if not yielded:                          # mengalah = pekerjaan ini disambung lagi nanti, belum selesai
+                self.jms_alive = False
+                self.q.put(("jms_end",))
+
+    def _others_waiting(self):
+        """Ada pekerjaan lain menunggu di antrean Chrome JMS? (dipanggil hanya saat Full Otomatis menganggur)"""
+        try:
+            q = self.app.worker.q
+            return not q.empty()
+        except Exception:
+            return False
 
     def _next_batch(self):
         """Pendaftaran didahulukan (menyelesaikan pekerjaan), baru cek (memberi bahan unduhan)."""
@@ -543,7 +580,15 @@ class AutoCtl:
         elif kind == "jms_text":
             self.jms_text = msg[1]
         elif kind == "scan_end":
-            self.ctl.say(t("m4a_scan_end", self.found) + ("" if msg[2] else " " + t("m4w_incomplete")))
+            old = ""
+            try:
+                sc = self.cur_scanner
+                o = sc.seen.oldest() if sc is not None else None
+                old = o.strftime("%d-%m %H:%M") if o else ""
+            except Exception:
+                pass
+            tail = "" if msg[2] else " " + (t("m4a_scan_stalled", old) if (msg[1] == W.TOP and old) else t("m4w_incomplete"))
+            self.ctl.say(t("m4a_scan_end", self.found) + tail)
         elif kind == "fatal":
             if not self.fatal:
                 self.fatal = msg[1]
@@ -566,7 +611,7 @@ class AutoCtl:
             self.known.add(r)
             self.found += 1
             h = db.get(r)
-            if h and h[0] == core.BERHASIL:
+            if h and core.is_done(h[0]):
                 self.skip_done += 1
                 continue
             fresh.append(r)
@@ -649,6 +694,11 @@ class AutoCtl:
         stop = res.get("stopped") == "stop"
         for it in batch:
             self.queued.discard(it["awb"])
+            if it["state"] != RUN.MENUNGGU:
+                try:
+                    RUN.wait_remove(self.app.db, it["awb"])      # sudah punya hasil lain: tidak perlu dicek ulang
+                except Exception:
+                    pass
             if it["state"] in TERMINAL:
                 self._retire(it)
             elif kind == "chk" and it["state"] == RUN.FOTO_HILANG and it.get("elig"):
@@ -657,6 +707,40 @@ class AutoCtl:
                 self._route(it)                     # belum terjawab: antre lagi
         if batch:
             self.ctl.notify("item", batch[-1])
+
+    def _recheck_waiting(self):
+        """Resi MENUNGGU SCAN BERMASALAH yang waktunya dicek ulang kembali ke antrean (hanya 'Cari' diulang, tidak pernah
+        'Simpan'); yang menunggu lebih dari batas jam menjadi PERLU DIPERIKSA MANUAL."""
+        db = self.app.db
+        for awb, back, expired in RUN.wait_due(db):
+            if awb in self.inflight or awb in self.queued:
+                continue
+            it = self.by.get(awb)
+            if it is None:
+                it = RUN.load_rows(db, [awb]).get(awb)
+                if it is None:
+                    RUN.wait_remove(db, awb)
+                    continue
+                self.by[awb] = it
+            if it["state"] != RUN.MENUNGGU:
+                RUN.wait_remove(db, awb)             # keadaan sudah berubah (mis. diproses menu lain)
+                continue
+            if it not in self.sess:
+                self.sess.append(it)
+            if expired:
+                it["state"], it["note"] = RUN.CEK_JMS, t("m4a_wait_expired", RUN.WAIT_LIMIT_H)
+                RUN.save_row(db, it)
+                db.set(awb, it["urut"], it["reason"] or "", core.PERIKSA, it["note"])
+                RUN.wait_remove(db, awb)
+                self.ctl.notify("item", it)
+                continue
+            it["state"], it["note"] = back, ""
+            if back == RUN.FOTO_HILANG:
+                it["elig"] = False
+            RUN.save_row(db, it)
+            self.inflight.add(awb)
+            self._route(it)
+            self.ctl.notify("item", it)
 
     def _on_dl(self, awb, status, note):
         import wa_pod
@@ -679,7 +763,7 @@ class AutoCtl:
 
     # ------------------------------------------------------------------ status dan akhir
     def counts(self):
-        c = dict(ok=0, tidak=0, periksa=0, cek=0, foto=0, kerja=len(self.inflight))
+        c = dict(ok=0, tidak=0, periksa=0, cek=0, foto=0, sudah=0, tunggu=0, kerja=len(self.inflight))
         for it in self.sess:
             s = it["state"]
             if s == RUN.BERHASIL:
@@ -690,6 +774,10 @@ class AutoCtl:
                 c["periksa"] += 1
             elif s == RUN.CEK_JMS:
                 c["cek"] += 1
+            elif s == RUN.SUDAH_JMS:
+                c["sudah"] += 1
+            elif s == RUN.MENUNGGU:
+                c["tunggu"] += 1
             elif s == RUN.FOTO_HILANG and it.get("dl_failed"):
                 c["foto"] += 1
         return c
@@ -697,7 +785,8 @@ class AutoCtl:
     def text(self):
         c = self.counts()
         base = t("m4a_status", self.found, c["ok"], c["kerja"], c["tidak"], c["periksa"] + c["cek"], c["foto"])
-        extra = " | ".join(x for x in (self.wa_text, self.jms_text) if x)
+        more = t("m4a_status_extra", c["sudah"], c["tunggu"]) if (c["sudah"] or c["tunggu"]) else ""
+        extra = " | ".join(x for x in (more, self.wa_text, self.jms_text) if x)
         return base + ((" | " + extra) if extra else "")
 
     def _tick(self):
@@ -713,6 +802,12 @@ class AutoCtl:
             self.ctl.notify("refresh")
         if not self.running:
             return
+        if now - self.last_wait >= WAIT_POLL:
+            self.last_wait = now
+            try:
+                self._recheck_waiting()
+            except Exception as e:
+                CTL.log_error(e, "Full Otomatis (cek ulang menunggu scan)")
         idle = (self.scan_done and self.wa_phase == "drain" and not self.inflight and self.q.empty()
                 and all(x.empty() for x in (self.chk_q, self.dl_q, self.an_q, self.reg_q)))
         if idle and not self.fatal and not self.ctl.stop_ev.is_set():

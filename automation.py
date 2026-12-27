@@ -7,6 +7,8 @@ import time
 import threading
 import queue
 import jmsurl
+import jmstoast
+import core
 import keepalive
 import subprocess
 from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
@@ -517,6 +519,13 @@ class Worker(PrintMixin, threading.Thread):
             self.clear_form()
             if not self.form_empty():
                 raise StopRun("Formulir tidak bisa dikosongkan, hentikan dan periksa manual.")
+            kind = jmstoast.classify(why)
+            if kind == jmstoast.SUDAH_REGIS:          # JMS sudah mencatat retur resi ini (bukan oleh bot ini): selesai
+                return core.SUDAH_JMS, jmstoast.note_for(kind, why), elapsed
+            if kind == jmstoast.NO_SCAN:              # belum ada scan paket bermasalah: tunggu, cek ulang berkala
+                return core.MENUNGGU_SCAN, jmstoast.note_for(kind, why), elapsed
+            if kind:                                  # sudah konfirmasi / TTD: tidak boleh retur
+                return TIDAK_BISA, jmstoast.note_for(kind, why), elapsed
             note = "Informasi paket tidak muncul" + (" (%s)" % why if why else "")
             return TIDAK_BISA, note, elapsed
 

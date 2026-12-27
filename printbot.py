@@ -67,6 +67,12 @@ def build_plan(rows, printed=()):
     return items
 
 
+def print_order(items, reverse=False):
+    """Urutan CETAK/tampil. Dipakai SESUDAH build_plan: validasi, resi ganda (resi teratas dipakai, yang lain 'Resi ganda')
+    dan nomor urut `urut` tetap menurut Excel; hanya urutan pengerjaan yang dibalik. Mengembalikan daftar baru."""
+    return list(reversed(items)) if reverse else list(items)
+
+
 def export_report(items, out_dir):
     from openpyxl import Workbook
     wb = Workbook()
