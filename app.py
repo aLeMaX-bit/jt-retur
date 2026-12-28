@@ -18,6 +18,7 @@ import ui_b
 import widgets_b
 from dlg_b import messagebox
 import core
+import registry
 import i18n
 import uitools
 import retry_ui
@@ -38,7 +39,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.22.1"
+VERSION = "v0.23.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -78,6 +79,7 @@ class App(tk.Tk):
         super().__init__()
         dlg_b.init(self)
         self.db = DB()
+        self.registry = registry.install(self.db)        # registry bersama; diam bila belum dikonfigurasi
         core.cleanup_diagnostics()
         self.cfg = self.load_cfg()
         self.excel = self.cfg.get("excel", "")
@@ -299,6 +301,7 @@ class App(tk.Tk):
         s.add_command(label=t("rs_menu"), command=lambda: ui_extra.reasons_dialog(self))
         s.add_command(label=t("rf_menu"), command=lambda: ui_resi.resi_dialog(self))
         s.add_command(label=t("jmsu_menu"), command=lambda: ui_extra.jms_url_dialog(self))
+        s.add_command(label=t("reg_menu"), command=lambda: ui_extra.registry_dialog(self))
         s.add_command(label=t("speed_menu"), command=self.speed_dialog)
         self.v_keep = tk.BooleanVar(value=self.keep_bg)
         s.add_checkbutton(label=t("keep_bg_menu"), variable=self.v_keep, command=self.toggle_keep)

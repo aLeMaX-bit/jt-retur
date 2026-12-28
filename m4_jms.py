@@ -9,6 +9,7 @@ import time
 
 import core
 import jmstoast
+import registry
 import i18n
 import m4_run as RUN
 
@@ -64,6 +65,7 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
     except Exception:
         pass
     total = len(items)
+    reg_seen: dict = {}
     for k, it in enumerate(items, 1):
         while pause.is_set() and not stop.is_set():
             time.sleep(0.2)
@@ -81,6 +83,23 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
             if on_update:
                 on_update(it)
             continue
+        rg = registry.ACTIVE
+        if rg is not None and rg.active():               # registry bersama: sudah didaftarkan komputer lain? (tanpa klaim)
+            if it["awb"] not in reg_seen:
+                grp = [x["awb"] for x in items[k - 1:] if x["awb"] not in reg_seen][:registry.CHUNK]
+                got = rg.check(grp, claim=False)
+                for a in grp:
+                    reg_seen[a] = got.get(a, "")
+            if reg_seen.get(it["awb"]) == "DONE":
+                it["state"], it["note"] = RUN.SUDAH_JMS, tr("reg_note_done")
+                RUN.save_row(db, it)
+                db.set(it["awb"], it["urut"], it["reason"] or "", core.SUDAH_JMS, it["note"], sync=False)
+                res["sudah"] = res.get("sudah", 0) + 1
+                if on_update:
+                    on_update(it)
+                if on_progress:
+                    on_progress(k, total)
+                continue
         try:
             online = env.online()
         except Exception:

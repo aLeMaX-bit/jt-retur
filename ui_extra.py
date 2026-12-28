@@ -6,7 +6,10 @@ from tkinter import ttk, filedialog
 import about_dev
 import core
 import jmsurl
+import queue as _queue
 import reasons
+import registry
+import threading
 import uitools
 import widgets_b
 from anim import AnimButton
@@ -498,5 +501,177 @@ def jms_url_dialog(app):
     AnimButton(bt, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right")
     AnimButton(bt, t("jmsu_save"), save, pal, "accent", font=(fam, 10), bg=pal["bg"]).pack(side="right", padx=(0, 8))
     AnimButton(bt, t("jmsu_default"), restore, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+    app.center(dlg)
+    return dlg
+
+
+# ---------------------------------------------------------------- Status Sinkronisasi (registry bersama)
+_REG_ERR = {"config": "reg_err_config", "kode": "reg_err_kode", "key": "reg_err_key", "net": "reg_err_net",
+            "auth": "reg_err_auth"}
+
+
+def reg_error_text(kind, extra=""):
+    k = _REG_ERR.get(kind)
+    return t(k) if k else t("reg_err_other", extra or kind)
+
+
+def registry_dialog(app):
+    reg = app.registry
+    pal, fam = app.pal(), app.font_family
+    dlg = app.make_dialog(t("reg_title"))
+    wrap = tk.Frame(dlg, bg=pal["bg"])
+    wrap.pack(fill="both", expand=True, padx=22, pady=18)
+    tk.Label(wrap, text=t("reg_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=620).pack(fill="x", pady=(0, 10))
+    msg = tk.Label(wrap, text="", bg=pal["bg"], fg=pal["sub"], font=(fam, 10), anchor="w", justify="left", wraplength=620)
+    q = _queue.Queue()
+
+    def say(text):
+        msg.config(text=text)
+
+    def poll():                                          # hasil utas latar diterima di utas Tk
+        try:
+            while True:
+                q.get_nowait()()
+        except _queue.Empty:
+            pass
+        try:
+            if dlg.winfo_exists():
+                dlg.after(200, poll)
+        except Exception:
+            pass
+
+    def bg(work, done):
+        def run():
+            try:
+                r = work()
+                q.put(lambda: done(r, None))
+            except Exception as e:                       # noqa: BLE001
+                q.put(lambda: done(None, e))
+        threading.Thread(target=run, daemon=True).start()
+
+    body = tk.Frame(wrap, bg=pal["bg"])
+    body.pack(fill="x")
+
+    def clear():
+        for w in body.winfo_children():
+            w.destroy()
+
+    def field(label, var, show=""):
+        tk.Label(body, text=label, bg=pal["bg"], fg=pal["fg"], font=(fam, 10, "bold"), anchor="w").pack(fill="x", pady=(6, 3))
+        box, _en = widgets_b.entry_b(body, pal, (fam, 10), var, width=70)
+        box.pack(fill="x")
+
+    def build_setup():
+        clear()
+        tk.Label(body, text=t("reg_st_off"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), anchor="w").pack(fill="x")
+        v = {k: tk.StringVar() for k in ("url", "key", "code", "name")}
+        field(t("reg_url"), v["url"])
+        field(t("reg_key"), v["key"])
+        field(t("reg_code"), v["code"])
+        field(t("reg_name"), v["name"])
+
+        def go():
+            args = [v[k].get() for k in ("url", "key", "code", "name")]
+            say("...")
+
+            def finished(r, e):
+                if e is not None:
+                    say(reg_error_text("other", str(e)))
+                elif r is not None:
+                    say(reg_error_text(r))
+                else:
+                    reg.backfill(30)
+                    build_status()
+                    say(t("reg_done_ok"))
+            bg(lambda: reg.register(*args), finished)
+        AnimButton(body, t("reg_do"), go, pal, "accent", font=(fam, 10), bg=pal["bg"]).pack(anchor="w", pady=(12, 0))
+
+    def build_status():
+        clear()
+        st = reg.local_status()
+        lines = [t("reg_st_this", st["name"] or "-"), t("reg_st_pending", st["pending"]),
+                 t("reg_st_last", st["last_sync"] or t("reg_st_never"))]
+        if st["breaker"]:
+            lines.append(t("reg_st_pause"))
+        if st["error"]:
+            lines.append(t("reg_st_err", st["error"][:120]))
+        tk.Label(body, text="\n".join(lines), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), anchor="w", justify="left").pack(fill="x")
+        v_on = tk.BooleanVar(value=st["enabled"])
+        tk.Checkbutton(body, text=t("reg_on"), variable=v_on, command=lambda: (reg.set_enabled(v_on.get()), build_status()),
+                       bg=pal["bg"], fg=pal["fg"], selectcolor=pal["bg"], activebackground=pal["bg"], activeforeground=pal["fg"],
+                       font=(fam, 10), anchor="w").pack(fill="x", pady=(8, 4))
+        sv = tk.Label(body, text="...", bg=pal["bg"], fg=pal["sub"], font=(fam, 10), anchor="w", justify="left", wraplength=620)
+        sv.pack(fill="x", pady=(4, 8))
+        days = tk.StringVar(value="30")
+        auto = tk.BooleanVar(value=True)
+
+        def got_status(r, e):
+            if not sv.winfo_exists():
+                return
+            if e is not None or not r:
+                sv.config(text=t("reg_sv_fail", reg.last_error[:100] or "-"))
+                return
+            sv.config(text=t("reg_sv", r.get("done_count", 0), r.get("claim_count", 0), r.get("conflict_count", 0),
+                             r.get("machines", 0), r.get("db_mb", "?"), r.get("limit_mb", "?")))
+            auto.set(bool(r.get("auto_enabled", True)))
+            days.set(str(r.get("auto_days", 30)))
+
+        def refresh():
+            bg(reg.server_status, got_status)
+        if st["configured"]:
+            refresh()
+        tk.Label(body, text=t("reg_auto"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10, "bold"), anchor="w").pack(fill="x", pady=(6, 3))
+        row = tk.Frame(body, bg=pal["bg"])
+        row.pack(fill="x")
+        tk.Checkbutton(row, variable=auto, bg=pal["bg"], selectcolor=pal["bg"], activebackground=pal["bg"]).pack(side="left")
+        box, _en = widgets_b.entry_b(row, pal, (fam, 10), days, width=8)
+        box.pack(side="left")
+
+        def save_auto():
+            try:
+                d = int(days.get().strip())
+                if not 3 <= d <= 365:
+                    raise ValueError
+            except ValueError:
+                say(t("reg_days_bad"))
+                return
+            bg(lambda: reg.set_auto(auto.get(), d), lambda r, e: say(t("reg_auto_saved") if e is None else reg_error_text(getattr(e, "kind", "other"), str(e))))
+        AnimButton(row, t("reg_auto_save"), save_auto, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left", padx=8)
+
+        def delete_old():
+            try:
+                d = max(3, int(days.get().strip()))
+            except ValueError:
+                say(t("reg_days_bad"))
+                return
+
+            def counted(n, e):
+                if e is not None:
+                    say(reg_error_text(getattr(e, "kind", "other"), str(e)))
+                    return
+                if not n:
+                    say(t("reg_del_none"))
+                    return
+                if messagebox.askyesno(t("reg_title"), t("reg_del_ask", d, n), parent=dlg):
+                    bg(lambda: reg.delete_old(d), lambda r, e2: (say(t("reg_deleted", r)) if e2 is None
+                                                              else say(reg_error_text(getattr(e2, "kind", "other"), str(e2)))) or refresh())
+            bg(lambda: reg.count_old(d), counted)
+
+        def push_old():
+            say(t("reg_pushed", reg.backfill(30)))
+            build_status()
+        br = tk.Frame(body, bg=pal["bg"])
+        br.pack(fill="x", pady=(12, 0))
+        AnimButton(br, t("reg_refresh"), lambda: (build_status()), pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+        AnimButton(br, t("reg_push_old"), push_old, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left", padx=8)
+        AnimButton(br, t("reg_del"), delete_old, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+
+    msg.pack(fill="x", pady=(10, 0))
+    bt = tk.Frame(wrap, bg=pal["bg"])
+    bt.pack(fill="x", pady=(16, 0))
+    AnimButton(bt, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right")
+    (build_status if reg.configured() else build_setup)()
+    poll()
     app.center(dlg)
     return dlg

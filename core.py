@@ -120,14 +120,17 @@ class DB:
         self.c.execute("""CREATE TABLE IF NOT EXISTS awb(
             awb TEXT PRIMARY KEY, urut INTEGER, reason TEXT, status TEXT,
             note TEXT, updated TEXT)""")
+        import registry
+        registry.ensure_tables(self.c)
         self.c.commit()
 
     def get(self, awb):
         with self.lock:
             return self.c.execute("SELECT status, note FROM awb WHERE awb=?", (awb,)).fetchone()
 
-    def set(self, awb, urut, reason, status, note="", touch=True):
-        """touch=False: bila baris sudah ada, hanya urut/alasan yang diperbarui; status, keterangan dan
+    def set(self, awb, urut, reason, status, note="", touch=True, sync=True):
+        """sync=False: tanda yang berasal dari registry bersama tidak dikirim balik ke server (hindari putaran).
+        touch=False: bila baris sudah ada, hanya urut/alasan yang diperbarui; status, keterangan dan
         waktu proses (kolom updated) TIDAK diubah, supaya Validasi tidak menggeser tanggal laporan."""
         with self.lock:
             if not touch and self.c.execute("SELECT 1 FROM awb WHERE awb=?", (awb,)).fetchone():
@@ -138,6 +141,9 @@ class DB:
                 ON CONFLICT(awb) DO UPDATE SET urut=excluded.urut, reason=excluded.reason,
                 status=excluded.status, note=excluded.note, updated=excluded.updated""",
                            (awb, urut, reason, status, note, dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")))
+            if sync and status in DONE:                  # antrean registry ditulis dalam transaksi yang SAMA dengan status
+                import registry
+                registry.enqueue_tx(self.c, awb, status)
             self.c.commit()
 
     def all(self):

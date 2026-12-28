@@ -21,6 +21,7 @@ import i18n
 import m4_logic as ML
 import podvision as pv
 import reasons
+import registry
 
 # keadaan proses satu resi (kolom m4_proses.state)
 BARU = "BARU"                  # punya foto, belum dianalisis
@@ -36,6 +37,7 @@ MENUNGGU = "MENUNGGU_SCAN"     # JMS: belum ada scan paket bermasalah (999006093
 STATES = (BARU, SIAP, PERIKSA, ALASAN, BERHASIL, FOTO_HILANG, TIDAK_BISA, CEK_JMS, SUDAH_JMS, MENUNGGU)
 TERMINAL_FAIL = (TIDAK_BISA, CEK_JMS)
 DONE_STATES = (BERHASIL, SUDAH_JMS)   # selesai: tidak boleh didaftarkan lagi
+REG_WAIT_MIN = 3                # menit menunggu bila resi sedang dikerjakan komputer lain (registry bersama)
 WAIT_EVERY_MIN = 15            # menit antar cek ulang resi yang menunggu scan bermasalah
 WAIT_LIMIT_H = 12              # jam; lewat ini jadi CEK_JMS (periksa manual)
 RUNNABLE = (SIAP, ALASAN)      # yang boleh didaftarkan
@@ -472,10 +474,10 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
     res: dict[str, Any] = dict(ok=0, tidak_bisa=0, cek=0, skipped=0, done=0, stopped="")
     log = env.log
 
-    def finish(it, state, note, awb_status):
+    def finish(it, state, note, awb_status, sync=True):
         it["state"], it["note"] = state, note
         save_row(db, it)
-        db.set(it["awb"], it["urut"], it["reason"], awb_status, note)
+        db.set(it["awb"], it["urut"], it["reason"], awb_status, note, sync=sync)
         if on_update:
             on_update(it)
 
@@ -496,6 +498,7 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
     except Exception:
         pass
     total = len(items)
+    reg_seen: dict[str, str] = {}
     for k, it in enumerate(items, 1):
         while pause.is_set() and not stop.is_set():
             time.sleep(0.2)
@@ -514,6 +517,29 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
             if on_update:
                 on_update(it)
             continue
+        rg = registry.ACTIVE
+        if rg is not None and rg.active():               # registry bersama: sudah didaftarkan / sedang dikerjakan komputer lain?
+            if it["awb"] not in reg_seen:
+                grp = [x["awb"] for x in items[k - 1:] if x["state"] in RUNNABLE and x["reason"]
+                       and x["awb"] not in reg_seen][:registry.CHUNK]
+                got = rg.check(grp, claim=True)
+                for a in grp:
+                    reg_seen[a] = got.get(a, "")
+            rs = reg_seen.get(it["awb"], "")
+            if rs == "DONE":
+                finish(it, SUDAH_JMS, tr("reg_note_done"), core.SUDAH_JMS, sync=False)
+                res["sudah"] = res.get("sudah", 0) + 1
+                if on_progress:
+                    on_progress(k, total)
+                continue
+            if rs == "CLAIMED":
+                reg_seen.pop(it["awb"], None)
+                wait_add(db, it, back_state=it["state"], delay_min=REG_WAIT_MIN, note="R")
+                finish(it, MENUNGGU, tr("reg_note_claimed", REG_WAIT_MIN), core.MENUNGGU_SCAN)
+                res["menunggu"] = res.get("menunggu", 0) + 1
+                if on_progress:
+                    on_progress(k, total)
+                continue
         log(tr("processing", it["awb"], k, total))
         try:
             online = env.online()
@@ -583,6 +609,16 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
             break
         if on_progress:
             on_progress(k, total)
+    rg = registry.ACTIVE
+    if rg is not None and reg_seen:                      # lepas klaim sementara untuk resi yang tidak jadi dikerjakan
+        rel = []
+        for a, v in reg_seen.items():
+            if v == "FREE":
+                h = db.get(a)
+                if not (h and core.is_done(h[0])):
+                    rel.append(a)
+        if rel:
+            rg.release(rel)
     return res
 
 

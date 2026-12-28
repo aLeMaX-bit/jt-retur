@@ -218,6 +218,18 @@ try:
     check("dialog Alamat Web JMS terbuka dan memuat dua kolom alamat", _jd.winfo_exists() and _jd.winfo_height() > 150)
     _jd.destroy(); a.update()
 
+    # dialog Status Sinkronisasi (registry bersama): belum diatur, lalu sudah diatur (server tak terjangkau)
+    from i18n import t as _t
+    _rd = _ue.registry_dialog(a); a.update()
+    check("dialog Status Sinkronisasi (belum diatur) terbuka dengan kolom isian dan tombol Daftarkan",
+          _rd.winfo_exists() and _rd.winfo_height() > 200 and any(getattr(w, "_text", "") == _t("reg_do") for w in kids(_rd)))
+    _rd.destroy(); a.update()
+    a.registry.cfg = {"enabled": False, "url": "https://127.0.0.1:1", "key": "k", "token": "t", "name": "Uji", "machine_id": ""}
+    _rd = _ue.registry_dialog(a); a.update(); time.sleep(0.5); a.update()
+    check("dialog Status Sinkronisasi (sudah diatur) terbuka tanpa galat meski server tak terjangkau", _rd.winfo_exists() and _rd.winfo_height() > 200)
+    _rd.destroy(); a.update()
+    a.registry.cfg = {"enabled": False, "url": "", "key": "", "token": "", "name": "", "machine_id": ""}
+
     # tutorial 3 bagian
     a.show_tab("tutorial"); a.update()
     shot(a, "tutorial_retur")
