@@ -33,6 +33,7 @@ BREAKER_FAILS = 3
 BREAKER_PAUSE = 300
 FREE_TTL = 60
 CLEAN_EVERY = 24 * 3600
+AUTO_RETRY = (30, 120, 600)     # detik antar percobaan daftar otomatis bila belum ada koneksi
 
 SRC_BOT, SRC_JMS = "bot", "jms"
 
@@ -79,6 +80,24 @@ def unprotect_token(val, how):
         return (_dpapi(raw, False) if how == "dpapi" else raw).decode()
     except Exception:
         return ""
+
+
+def embedded():
+    """(url, key, kode) yang ditanam saat build, atau None bila tidak ada."""
+    try:
+        import embedded_cfg as e
+        u, k, c = check_url(getattr(e, "URL", "")), (getattr(e, "KEY", "") or "").strip(), (getattr(e, "CODE", "") or "").strip()
+        return (u, k, c) if u and k and c else None
+    except Exception:
+        return None
+
+
+def computer_name():
+    try:
+        n = (os.environ.get("COMPUTERNAME") or socket.gethostname() or "").strip()
+    except Exception:
+        n = ""
+    return n[:60] or "Komputer"
 
 
 # ------------------------------------------------------------------ konfigurasi
@@ -187,6 +206,38 @@ class Registry:
         self.thread = None
         self.mem_free = {}                      # awb -> waktu FREE terakhir (cache pendek di memori)
         self.last_clean = 0.0
+        self.auto_tries = 0
+        self.auto_next = 0.0
+        self.auto_stop = False
+
+    # ---- pendaftaran otomatis (kode bersama yang ditanam saat build)
+    def auto_pending(self):
+        return bool(embedded()) and not self.configured() and not self.auto_stop
+
+    def auto_register(self):
+        """Satu percobaan. Mengembalikan None bila berhasil / tidak perlu, atau jenis galat. Tidak melempar galat."""
+        e = embedded()
+        if not e or self.configured():
+            return None
+        r = self.register(e[0], e[1], e[2], computer_name())
+        if r is None:
+            try:
+                self.backfill(30)
+            except Exception:
+                pass
+            return None
+        self.last_error = "daftar otomatis: " + r
+        if r in ("kode", "key", "config"):       # salah/ditutup: jangan dicoba terus
+            self.auto_stop = True
+        return r
+
+    def _auto_step(self):
+        if not self.auto_pending() or time.time() < self.auto_next:
+            return
+        r = self.auto_register()
+        if r is not None and not self.auto_stop:
+            self.auto_next = time.time() + AUTO_RETRY[min(self.auto_tries, len(AUTO_RETRY) - 1)]
+            self.auto_tries += 1
 
     # ---- status
     def active(self):
@@ -345,6 +396,7 @@ class Registry:
             if self.stop_ev.is_set():
                 break
             try:
+                self._auto_step()
                 self.sync_once()
             except Exception as e:
                 self.last_error = "sync: %s" % e
@@ -413,7 +465,8 @@ class Registry:
     def local_status(self):
         return {"enabled": self.cfg.get("enabled", False), "configured": self.configured(), "name": self.cfg.get("name", ""),
                 "pending": self.pending() if self.configured() else 0, "last_ok": self.last_ok,
-                "last_sync": self.get_meta("last_sync"), "error": self.last_error, "breaker": self.breaker_open()}
+                "last_sync": self.get_meta("last_sync"), "error": self.last_error, "breaker": self.breaker_open(),
+                "auto": self.auto_pending()}
 
     def server_status(self):
         return self._call("dadju_status", {}, timeout=6.0)
@@ -460,6 +513,7 @@ def install(db):
     ensure_tables(db.c)
     db.c.commit()
     ACTIVE = Registry(db)
+    ACTIVE.wake.set()                                   # daftar otomatis langsung saat aplikasi dibuka
     ACTIVE.start()
     return ACTIVE
 

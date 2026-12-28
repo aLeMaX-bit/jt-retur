@@ -102,6 +102,32 @@ check("Umur hapus otomatis minimal 3 hari", rc != 0)
 psql("select dadju.cabut_komputer((select id from dadju.machines where name='PC-Dua'))")
 rc, out, err = anon("select public.dadju_status('%s')" % T2)
 check("Komputer yang dicabut ditolak", rc != 0 and "AUTH" in err)
+# ---- kode bersama (v0.23.1)
+rc, out, err = anon("select dadju.buat_kode_bersama()")
+check("anon TIDAK bisa membuat kode bersama", rc != 0)
+rc, out, err = anon("select dadju.tutup_kode_bersama('X')")
+check("anon TIDAK bisa menutup kode bersama", rc != 0)
+sc = psql("select dadju.buat_kode_bersama()")[0]
+check("Kode bersama dibuat (18 karakter, tanpa batas waktu)", len(sc) == 18 and psql("select expires_at is null and shared from dadju.codes where shared limit 1")[0] == "t")
+toks = []
+for i in range(5):
+    rc, out, err = anon("select public.dadju_daftar('%s','Komputer-%d')" % (sc.lower(), i))
+    toks.append(json.loads(out)["token"] if rc == 0 else None)
+check("Kode bersama dipakai 5 komputer berbeda (huruf kecil juga diterima)", all(toks) and len(set(toks)) == 5)
+check("Tiap komputer punya token sendiri dan bisa bekerja", all(json.loads(anon("select public.dadju_status('%s')" % t)[1])["machines"] >= 5 for t in toks))
+check("Penggunaan tercatat", psql("select uses from dadju.codes where shared")[0] == "5")
+check("Kode bersama tidak ikut terhapus/kedaluwarsa: tetap berlaku setelah waktu berlalu",
+      (psql("update dadju.codes set created_at = now() - interval '400 days' where shared") or True)
+      and anon("select public.dadju_daftar('%s','Komputer-lama')" % sc)[0] == 0)
+psql("select dadju.tutup_kode_bersama('%s')" % sc)
+rc, out, err = anon("select public.dadju_daftar('%s','Komputer-baru')" % sc)
+check("Kode bersama yang ditutup ditolak", rc != 0 and "KODE" in err)
+check("Komputer yang sudah terdaftar tetap bekerja setelah kode ditutup", anon("select public.dadju_status('%s')" % toks[0])[0] == 0)
+lim = psql("select dadju.buat_kode_bersama(2)")[0]
+r = [anon("select public.dadju_daftar('%s','B%d')" % (lim, i))[0] for i in range(3)]
+check("Kode bersama dengan batas 2 komputer: ketiga ditolak", r[0] == 0 and r[1] == 0 and r[2] != 0)
+rc, out, err = anon("select public.dadju_daftar('%s','PC-Tiga')" % psql("select dadju.buat_kode()")[0])
+check("Kode sekali pakai lama tetap bekerja", rc == 0)
 print("RINGKAS GAGAL=%s" % FAILS)
 psql("drop database %s" % DB, db="postgres", check=False)
 sys.exit(1 if FAILS else 0)

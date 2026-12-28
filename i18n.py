@@ -1328,3 +1328,10 @@ for _k, _i, _e, _z in [
     ("reg_note_claimed", "Sedang dikerjakan komputer lain, dicek lagi dalam %d menit", "Being handled by another computer, checked again in %d min", "其他电脑正在处理，%d 分钟后再查"),
 ]:
     _add(_k, _i, _e, _z)
+
+for _k, _i, _e, _z in [
+    ("reg_auto_wait", "Pendaftaran otomatis: komputer ini mendaftar sendiri ke server begitu ada internet. Tidak perlu mengisi apa pun; tekan Segarkan untuk melihat hasilnya.",
+     "Automatic registration: this computer registers itself as soon as there is internet. Nothing to fill in; press Refresh to see the result.",
+     "自动注册：有网络时此电脑会自动注册，无需填写；按“刷新”查看结果。"),
+]:
+    _add(_k, _i, _e, _z)

@@ -66,13 +66,30 @@ jobs:
           & "vendor\tesseract\tesseract.exe" --version
           $n = (Get-ChildItem vendor\tesseract -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
           "Paket Tesseract: {0:N1} MB" -f $n
+      - name: Tanam konfigurasi registry (dari GitHub Secrets; tidak pernah masuk repo)
+        shell: bash
+        env:
+          DADJU_REG_URL: ${{ secrets.DADJU_REG_URL }}
+          DADJU_REG_KEY: ${{ secrets.DADJU_REG_KEY }}
+          DADJU_REG_CODE: ${{ secrets.DADJU_REG_CODE }}
+        run: |
+          python - <<'PY'
+          import os
+          u, k, c = (os.environ.get(n, "").strip() for n in ("DADJU_REG_URL", "DADJU_REG_KEY", "DADJU_REG_CODE"))
+          if u and k and c:
+              open("embedded_cfg.py", "w", encoding="utf-8").write(
+                  '"""Dibuat saat build dari GitHub Secrets."""\nURL = %r\nKEY = %r\nCODE = %r\n' % (u, k, c))
+              print("Konfigurasi registry tertanam: YA (nilai tidak ditampilkan)")
+          else:
+              print("Konfigurasi registry tertanam: TIDAK (secret belum diisi); komputer mendaftar manual lewat Status Sinkronisasi")
+          PY
       - name: Build EXE portabel
         shell: bash
         run: |
           if [ "$GITHUB_REF" = "refs/heads/tampilan-b" ]; then N="DadjuRetur-B-Portable"; else N="DadjuRetur-Portable"; fi
           EXTRA=""
           if [ -d vendor/tesseract ]; then EXTRA='--add-data vendor/tesseract;tesseract'; fi
-          python -m PyInstaller --onefile --noconsole --name "$N" --icon assets/dadju.ico --add-data "assets;assets" $EXTRA app.py
+          python -m PyInstaller --onefile --noconsole --name "$N" --icon assets/dadju.ico --add-data "assets;assets" --hidden-import embedded_cfg $EXTRA app.py
       - name: Uji komponen pembaca foto di dalam EXE
         if: hashFiles('podvision.py') != ''
         shell: pwsh

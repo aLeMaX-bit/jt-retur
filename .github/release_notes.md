@@ -1,9 +1,8 @@
-Perubahan v0.23.0 (Tahap 2A: Registry resi bersama):
-- Baru: Pengaturan > Status Sinkronisasi. Beberapa komputer berbagi daftar resi yang sudah diregistrasi lewat server Supabase milik Anda, sehingga resi yang sudah didaftarkan komputer lain tidak didaftarkan dua kali.
-- Yang dikirim ke server hanya: nomor resi, status (BERHASIL / SUDAH TERDAFTAR DI JMS), waktu server dan ID komputer. Tidak ada foto, nama atau nomor HP.
-- Sebelum mendaftar, bot menanyakan ke server: resi sudah terdaftar di komputer lain -> ditandai SUDAH TERDAFTAR DI JMS (keterangan "Sudah didaftarkan di komputer lain"); sedang dikerjakan komputer lain -> menunggu sebentar lalu dicek lagi.
-- Bila internet atau server bermasalah, bot tetap jalan seperti biasa. Hasil disimpan dulu di antrean lokal dan dikirim otomatis saat server pulih. JMS tidak pernah menunggu server lebih dari 3 detik.
-- Hapus otomatis resi lama di server (bawaan 30 hari, pilihan 3 sampai 365 hari), hapus manual dengan jumlah ditampilkan dulu, dan penunjuk penyimpanan server.
-- Komputer didaftarkan dengan kode sekali pakai. Aplikasi tidak menyimpan kunci rahasia; token komputer disimpan terlindungi di Windows.
-- Bila belum diatur atau dimatikan: tidak ada perubahan perilaku sama sekali.
-- Belum terbukti di Supabase asli dan di komputer kantor; lihat panduan pemasangan di proyek.
+Perubahan v0.23.1 (Registry resi bersama: daftar otomatis):
+- Komputer baru mendaftar sendiri ke server begitu aplikasi dibuka dan ada internet. Tidak perlu mengisi URL, kunci, atau kode. Nama komputer diambil dari nama komputer Windows.
+- Memakai satu "kode bersama" tanpa batas waktu yang ditanam saat build (dari GitHub Secrets, tidak ada di kode repo). Kode bersama bisa ditutup atau diganti kapan saja di server; komputer yang sudah terdaftar tetap jalan.
+- Bila belum ada internet, pendaftaran dicoba lagi otomatis (30 detik, 2 menit, lalu tiap 10 menit). Bila kode ditutup, aplikasi berhenti mencoba dan menampilkan galat di Status Sinkronisasi.
+- Komputer yang sengaja dimatikan sinkronisasinya tidak dihidupkan lagi otomatis.
+- Pendaftaran manual lewat Pengaturan > Status Sinkronisasi tetap tersedia.
+- Skrip server baru: supabase/dadju_registry.sql (aman dijalankan ulang) menambah buat_kode_bersama() dan tutup_kode_bersama().
+- Belum terbukti di Supabase asli dan di komputer kantor.

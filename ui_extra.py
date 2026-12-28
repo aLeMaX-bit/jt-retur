@@ -564,6 +564,11 @@ def registry_dialog(app):
 
     def build_setup():
         clear()
+        if registry.embedded():
+            tk.Label(body, text=t("reg_auto_wait") + ("\n" + t("reg_st_err", reg.last_error[:120]) if reg.last_error else ""),
+                     bg=pal["bg"], fg=pal["fg"], font=(fam, 10, "bold"), anchor="w", justify="left", wraplength=620).pack(fill="x")
+            AnimButton(body, t("reg_refresh"), lambda: (build_status() if reg.configured() else build_setup()), pal, "normal",
+                       font=(fam, 10), bg=pal["bg"]).pack(anchor="w", pady=(6, 8))
         tk.Label(body, text=t("reg_st_off"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), anchor="w").pack(fill="x")
         v = {k: tk.StringVar() for k in ("url", "key", "code", "name")}
         field(t("reg_url"), v["url"])

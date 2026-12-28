@@ -383,5 +383,56 @@ rH = mkreg(dbH, token="tok1")
 check("Riwayat lokal: hanya yang selesai dan masih baru yang diantrekan", rH.backfill(30) == 1 and outbox(dbH) == [("JY7000000001", "bot")])
 R.ACTIVE = None
 
+# ------------------------------------------------------------------ 9. daftar otomatis (kode bersama yang ditanam saat build)
+import embedded_cfg
+cfg_path = os.path.join(R.DATA_DIR, R.CFG_NAME)
+
+
+def rm_cfg():
+    if os.path.exists(cfg_path):
+        os.remove(cfg_path)
+
+
+rm_cfg()
+check("Tanpa konfigurasi tertanam: tidak ada pendaftaran otomatis", R.embedded() is None and not R.Registry(mkdb()).auto_pending())
+S.codes["BERSAMA"] = True
+embedded_cfg.URL, embedded_cfg.KEY, embedded_cfg.CODE = HTTP, KEY, "BERSAMA"
+check("Konfigurasi tertanam terbaca", R.embedded() == (HTTP, KEY, "BERSAMA"))
+dbZ = mkdb()
+rZ = R.Registry(dbZ)
+check("Belum terdaftar + ada konfigurasi tertanam: menunggu daftar otomatis", rZ.auto_pending() and rZ.local_status()["auto"])
+S.mode = "down"
+check("Daftar otomatis gagal karena server mati: tidak berhenti, dijadwalkan ulang",
+      rZ.auto_register() == "server" and not rZ.auto_stop and not rZ.configured())
+rZ._auto_step()
+check("Setelah gagal, percobaan berikutnya ditunda (tidak memukul server terus-menerus)", rZ.auto_next > time.time() + 10)
+S.mode = ""
+rZ.auto_next = 0
+rZ._auto_step()
+check("Server pulih: komputer mendaftar sendiri, aktif, tanpa mengisi apa pun", rZ.configured() and rZ.active() and rZ.cfg["name"] == R.computer_name()
+      and R.load_cfg()["token"] == rZ.cfg["token"], str(rZ.last_error))
+check("Setelah terdaftar tidak mendaftar lagi", not rZ.auto_pending() and rZ.auto_register() is None)
+dbZ.set("JY8000000001", 1, "x", core.BERHASIL, "")
+R.ACTIVE = rZ
+dbZ.set("JY8000000002", 1, "x", core.BERHASIL, "")
+check("Komputer yang terdaftar otomatis ikut mengirim hasil", rZ.sync_once() >= 1 and S.awb["JY8000000002"]["status"] == "DONE")
+# kode ditolak (ditutup): berhenti mencoba
+rm_cfg()
+embedded_cfg.CODE = "TUTUP"
+rY = R.Registry(mkdb())
+check("Kode bersama ditutup: berhenti mencoba dan galat jelas", rY.auto_register() == "kode" and rY.auto_stop and not rY.auto_pending()
+      and "kode" in rY.last_error)
+# komputer yang sengaja dimatikan pengguna tidak dihidupkan lagi oleh daftar otomatis
+embedded_cfg.CODE = "BERSAMA"
+S.codes["BERSAMA"] = True
+rm_cfg()
+rX = R.Registry(mkdb())
+rX.auto_register()
+rX.set_enabled(False)
+rX2 = R.Registry(mkdb())
+check("Dimatikan pengguna: tetap mati setelah aplikasi dibuka ulang", rX2.configured() and not rX2.active() and not rX2.auto_pending())
+embedded_cfg.URL = embedded_cfg.KEY = embedded_cfg.CODE = ""
+R.ACTIVE = None
+
 print("\nGAGAL:" if FAILS else "\nSEMUA OK", FAILS if FAILS else "")
 sys.exit(1 if FAILS else 0)
