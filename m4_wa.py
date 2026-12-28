@@ -168,16 +168,32 @@ def build_range(mode, d1="", d2="", t1="00:00", t2="23:59", newest_first=True, t
 JS_HARVEST = """() => {
   const main = document.querySelector('#main');
   if (!main) return null;
+  const HEAD = /^(hari ini|kemarin|today|yesterday|senin|selasa|rabu|kamis|jumat|jum'at|sabtu|minggu|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\\d{1,4}\\s*[\\/.\\-]\\s*\\d{1,2}\\s*[\\/.\\-]\\s*\\d{1,4})$/i;
+  const CLK = /^\\d{1,2}\\s*[:.]\\s*\\d{2}(\\s*[AaPp]\\.?\\s*[Mm]\\.?)?$/;
   const out = [];
-  for (const el of main.querySelectorAll('div[data-id]')) {
-    const pre = el.querySelector('[data-pre-plain-text]');
-    let photo = false;
-    for (const i of el.querySelectorAll('img')) {
-      if (i.hasAttribute('data-plain-text') || i.classList.contains('emoji')) continue;
-      if (i.offsetWidth * i.offsetHeight >= 14400) { photo = true; break; }
+  let head = '';
+  const walk = document.createTreeWalker(main, NodeFilter.SHOW_ELEMENT);
+  let el;
+  while ((el = walk.nextNode())) {
+    if (el.matches('div[data-id]')) {
+      const pre = el.querySelector('[data-pre-plain-text]');
+      let photo = false;
+      for (const i of el.querySelectorAll('img')) {
+        if (i.hasAttribute('data-plain-text') || i.classList.contains('emoji')) continue;
+        if (i.offsetWidth * i.offsetHeight >= 14400) { photo = true; break; }
+      }
+      let vt = '';
+      for (const n of el.querySelectorAll('*')) {
+        if (n.children.length) continue;
+        const x = (n.textContent || '').trim();
+        if (x.length <= 9 && CLK.test(x)) vt = x;
+      }
+      out.push([el.getAttribute('data-id') || '', pre ? (pre.getAttribute('data-pre-plain-text') || '') : '',
+                el.innerText || '', photo, vt, head]);
+    } else if (!el.children.length) {
+      const x = (el.textContent || '').trim();
+      if (x.length > 0 && x.length <= 14 && HEAD.test(x) && !el.closest('div[data-id]')) head = x;
     }
-    out.push([el.getAttribute('data-id') || '', pre ? (pre.getAttribute('data-pre-plain-text') || '') : '',
-              el.innerText || '', photo]);
   }
   return out;
 }"""
@@ -201,32 +217,132 @@ JS_SCROLL = """dir => {
 }"""
 
 
-class _Seen:
-    """Pesan yang sudah terbaca, berdasarkan data-id. Teks chat tidak disimpan: hanya resi, jam, dan tanda foto."""
+WEEKDAYS = {"senin": 0, "selasa": 1, "rabu": 2, "kamis": 3, "jumat": 4, "jum'at": 4, "sabtu": 5, "minggu": 6,
+            "monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, "saturday": 5, "sunday": 6}
+CLOCK_RE = re.compile(r"^\s*(\d{1,2})\s*[:.]\s*(\d{2})(?:\s*([AaPp])\.?\s*[Mm]\.?)?\s*$")
+HEAD_DATE_RE = re.compile(r"^\s*(\d{1,4})\s*[/.\-]\s*(\d{1,2})\s*[/.\-]\s*(\d{1,4})\s*$")
 
-    def __init__(self, reader):
+
+def parse_header(text, today, order="dmy"):
+    """Penanda tanggal di atas pesan ('Hari Ini', 'Kemarin', nama hari, atau tanggal penuh) -> date, atau None.
+    'Hari Ini' dihitung terhadap `today` (hari saat pembacaan)."""
+    s = (text or "").strip().lower()
+    if not s:
+        return None
+    if s in ("hari ini", "today"):
+        return today
+    if s in ("kemarin", "yesterday"):
+        return today - dt.timedelta(days=1)
+    if s in WEEKDAYS:
+        return today - dt.timedelta(days=(today.weekday() - WEEKDAYS[s]) % 7 or 7)
+    m = HEAD_DATE_RE.match(s)
+    if not m:
+        return None
+    a, b, c = m.groups()
+    try:
+        if len(a) == 4:
+            return dt.date(int(a), int(b), int(c))
+        yr = int(c)
+        yr += 2000 if yr < 100 else 0
+        x, y = int(a), int(b)
+        day, month = (x, y) if order == "dmy" else (y, x)
+        return dt.date(yr, month, day)
+    except ValueError:
+        return None
+
+
+def parse_visible_clock(text):
+    """Jam yang tampak di gelembung pesan ('16.35', '4:35 PM') -> (jam, menit), atau None."""
+    m = CLOCK_RE.match(text or "")
+    if not m:
+        return None
+    h, mi, ap = int(m.group(1)), int(m.group(2)), m.group(3)
+    if ap:
+        if not 1 <= h <= 12:
+            return None
+        h = h % 12 + (12 if ap.upper() == "P" else 0)
+    return (h, mi) if 0 <= h <= 23 and 0 <= mi <= 59 else None
+
+
+class _Seen:
+    """Pesan yang sudah terbaca, berdasarkan data-id. Teks chat tidak disimpan: hanya resi, jam, dan tanda foto.
+
+    Waktu pesan, urutan kepercayaan: (1) jam lengkap dari data-pre-plain-text; (2) penanda tanggal di atas pesan +
+    jam yang tampak di gelembung pesan (dipakai hanya bila cocok dengan (1) pada pesan yang punya keduanya); (3) mewarisi
+    jam pesan di atasnya (hanya untuk pengambilan resi, bukan bukti)."""
+
+    def __init__(self, reader, today=None):
         self.rd = reader
         self.m = {}
+        self.today = today or dt.date.today()
+        self.cmp_ok = self.cmp_bad = 0          # pesan berjam ganda: penanda tanggal+jam tampak cocok / tidak cocok dengan jam lengkap
+        self.bad_order = set()                  # pesan yang jamnya lebih awal dari pesan di atasnya (urutan layar tidak wajar)
+
+    def _vis(self, rec):
+        if not (rec.get("vt") and rec.get("dh")):
+            return None
+        clk = parse_visible_clock(rec["vt"])
+        day = parse_header(rec["dh"], self.today, self.rd.order())
+        if clk is None or day is None:
+            return None
+        return dt.datetime(day.year, day.month, day.day, clk[0], clk[1])
+
+    def vis_trusted(self):
+        """Penanda tampak dipercaya selama tidak sering bertentangan dengan jam lengkap."""
+        return self.cmp_bad == 0 or self.cmp_bad * 10 <= self.cmp_ok
+
+    def exact(self, rec):
+        """Waktu yang BUKTI (jam lengkap, atau penanda tanggal+jam tampak yang dipercaya), atau None."""
+        d = self.rd.parse(rec["stamp"]) if rec["stamp"] else None
+        if d is not None:
+            return d
+        v = rec.get("vis")
+        return v if (v is not None and self.vis_trusted()) else None
 
     def add_rows(self, rows):
-        """rows dari JS_HARVEST (urutan layar: atas = lama). Pesan tanpa jam mewarisi jam pesan sebelumnya."""
+        """rows dari JS_HARVEST (urutan layar: atas = lama). Pesan tanpa jam mewarisi jam pesan sebelumnya.
+        Baris boleh 4 kolom (id, jam lengkap, teks, foto) atau 6 kolom (+ jam tampak, penanda tanggal)."""
         prev = None
+        last_exact = None
         new = 0
-        for mid, stamp, text, photo in rows:
+        for row in rows:
+            mid, stamp, text, photo = row[0], row[1], row[2], row[3]
+            vt = row[4] if len(row) > 4 else ""
+            dh = row[5] if len(row) > 5 else ""
             if not mid:
                 continue
             if stamp:
                 self.rd.vote(stamp)
             rec = self.m.get(mid)
             if rec is None:
-                rec = self.m[mid] = {"stamp": stamp, "resis": R.find_all(text), "photo": bool(photo), "prev": None}
+                rec = self.m[mid] = {"stamp": stamp, "resis": R.find_all(text), "photo": bool(photo), "prev": None,
+                                     "vt": vt, "dh": dh, "vis": None, "cmp": False}
                 new += 1
             else:
                 if stamp and not rec["stamp"]:
                     rec["stamp"] = stamp
                 if photo:
                     rec["photo"] = True
-            cur = self.rd.parse(rec["stamp"]) if rec["stamp"] else None
+                if vt and not rec.get("vt"):
+                    rec["vt"] = vt
+                if dh and not rec.get("dh"):
+                    rec["dh"] = dh
+            if rec["vis"] is None:
+                rec["vis"] = self._vis(rec)
+            if not rec["cmp"] and rec["vis"] is not None and rec["stamp"]:
+                full = self.rd.parse(rec["stamp"])
+                if full is not None:
+                    rec["cmp"] = True
+                    if full == rec["vis"]:
+                        self.cmp_ok += 1
+                    else:
+                        self.cmp_bad += 1
+            ex = self.exact(rec)
+            if ex is not None:
+                if last_exact is not None and ex < last_exact - dt.timedelta(minutes=2):
+                    self.bad_order.add(mid)
+                last_exact = ex
+            cur = ex
             if cur is None:
                 if rec["prev"] is None:
                     rec["prev"] = prev        # tanpa jam sendiri: mewarisi jam pesan di atasnya pada layar yang sama
@@ -238,15 +354,24 @@ class _Seen:
         return new
 
     def when(self, rec):
-        d = self.rd.parse(rec["stamp"]) if rec["stamp"] else None
+        d = self.exact(rec)
         return d if d is not None else rec["prev"]
 
     def oldest(self):
         ds = [d for d in (self.when(r) for r in self.m.values()) if d is not None]
         return min(ds) if ds else None
 
+    def newest(self):
+        ds = [d for d in (self.when(r) for r in self.m.values()) if d is not None]
+        return max(ds) if ds else None
+
     def stamped(self):
-        return sum(1 for r in self.m.values() if r["stamp"] and self.rd.parse(r["stamp"]) is not None)
+        """Jumlah pesan yang waktunya terbukti (bukan warisan)."""
+        return sum(1 for r in self.m.values() if self.exact(r) is not None)
+
+    def visible_only(self):
+        """Pesan yang waktunya terbukti HANYA dari penanda tanggal + jam tampak (tanpa jam lengkap)."""
+        return sum(1 for r in self.m.values() if not (r["stamp"] and self.rd.parse(r["stamp"]) is not None) and self.exact(r) is not None)
 
 
 def _sleep(sec, stop):
@@ -291,76 +416,131 @@ def entries_from(seen, rng):
     return out, dict(in_range=in_range, photos=photos, text_only=text_only, unknown=unknown)
 
 
-def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1, hint=None):
-    """Baca chat dari pesan terbaru ke atas sampai jam awal terlewati (atau awal chat tercapai).
-    tick(n_pesan, tertua) dipanggil tiap putaran. Mengembalikan dict: entries, reason, complete, seen, order, + hitungan."""
+def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1, hint=None, recover_waits=None, today=None):
+    """Baca chat dari pesan terbaru ke atas sampai jam awal terlewati (atau semua pesan muat di layar). Memakai Scanner,
+    jadi aturannya sama dengan Full Otomatis: 'complete' HANYA bila ada bukti (pesan lebih lama dari awal rentang terlihat,
+    atau semua pesan muat di layar) dan tidak ada celah antar gulir yang belum tersambung. Bila WhatsApp berhenti memuat
+    pesan lama (setelah pemulihan bertahap), hasilnya TOP dengan complete=False dan `oldest` menunjukkan sampai mana.
+    tick(n_pesan, tertua) dipanggil tiap putaran. Mengembalikan dict: entries, reason, complete, seen, order, + hitungan + progress."""
     log = log or (lambda m: None)
-    rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
-    seen = _Seen(rd)
-    t0 = time.time()
-    reason, complete, no_growth, steps = OK, False, 0, 0
-    try:
-        page.evaluate(JS_SCROLL, "bottom")
-    except Exception:
-        pass
-    _sleep(0.7, stop)
-    while True:
-        if stop is not None and stop.is_set():
-            reason = STOP
-            break
-        if time.time() - t0 > max_seconds:
-            reason = TIMEOUT
-            break
-        rows = page.evaluate(JS_HARVEST)
-        if rows is None:
-            reason = NO_MAIN
-            break
-        seen.add_rows(rows)
-        if not seen.m:
-            reason = NO_MSG
-            break
+    sc = Scanner(page, rng, stop=stop, log=log, hint=hint, max_seconds=max_seconds, settle=settle,
+                 recover_waits=recover_waits, today=today)
+    sc.start()
+    while not sc.finished:
+        sc.step()
         if tick:
-            tick(len(seen.m), seen.oldest())
-        if seen.stamped() == 0 and steps >= 2:
-            reason = NO_STAMP
-            break
-        old = seen.oldest()
-        if old is not None and old <= rng.start:
-            complete = True
-            break
-        pos = page.evaluate(JS_SCROLL, "up")
-        if pos is None:                                       # semua pesan sudah muat di layar
-            complete = True
-            reason = OK
-            break
-        steps += 1
-        n0 = len(seen.m)
-        _sleep(0.12, stop)
-        seen.add_rows(page.evaluate(JS_HARVEST) or [])
-        if pos["top"] <= 2:                                   # di puncak: WhatsApp sedang memuat pesan lebih lama
-            end = time.time() + settle
-            while len(seen.m) == n0 and time.time() < end and not (stop is not None and stop.is_set()):
-                time.sleep(0.15)
-                seen.add_rows(page.evaluate(JS_HARVEST) or [])
-            if len(seen.m) == n0:
-                no_growth += 1
-                if no_growth >= 3:                            # awal chat: tidak ada pesan yang lebih lama
-                    complete, reason = True, TOP
-                    break
-            else:
-                no_growth = 0
-        else:
-            no_growth = 0
+            tick(len(sc.seen.m), sc.seen.oldest())
     try:
         page.evaluate(JS_SCROLL, "bottom")                    # kembalikan tampilan ke pesan terbaru
     except Exception:
         pass
+    seen = sc.seen
     entries, st = entries_from(seen, rng)
-    log("scan: %d pesan terbaca, %d berjam, %d resi" % (len(seen.m), seen.stamped(), len(entries)))
-    res = dict(entries=entries, reason=reason, complete=complete, seen=len(seen.m), stamped=seen.stamped(),
-               order=rd.order(), steps=steps, secs=round(time.time() - t0, 1))
+    log("scan: %d pesan terbaca, %d terbukti jamnya, %d resi" % (len(seen.m), seen.stamped(), len(entries)))
+    res = dict(entries=entries, reason=sc.reason, complete=sc.complete, seen=len(seen.m), stamped=seen.stamped(),
+               order=sc.rd.order(), steps=sc.steps, secs=round(time.time() - sc.t0, 1), progress=sc.progress())
     res.update(st)
     return res
+
+
+# ------------------------------------------------------------------ bukti bacaan dan penyimpanan
+def _fmt_dt(d):
+    return d.strftime("%d-%m %H:%M") if d else "-"
+
+
+def verdict(prog, rng, tr=None):
+    """Kalimat pendek yang jujur tentang sampai mana bacaan TERBUKTI (dari progress() Scanner / hasil scan())."""
+    import i18n
+    tr = tr or i18n.t
+    old, start = prog.get("oldest"), rng.start.strftime("%d-%m %H:%M")
+    if prog.get("reason") == STOP and not prog.get("complete"):
+        out = tr("m4w_v_stop", _fmt_dt(old), start)
+    elif prog.get("complete"):
+        out = tr("m4w_v_ok", _fmt_dt(old), start) if prog.get("proof") == "batas" else tr("m4w_v_all", _fmt_dt(old))
+    elif prog.get("unlinked"):
+        out = tr("m4w_v_gap", prog["unlinked"], _fmt_dt(old), start)
+    elif prog.get("proof") == "atas" or prog.get("reason") == TOP:
+        out = tr("m4w_v_top", _fmt_dt(old), start)
+    else:
+        out = tr("m4w_v_stop", _fmt_dt(old), start)
+    if prog.get("bad_order"):
+        out += " " + tr("m4w_v_order", prog["bad_order"])
+    return out
+
+
+def ensure_store(db):
+    if getattr(db, "_m4_wa_ok", False):
+        return
+    with db.lock:
+        db.c.execute("""CREATE TABLE IF NOT EXISTS m4_wa_baca(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, kapan TEXT, mode TEXT, rentang_awal TEXT, rentang_akhir TEXT,
+            tertua TEXT, terbaru TEXT, bukti TEXT, lengkap INTEGER, alasan TEXT, pesan INTEGER, terbukti INTEGER,
+            hanya_tampak INTEGER, celah INTEGER, janggal INTEGER, resi INTEGER)""")
+        db.c.execute("CREATE TABLE IF NOT EXISTS m4_wa_hasil(resi TEXT PRIMARY KEY, kapan TEXT, state TEXT)")
+        db.c.commit()
+    try:
+        db._m4_wa_ok = True
+    except AttributeError:
+        pass
+
+
+def _iso(d):
+    return d.strftime("%Y-%m-%d %H:%M") if d else ""
+
+
+def _from_iso(s):
+    try:
+        return dt.datetime.strptime(s, "%Y-%m-%d %H:%M") if s else None
+    except ValueError:
+        return None
+
+
+def save_scan(db, rng, prog, mode, n_resi):
+    """Catat satu bacaan (TITIK bacaan): rentang, tertua/terbaru yang terbukti, bukti, lengkap atau tidak, hitungan.
+    Tidak menyimpan isi chat, nomor HP, atau nama."""
+    ensure_store(db)
+    with db.lock:
+        db.c.execute("""INSERT INTO m4_wa_baca(kapan,mode,rentang_awal,rentang_akhir,tertua,terbaru,bukti,lengkap,alasan,pesan,
+            terbukti,hanya_tampak,celah,janggal,resi) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     (dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), mode, _iso(rng.start), _iso(rng.end), _iso(prog.get("oldest")),
+                      _iso(prog.get("newest")), prog.get("proof") or "", 1 if prog.get("complete") else 0, prog.get("reason") or "",
+                      int(prog.get("total") or 0), int(prog.get("proven") or 0), int(prog.get("visible_only") or 0),
+                      int(prog.get("gaps") or 0), int(prog.get("bad_order") or 0), int(n_resi)))
+        db.c.commit()
+
+
+def last_scan(db):
+    """Titik bacaan terakhir (dict) atau None."""
+    ensure_store(db)
+    with db.lock:
+        r = db.c.execute("""SELECT kapan,mode,rentang_awal,rentang_akhir,tertua,terbaru,bukti,lengkap,alasan,pesan,terbukti,celah,resi
+            FROM m4_wa_baca ORDER BY id DESC LIMIT 1""").fetchone()
+    if not r:
+        return None
+    return dict(kapan=r[0], mode=r[1], start=_from_iso(r[2]), end=_from_iso(r[3]), oldest=_from_iso(r[4]), newest=_from_iso(r[5]),
+                proof=r[6], complete=bool(r[7]), reason=r[8], total=r[9], proven=r[10], gaps=r[11], resi=r[12])
+
+
+def save_rows(db, rows):
+    """Simpan daftar hasil Semi Otomatis (resi, jam pesan, keadaan) supaya tidak hilang saat aplikasi ditutup."""
+    ensure_store(db)
+    with db.lock:
+        db.c.execute("DELETE FROM m4_wa_hasil")
+        db.c.executemany("INSERT OR REPLACE INTO m4_wa_hasil(resi,kapan,state) VALUES(?,?,?)",
+                         [(e["resi"], e["when"].strftime("%Y-%m-%d %H:%M"), e["state"]) for e in rows])
+        db.c.commit()
+
+
+def load_rows(db):
+    ensure_store(db)
+    with db.lock:
+        rs = db.c.execute("SELECT resi,kapan,state FROM m4_wa_hasil ORDER BY kapan DESC, resi").fetchall()
+    out = []
+    for resi, k, st in rs:
+        d = _from_iso(k)
+        if d is not None:
+            out.append({"resi": resi, "when": d, "state": st if st in (S_NEW, S_DONE, S_IN_LIST) else S_NEW})
+    return out
 
 
 # ------------------------------------------------------------------ keadaan tiap hasil
@@ -486,14 +666,17 @@ class Scanner:
     RECOVER_WAITS = (5, 10, 20, 30, 45, 60)      # detik; pemulihan bertahap bila WhatsApp berhenti memuat pesan lama (total ~3 menit)
 
     def __init__(self, page, rng, stop=None, log=None, hint=None, max_seconds=6 * 3600, settle=1.1, min_reads=3,
-                 recover_waits=None):
+                 recover_waits=None, today=None):
         self.page, self.rng, self.stop = page, rng, stop
         self.recover_waits = tuple(self.RECOVER_WAITS if recover_waits is None else recover_waits)
         self.stage = 0                  # tahap pemulihan yang sudah dijalani (0 = belum macet)
         self.log = log or (lambda m: None)
         self.rd = StampReader(hint or StampReader.hint_from_language(_lang(page)))
-        self.seen = _Seen(self.rd)
+        self.seen = _Seen(self.rd, today)
         self.max_seconds, self.settle, self.min_reads = max_seconds, settle, min_reads
+        self.gaps = 0                   # celah antar gulir yang terdeteksi (layar baru tidak menyambung dengan layar sebelumnya)
+        self.unlinked = 0               # celah yang TIDAK berhasil disambung lagi
+        self.proof = ""                 # bukti selesai: batas (awal rentang terlewati) / semua_muat / atas (WhatsApp berhenti memuat) / ''
         self.reads = {}                 # data-id -> berapa kali terbaca
         self.done_ids = set()           # pesan yang sudah diberikan atau di luar rentang
         self.got = set()                # resi yang sudah diberikan
@@ -508,9 +691,12 @@ class Scanner:
         if rows is None:
             return None
         self.seen.add_rows(rows)
+        ids = set()
         for r in rows:
             if r and r[0]:
                 self.reads[r[0]] = self.reads.get(r[0], 0) + 1
+                ids.add(r[0])
+        self.last_ids = ids
         return len(rows)
 
     def start(self):
@@ -553,16 +739,18 @@ class Scanner:
             return
         old = self.seen.oldest()
         if old is not None and old <= self.rng.start:
-            self.finished, self.complete = True, True
+            self.finished, self.complete, self.proof = True, self.unlinked == 0, "batas"
             return
+        before = set(getattr(self, "last_ids", ()))
         pos = self.page.evaluate(JS_SCROLL, "up")
         if pos is None:                                       # semua pesan sudah muat di layar
-            self.finished, self.complete = True, True
+            self.finished, self.complete, self.proof = True, self.unlinked == 0, "semua_muat"
             return
         self.steps += 1
         n0 = len(self.seen.m)
         _sleep(0.12, self.stop)
         self._add(self.page.evaluate(JS_HARVEST) or [])
+        self._link_check(before)
         if pos["top"] <= 2:                                   # di puncak: WhatsApp sedang memuat pesan lebih lama
             end = time.time() + self.settle
             while len(self.seen.m) == n0 and time.time() < end and not (self.stop is not None and self.stop.is_set()):
@@ -575,12 +763,35 @@ class Scanner:
                     if g is True:                             # pesan lama akhirnya dimuat
                         self.no_growth, self.stage = 0, 0
                     elif g is None:                           # semua tahap pemulihan habis: jangan berpura-pura lengkap
-                        self.finished, self.complete, self.reason = True, False, TOP
+                        self.finished, self.complete, self.reason, self.proof = True, False, TOP, "atas"
                         return
             else:
                 self.no_growth, self.stage = 0, 0
         else:
             self.no_growth = 0
+
+    def _link_check(self, before):
+        """Layar sesudah menggulir harus menyambung dengan layar sebelumnya (ada pesan yang sama). Bila tidak, ada celah:
+        geser sedikit ke bawah untuk menyambung lagi; bila tetap tidak menyambung, hitung sebagai celah yang belum tersambung."""
+        now = set(getattr(self, "last_ids", ()))
+        if not before or not now or not before.isdisjoint(now):
+            return
+        self.gaps += 1
+        try:
+            self.page.evaluate(JS_SCROLL, "down")
+            _sleep(0.15, self.stop)
+            self._add(self.page.evaluate(JS_HARVEST) or [])
+        except Exception:
+            pass
+        if before.isdisjoint(set(getattr(self, "last_ids", ()))):
+            self.unlinked += 1
+
+    def progress(self):
+        """Ringkasan bukti bacaan: tertua/terbaru yang TERBUKTI waktunya, jumlah pesan, celah, urutan janggal, bukti selesai."""
+        s = self.seen
+        return dict(oldest=s.oldest(), newest=s.newest(), total=len(s.m), proven=s.stamped(), visible_only=s.visible_only(),
+                    gaps=self.gaps, unlinked=self.unlinked, bad_order=len(s.bad_order), proof=self.proof,
+                    complete=self.complete, reason=self.reason)
 
     def _recover_stage(self):
         """Satu tahap pemulihan (satu panggilan step = satu tahap, jadi unduhan dan tombol Hentikan tetap berjalan):

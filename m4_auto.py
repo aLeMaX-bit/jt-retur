@@ -673,7 +673,17 @@ class AutoCtl:
                 old = o.strftime("%d-%m %H:%M") if o else ""
             except Exception:
                 pass
-            tail = "" if msg[2] else " " + (t("m4a_scan_stalled", old) if (msg[1] == W.TOP and old) else t("m4w_incomplete"))
+            tail = ""
+            try:
+                sc = self.cur_scanner
+                prog = sc.progress() if (sc is not None and hasattr(sc, "progress")) else None
+                if prog is not None:
+                    tail = " " + W.verdict(prog, self.rng)           # bukti jujur sampai mana bacaan terbukti
+                    W.save_scan(self.app.db, self.rng, prog, "full", self.found)
+            except Exception as e:
+                CTL.log_error(e, "Full Otomatis (titik bacaan)")
+            if not tail and not msg[2]:
+                tail = " " + (t("m4a_scan_stalled", old) if (msg[1] == W.TOP and old) else t("m4w_incomplete"))
             self.ctl.say(t("m4a_scan_end", self.found) + tail)
         elif kind == "fatal":
             if not self.fatal:

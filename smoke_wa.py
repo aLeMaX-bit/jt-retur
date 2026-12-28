@@ -218,8 +218,9 @@ with sync_playwright() as p:
     # ---- F. rentang lebih tua dari awal chat: berhenti di awal chat
     ctx, pg = open_page(hist)
     rngo, _ = W.build_range("span", d1="10/12/2026", d2="20/12/2026", t1="00:00", t2="23:59")
-    r = W.scan(pg, rngo)
-    check("F. awal chat tercapai dan hasil ada", r["reason"] == W.TOP and r["complete"] and [e["resi"] for e in r["entries"]] == expect(hist, rngo),
+    r = W.scan(pg, rngo, recover_waits=(0.05, 0.05))
+    check("F. awal chat tercapai: hasil ada, tetapi TIDAK dinyatakan lengkap (v0.22: tidak terbukti; bisa awal grup atau WhatsApp macet)",
+          r["reason"] == W.TOP and not r["complete"] and r["progress"]["proof"] == "atas" and [e["resi"] for e in r["entries"]] == expect(hist, rngo),
           "%s %d" % (r["reason"], len(r["entries"])))
     ctx.close()
 

@@ -37,9 +37,21 @@ class WaSection:
         self.ctl = CTL.get(app)
         self.rows = self.st.setdefault("wa_rows", [])
         self.last = self.st.get("wa_last", "")
+        if not self.rows:                          # hasil bacaan sebelumnya tersimpan di database: pulihkan setelah aplikasi dibuka lagi
+            try:
+                self.rows[:] = W.load_rows(self.app.db)
+            except Exception as e:
+                CTL.log_error(e, "Menu 4 WhatsApp (muat hasil)")
         self.build()
         self.ctl.attach("wa", self)
         self.fill_table()
+        try:
+            ls = W.last_scan(self.app.db)
+            if ls and ls["start"]:
+                rng = W.Range(ls["start"], ls["end"] or ls["start"])
+                self.say(t("m4w_last_scan", ls["kapan"][:16], W.verdict(ls, rng)))
+        except Exception:
+            pass
 
     def title(self):
         return t("tab_podretur")
@@ -342,8 +354,13 @@ class WaSection:
         msg = t("m4w_res", len(self.rows), c[W.S_NEW], c[W.S_DONE], c[W.S_IN_LIST], res["in_range"], res["photos"])
         if res["reason"] == W.STOP:
             msg = t("m4w_p_stop") + " " + msg
-        elif not res["complete"]:
-            msg += " " + t("m4w_incomplete")
+        prog = res.get("progress") or dict(oldest=None, complete=res["complete"], reason=res["reason"])
+        msg += " " + W.verdict(prog, rng)             # 'Selesai' hanya bila terbukti; bila tidak, jelas sampai mana
+        try:                                           # titik bacaan + daftar hasil disimpan permanen
+            W.save_scan(self.app.db, rng, prog, "semi", len(self.rows))
+            W.save_rows(self.app.db, self.rows)
+        except Exception as e:
+            CTL.log_error(e, "Menu 4 WhatsApp (simpan hasil)")
         self.say(msg)
 
     # ------------------------------------------------------------------ masukkan ke Daftar Resi
