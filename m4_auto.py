@@ -21,6 +21,7 @@ terputus bisa dilanjutkan.
 Keselamatan (sama dengan bot lama): bot hanya membaca WhatsApp; hasil simpan yang tidak jelas ("cek") menghentikan
 semuanya dan tidak diulang; popup yang tidak dikenal tidak diklik (bot menunggu dan mencoba lagi); internet putus atau
 halaman JMS belum siap ditunggu, tidak ditebak."""
+import os
 import queue
 import threading
 import time
@@ -456,6 +457,12 @@ class AutoCtl:
                     diag = None
                 if bad:                              # bukan halaman Registrasi Retur / belum login: tunggu, jangan menebak
                     self._back(kind, batch)
+                    lg = self._login_flow(rid)       # halaman login JMS (sesi habis)? bantu isi akun, minta geser puzzle
+                    if lg is False:
+                        break
+                    if lg:
+                        diag = None
+                        continue
                     self.q.put(("jms_text", t("m4a_jms_wait", ", ".join(bad), int(self.retry_wait))))
                     if not self._wait(self.retry_wait, rid):
                         break
@@ -472,6 +479,8 @@ class AutoCtl:
                         self._count_error(batch)
                 self.q.put(("batch", kind, batch, res))
                 stopped = res.get("stopped", "")
+                if not hasattr(self, "session_t"):
+                    self.session_t = time.time()
                 if stopped:
                     diag = None                      # ada gangguan: periksa halaman lagi sebelum batch berikutnya
                 if kind == "reg":
@@ -496,6 +505,76 @@ class AutoCtl:
             if not yielded:                          # mengalah = pekerjaan ini disambung lagi nanti, belum selesai
                 self.jms_alive = False
                 self.q.put(("jms_end",))
+
+    LOGIN_ALERT_EVERY = 30.0       # detik antar bunyi peringatan selama menunggu pengguna menggeser puzzle
+    LOGIN_POLL = 2.0
+
+    def _login_flow(self, rid):
+        """Dipanggil di utas worker. None = bukan halaman login; True = sudah masuk lagi (lanjut); False = dihentikan.
+        Bot mengisi akun tersimpan Chrome dan menekan Login, lalu membunyikan peringatan: puzzle geser dikerjakan
+        PENGGUNA (bot tidak menyelesaikan verifikasi manusia)."""
+        w = self.app.worker
+        if not (hasattr(w, "login_state") and hasattr(w, "assist_login")):
+            return None
+        try:
+            if w.login_state() != "login":
+                return None
+        except Exception:
+            return None
+        t0 = time.time()
+        self._login_log("halaman login terdeteksi; sesi sebelumnya bertahan sekitar %s" % self._session_age())
+        self.q.put(("alert", t("m4a_login_need")))
+        r = "manual"
+        for _ in range(2):
+            try:
+                r = w.assist_login()
+            except Exception:
+                r = "manual"
+            if r == "clicked":
+                break
+            if not self._wait(2.0, rid):
+                return False
+        self._login_log("bantuan login: %s" % r)
+        if r != "clicked":
+            self.q.put(("jms_text", t("m4a_login_manual")))
+        last_alert = time.time()
+        while True:
+            if not self._wait(self.LOGIN_POLL, rid):
+                return False
+            try:
+                st = w.login_state()
+            except Exception:
+                continue
+            if st != "login":
+                break
+            if time.time() - last_alert >= self.LOGIN_ALERT_EVERY:
+                last_alert = time.time()
+                self.q.put(("alert", t("m4a_login_wait" if r == "clicked" else "m4a_login_manual")))
+        self._login_log("login berhasil setelah %d detik" % int(time.time() - t0))
+        self.session_t = time.time()
+        self.q.put(("log", t("m4a_login_done")))
+        try:
+            if hasattr(w, "goto_register"):
+                w.goto_register()
+            time.sleep(2.0)
+            env_settle = getattr(w, "dismiss_popups", None)
+            if env_settle:
+                env_settle()
+        except Exception:
+            pass
+        self.q.put(("jms_text", ""))
+        return True
+
+    def _session_age(self):
+        s = getattr(self, "session_t", None)
+        return "%d menit" % int((time.time() - s) / 60) if s else "tidak diketahui"
+
+    def _login_log(self, msg):
+        try:
+            with open(os.path.join(core.DATA_DIR, "login_log.txt"), "a", encoding="utf-8") as fh:
+                fh.write("%s | %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
+        except Exception:
+            pass
 
     def _others_waiting(self):
         """Ada pekerjaan lain menunggu di antrean Chrome JMS? (dipanggil hanya saat Full Otomatis menganggur)"""
@@ -579,6 +658,13 @@ class AutoCtl:
             self.wa_text = msg[1]
         elif kind == "jms_text":
             self.jms_text = msg[1]
+        elif kind == "alert":                        # perlu tindakan pengguna (mis. geser puzzle login): teks + bunyi + kedip taskbar
+            self.jms_text = msg[1]
+            try:
+                import winutil
+                winutil.alert(self.app)
+            except Exception:
+                pass
         elif kind == "scan_end":
             old = ""
             try:

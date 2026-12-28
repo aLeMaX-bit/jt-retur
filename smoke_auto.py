@@ -496,5 +496,154 @@ t17["ctl"].stop()
 t17["app"].drive(lambda: not t17["ac"].running, 20)
 check("Mengalah: Full Otomatis berhenti normal sesudahnya", not t17["ac"].running)
 
+# ------------------------------------------------------------------ 18. v0.21.1: penjaga jendela pemilih file asli (backend tiruan)
+import winutil
+
+
+class FakeWin:
+    def __init__(self):
+        self.wins, self.closed, self.cancel = [], [], 0
+
+    def enum(self):
+        return list(self.wins)
+
+    def close(self, h):
+        self.closed.append(h)
+        self.wins = [w for w in self.wins if w["hwnd"] != h]
+
+    def click_cancel(self, h):
+        self.cancel += 1
+        return True
+
+
+clk = [100.0]
+fw = FakeWin()
+busy = [True]
+notes = []
+dw = winutil.DialogWatch(lambda: busy[0], on_close=notes.append, backend=fw, grace=3.0, clock=lambda: clk[0])
+fw.wins = [dict(hwnd=7, cls="#32770", title="Open", owner_title="JMS - Google Chrome")]
+dw.check_once()
+check("Penjaga: jendela baru muncul TIDAK langsung ditutup (masa tenggang)", fw.closed == [])
+clk[0] += 2.0
+dw.check_once()
+check("Penjaga: masih dalam masa tenggang 2 detik", fw.closed == [])
+clk[0] += 1.5
+dw.check_once()
+check("Penjaga: ditutup sekali sesudah masa tenggang + pemberitahuan", fw.closed == [7] and len(notes) == 1, str(fw.closed))
+fw2 = FakeWin()
+dw2 = winutil.DialogWatch(lambda: False, backend=fw2, grace=0.0, clock=lambda: clk[0])
+fw2.wins = [dict(hwnd=8, cls="#32770", title="Open", owner_title="JMS - Google Chrome")]
+dw2.check_once()
+check("Penjaga: bot tidak sedang bekerja -> tidak menutup apa pun", fw2.closed == [])
+fw3 = FakeWin()
+dw3 = winutil.DialogWatch(lambda: True, backend=fw3, grace=0.0, clock=lambda: clk[0])
+fw3.wins = [dict(hwnd=9, cls="#32770", title="Open", owner_title="WhatsApp - Google Chrome"),
+            dict(hwnd=10, cls="#32770", title="Print", owner_title="JMS - Google Chrome"),
+            dict(hwnd=11, cls="#32771", title="Open", owner_title="JMS - Google Chrome")]
+dw3.check_once()
+check("Penjaga: bukan milik Chrome JMS / bukan pemilih file / kelas lain -> tidak disentuh", fw3.closed == [])
+fw4 = FakeWin()
+dw4 = winutil.DialogWatch(lambda: False, backend=fw4, grace=3.0, clock=lambda: clk[0])
+fw4.wins = [dict(hwnd=12, cls="#32770", title="Buka", owner_title="JMS")]
+dw4.check_once()
+check("Penjaga: pemulihan paksa (force) menutup tanpa menunggu", dw4.check_once(force=True) == 1 and fw4.closed == [12])
+fw5 = FakeWin()
+fw5.close = lambda h: None                                  # jendela membandel: tidak hilang
+dw5 = winutil.DialogWatch(lambda: True, backend=fw5, grace=0.0, clock=lambda: clk[0])
+fw5.wins = [dict(hwnd=13, cls="#32770", title="Open", owner_title="JMS")]
+dw5.check_once()
+clk[0] += 2.5
+dw5.check_once()
+check("Penjaga: jendela membandel -> tombol Batal ditekan", fw5.cancel == 1)
+
+# ------------------------------------------------------------------ 19. v0.21.1: unggah foto gagal -> dicoba ulang otomatis (tanpa menghentikan proses)
+class UWorker(FWorker):
+    def __init__(self, fails):
+        super().__init__()
+        self.fails = dict(fails)
+
+    def process_awb(self, job, factor, log):
+        self.calls.append((job["awb"], job["dropdown"], os.path.basename(job["photo"])))
+        if self.fails.get(job["awb"], 0) > 0:
+            self.fails[job["awb"]] -= 1
+            return core.UNGGAH_ULANG, "Unggah foto gagal: tes", 1.0
+        return core.BERHASIL, "1: Permintaan Berhasil", 1.0
+
+
+RUN.UPLOAD_RETRY_MIN = 0.001
+RUN.WAIT_EVERY_MIN = 0
+AUTO.WAIT_POLL = 0.2
+Q1, Q2, Q3 = "JY2281625111", "JY2281625122", "JY2281625131"
+t19 = build(photos={Q1, Q2, Q3}, rounds=[[Q1, Q2, Q3], []])
+uw = UWorker({Q1: 1, Q3: 9})
+t19["app"].worker = uw
+CTL.JMS.search_awb = lambda w, awb, factor=1.0: (True, "", 0.1)
+t19["ac"].start(rng(), standby=True)
+ok19 = t19["app"].drive(lambda: {i["awb"]: i["state"] for i in t19["ctl"].items}.get(Q1) == RUN.BERHASIL
+                        and {i["awb"]: i["state"] for i in t19["ctl"].items}.get(Q3) == RUN.CEK_JMS, 40)
+b19 = {i["awb"]: i for i in t19["ctl"].items}
+fatal19 = t19["ac"].fatal
+t19["ctl"].stop()
+t19["app"].drive(lambda: not t19["ac"].running, 20)
+check("Unggah gagal: dicoba ulang otomatis lalu BERHASIL, tanpa menghentikan Full Otomatis", ok19 and not fatal19, str((fatal19, {k: v["state"] for k, v in b19.items()})))
+check("Unggah gagal: resi lain tetap diproses (Q2 BERHASIL)", b19[Q2]["state"] == RUN.BERHASIL)
+check("Unggah gagal: resi Q1 dikirim ke bot tepat 2 kali (gagal sebelum Simpan lalu berhasil)", [c[0] for c in uw.calls].count(Q1) == 2, str(uw.calls))
+check("Unggah gagal 3 kali: CEK_JMS (periksa manual), tidak diulang tanpa batas, tidak menghentikan proses",
+      b19[Q3]["state"] == RUN.CEK_JMS and [c[0] for c in uw.calls].count(Q3) == RUN.UPLOAD_RETRY_MAX and not RUN.wait_has(t19["db"], Q3), str(([c[0] for c in uw.calls].count(Q3), b19[Q3]["note"])))
+RUN.WAIT_EVERY_MIN = 15
+AUTO.WAIT_POLL = 30.0
+
+# ------------------------------------------------------------------ 20. v0.21.1: sesi JMS habis -> halaman login -> bantu isi + peringatan -> lanjut sendiri
+class LWorker(FWorker):
+    def __init__(self):
+        super().__init__()
+        self.state, self.assisted, self.went_reg = "login", 0, 0
+
+    def diagnose(self):
+        if self.state == "login":
+            return {"Judul": "JMS login", "waybill": "TIDAK DITEMUKAN"}
+        return FWorker.diagnose(self)
+
+    def login_state(self):
+        return self.state
+
+    def assist_login(self):
+        self.assisted += 1
+        return "clicked"
+
+    def goto_register(self):
+        self.went_reg += 1
+
+
+L1 = "JY2281626111"
+t20 = build(photos={L1}, rounds=[[L1], []])
+lw = LWorker()
+t20["app"].worker = lw
+alerts = []
+AUTO.AutoCtl.LOGIN_POLL = 0.1
+orig_alert = winutil.alert
+winutil.alert = lambda widget=None, beeps=3: alerts.append(1)
+CTL.JMS.search_awb = lambda w, awb, factor=1.0: (True, "", 0.1)
+t20["ac"].start(rng(), standby=True)
+t20["app"].drive(lambda: lw.assisted >= 1, 20)
+texts = []
+t20["app"].drive(lambda: bool(alerts), 10)
+texts.append(t20["ac"].jms_text)
+check("Login: halaman login terdeteksi, akun diisi (assist_login dipanggil) dan peringatan berbunyi", lw.assisted >= 1 and bool(alerts), str((lw.assisted, alerts)))
+check("Login: selama menunggu, bot TIDAK mendaftarkan apa pun", lw.calls == [])
+lw.state = "ok"                                              # pengguna menggeser puzzle: masuk
+ok20 = t20["app"].drive(lambda: {i["awb"]: i["state"] for i in t20["ctl"].items}.get(L1) == RUN.BERHASIL, 30)
+t20["ctl"].stop()
+t20["app"].drive(lambda: not t20["ac"].running, 20)
+winutil.alert = orig_alert
+check("Login: setelah masuk, bot membuka Registrasi Retur lagi dan melanjutkan sendiri (resi BERHASIL)", ok20 and lw.went_reg >= 1, str((lw.went_reg, t20["ctl"].last)))
+src_auto = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "automation.py"), encoding="utf-8").read()
+check("Login: sandi tidak dibaca/disimpan oleh kode (hanya panjang kolom sandi diperiksa)",
+      "e.value.length" in src_auto and "e.value;" not in src_auto and "e.value }" not in src_auto and "type=password]').input_value" not in src_auto and "password\"].input_value" not in src_auto)
+
+import i18n
+for k in ("m4a_upload_retry", "m4a_upload_giveup", "m4a_login_need", "m4a_login_wait", "m4a_login_manual", "m4a_login_done"):
+    check("i18n %s ada di id/en/zh" % k, all(k in i18n.STR[l] for l in ("id", "en", "zh")))
+
 print("RINGKAS GAGAL=%s" % FAILS)
 sys.exit(1 if FAILS else 0)

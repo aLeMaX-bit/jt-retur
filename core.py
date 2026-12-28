@@ -27,6 +27,7 @@ TIDAK_BISA = "TIDAK DAPAT REGISTRASI RETUR"
 RESI_BURUK = "RESI TIDAK VALID"
 SUDAH_JMS = "SUDAH TERDAFTAR DI JMS"          # JMS menolak karena resi sudah didaftarkan retur (bukan oleh bot ini)
 MENUNGGU_SCAN = "MENUNGGU SCAN BERMASALAH"    # JMS: belum ada scan paket bermasalah; dicek ulang berkala
+UNGGAH_ULANG = "UNGGAH FOTO GAGAL"             # unggah foto gagal SEBELUM Simpan: dicoba ulang otomatis (nilai sementara, tidak disimpan)
 DONE = (BERHASIL, SUDAH_JMS)                   # keadaan selesai: tidak boleh didaftarkan lagi
 
 

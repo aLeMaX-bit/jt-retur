@@ -38,7 +38,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.21.0"
+VERSION = "v0.21.1"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -1296,6 +1296,8 @@ class App(tk.Tk):
                     break
                 try:
                     st, note, el = self.worker.process_awb(it, factor, self.log)
+                    if st == core.UNGGAH_ULANG:          # menu lama tidak punya antrean ulang: tetap berhenti untuk diperiksa
+                        st = core.PERIKSA
                     if self.speed_key == "auto":
                         factor = max(0.4, min(2.0, el / 1.5))
                 except automation.PopupBlocked as e:

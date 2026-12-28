@@ -154,7 +154,22 @@ def _parse(s):
     return dt.datetime.strptime(s, "%Y-%m-%d %H:%M:%S")
 
 
-def wait_add(db, it, back_state, now_dt=None):
+UPLOAD_RETRY_MIN = 2           # menit sebelum unggah foto yang gagal dicoba ulang
+UPLOAD_RETRY_MAX = 3           # percobaan unggah; sesudah itu CEK_JMS (tanpa menghentikan seluruh proses)
+
+
+def upload_tries(db, awb):
+    """Jumlah percobaan unggah yang sudah gagal untuk resi ini (disimpan sebagai 'U<n>' di kolom note m4_tunggu)."""
+    ensure_wait_table(db)
+    with db.lock:
+        r = db.c.execute("SELECT note FROM m4_tunggu WHERE awb=?", (awb,)).fetchone()
+    try:
+        return int((r[0] or "")[1:]) if r and (r[0] or "").startswith("U") else 0
+    except ValueError:
+        return 0
+
+
+def wait_add(db, it, back_state, now_dt=None, delay_min=None, note=""):
     """Catat resi yang menunggu scan bermasalah. first_seen tetap dari catatan pertama (batas 12 jam dihitung dari sana);
     next_check = sekarang + 15 menit. back_state = keadaan yang dipulihkan saat dicek ulang (mis. FOTO_HILANG atau SIAP)."""
     ensure_wait_table(db)
@@ -167,7 +182,7 @@ def wait_add(db, it, back_state, now_dt=None):
         if back in (MENUNGGU, None, ""):
             back = FOTO_HILANG
         db.c.execute("INSERT OR REPLACE INTO m4_tunggu(awb,first_seen,next_check,tries,back_state,note) VALUES(?,?,?,?,?,?)",
-                     (it["awb"], first, _fmt(n + dt.timedelta(minutes=WAIT_EVERY_MIN)), tries, back, ""))
+                     (it["awb"], first, _fmt(n + dt.timedelta(minutes=delay_min or WAIT_EVERY_MIN)), tries, back, note))
         db.c.commit()
 
 
@@ -542,6 +557,17 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
             wait_add(db, it, back_state=it["state"])
             finish(it, MENUNGGU, wait_note(db, it["awb"]), core.MENUNGGU_SCAN)
             res["menunggu"] = res.get("menunggu", 0) + 1
+        elif st == core.UNGGAH_ULANG:                    # unggah foto gagal SEBELUM Simpan: formulir sudah dikosongkan, coba lagi
+            n_try = upload_tries(db, it["awb"]) + 1
+            if n_try >= UPLOAD_RETRY_MAX:
+                wait_remove(db, it["awb"])
+                finish(it, CEK_JMS, tr("m4a_upload_giveup", n_try, note or ""), core.PERIKSA)
+                res["cek"] += 1                          # perlu diperiksa, tetapi proses TIDAK dihentikan
+            else:
+                wait_add(db, it, back_state=it["state"], delay_min=UPLOAD_RETRY_MIN, note="U%d" % n_try)
+                finish(it, MENUNGGU, tr("m4a_upload_retry", UPLOAD_RETRY_MIN, n_try, UPLOAD_RETRY_MAX), core.MENUNGGU_SCAN)
+                res["menunggu"] = res.get("menunggu", 0) + 1
+            log("%s: %s" % (it["awb"], note or ""))
         elif st == core.TIDAK_BISA:
             finish(it, TIDAK_BISA, note, core.TIDAK_BISA)
             res["tidak_bisa"] += 1

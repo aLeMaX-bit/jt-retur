@@ -10,8 +10,14 @@ import jmsurl
 import jmstoast
 import core
 import keepalive
+import winutil
 import subprocess
 from core import (DATA_DIR, PROFILE_DIR, SELECTORS_PATH, BERHASIL, GAGAL, PERIKSA, TIDAK_BISA, FOTO_HILANG)
+
+# Menunggu pemilih file muncul (ms). Diperpanjang 28 Des: komputer kantor memakai penerima WiFi eksternal (lambat); bila pemilih
+# file datang setelah batas ini, Chrome membuka jendela 'Open' asli Windows yang memacetkan halaman.
+CHOOSER_FIRST_MS = 15000
+CHOOSER_WAIT_MS = 8000
 
 URL = jmsurl.DEFAULT_REG        # bawaan; alamat yang dipakai bot diambil dari jmsurl.reg_url() (bisa diubah di Pengaturan)
 
@@ -92,17 +98,31 @@ class Worker(PrintMixin, threading.Thread):
         self._handled = None
         self.print_page = None
         self.notify = None  # fungsi(teks) untuk memberi tahu aplikasi bila popup ditutup
+        self.busy = False   # True selama worker mengerjakan perintah (dipakai penjaga jendela pemilih file)
+        self.dlg_watch = winutil.start_dialog_watch(lambda: self.busy, on_close=self._native_closed,
+                                                    log_path=os.path.join(DATA_DIR, "upload_trace.txt"))
         self.start()
+
+    def _native_closed(self, title):
+        msg = "Jendela pemilih file asli (%s) tertutup otomatis; pekerjaan dilanjutkan." % (title or "Open")
+        if self.notify:
+            try:
+                self.notify(msg)
+            except Exception:
+                pass
 
     def run(self):
         while True:
             fn = self.q.get()
             if fn is None:
                 break
+            self.busy = True
             try:
                 fn()
             except Exception as e:  # noqa
                 print("worker error:", e)
+            finally:
+                self.busy = False
 
     def submit(self, fn):
         self.q.put(fn)
@@ -216,6 +236,56 @@ class Worker(PrintMixin, threading.Thread):
             except Exception:
                 res[k] = "TIDAK DITEMUKAN"
         return res
+
+    # ---- login JMS (sesi habis) ----
+    def login_state(self):
+        """'login' bila JMS menampilkan halaman login (sesi habis), selain itu 'ok'."""
+        p = self._page()
+        url = (p.url or "").lower()
+        if "/login" in url:
+            return "login"
+        try:
+            if "returnmanage" not in url and p.locator("input[type=password]:visible").count():
+                return "login"
+        except Exception:
+            pass
+        return "ok"
+
+    def assist_login(self):
+        """Bantu login: klik kolom ID (Chrome menampilkan akun tersimpan), pilih akun dengan ArrowDown+Enter, lalu klik
+        Login. Sandi TIDAK dibaca (hanya panjang isi kolom sandi diperiksa) dan TIDAK disimpan. Puzzle geser TIDAK
+        diselesaikan bot: pengguna yang menggesernya. Mengembalikan 'clicked' (Login sudah ditekan) atau 'manual'."""
+        p = self._page()
+        try:
+            idf = p.locator("input:visible:not([type=password]):not([type=hidden]):not([type=checkbox]):not([type=radio])").first
+            idf.click(timeout=4000)
+            time.sleep(0.9)
+
+            def pw_len():
+                try:
+                    return int(p.evaluate("() => { const e = document.querySelector('input[type=password]'); return e ? e.value.length : 0; }") or 0)
+                except Exception:
+                    return 0
+            if pw_len() == 0:
+                p.keyboard.press("ArrowDown")
+                time.sleep(0.4)
+                p.keyboard.press("Enter")
+                time.sleep(0.9)
+            # Chrome bisa menyembunyikan sandi terisi-otomatis dari skrip sampai ada klik: tetap tekan Login.
+            btn = p.locator("button:visible").filter(has_text=re.compile(r"^\s*(login|masuk|log in|登录)\s*$", re.I)).first
+            if btn.count():
+                btn.click(timeout=4000)
+            else:
+                p.locator("input[type=password]:visible").first.press("Enter")
+            time.sleep(0.8)
+            return "clicked"
+        except Exception:
+            return "manual"
+
+    def goto_register(self):
+        """Buka lagi halaman Registrasi Retur (dipakai sesudah login ulang)."""
+        p = self._page()
+        p.goto(jmsurl.reg_url())
 
     def _page(self):
         if not self.page:
@@ -488,6 +558,20 @@ class Worker(PrintMixin, threading.Thread):
         p.locator(SEL["clear"]).first.click()
         time.sleep(0.3)
 
+    def recover_after_upload_fail(self):
+        """Setelah unggah foto gagal: tutup jendela pemilih file asli yang mungkin nyasar, tutup Attachment Management,
+        kosongkan formulir. Bila formulir tidak bisa dikosongkan, hentikan (StopRun)."""
+        try:
+            if self.dlg_watch:
+                self.dlg_watch.check_once(force=True)
+        except Exception:
+            pass
+        time.sleep(0.8)
+        self.close_dialog()
+        self.clear_form()
+        if not self.form_empty():
+            raise StopRun("Formulir tidak bisa dikosongkan setelah unggah gagal, hentikan dan periksa manual.")
+
     # ---- satu AWB ----
     def process_awb(self, item, factor, log):
         p = self._page()
@@ -565,7 +649,9 @@ class Worker(PrintMixin, threading.Thread):
                 raise StopRun("Formulir tidak bisa dikosongkan, hentikan dan periksa manual.")
             return FOTO_HILANG, "Foto AWB .jpg/.jpeg tidak ditemukan", elapsed
         if not ok:
-            return PERIKSA, note, elapsed
+            # Gagal SEBELUM Simpan (belum ada retur tersimpan): pulihkan halaman lalu minta dicoba ulang otomatis.
+            self.recover_after_upload_fail()
+            return core.UNGGAH_ULANG, note, elapsed
 
         # simpan SEKALI saja
         self.dismiss_popups()
@@ -898,7 +984,7 @@ class Worker(PrintMixin, threading.Thread):
                     loc.scroll_into_view_if_needed(timeout=2000)
                 except Exception:
                     pass
-                with p.expect_file_chooser(timeout=4000) as fc:
+                with p.expect_file_chooser(timeout=CHOOSER_WAIT_MS) as fc:
                     loc.click(timeout=3000)
                 fc.value.set_files(photo)
 
@@ -909,7 +995,7 @@ class Worker(PrintMixin, threading.Thread):
                 dlg.evaluate(self.JS_SCROLL_BOTTOM)
                 cap = dlg.locator("text=Klik untuk Upload").first
                 loc = cap.locator("xpath=" + "/".join([".."] * level))
-                with p.expect_file_chooser(timeout=4000) as fc:
+                with p.expect_file_chooser(timeout=CHOOSER_WAIT_MS) as fc:
                     loc.click(timeout=3000)
                 fc.value.set_files(photo)
 
@@ -925,7 +1011,7 @@ class Worker(PrintMixin, threading.Thread):
                 if not last:
                     raise RuntimeError("kotak '+' tidak terlihat di halaman")
                 trace.append("   kotak '+' di (%d,%d) tile=%s kandidat=%d" % (last["x"], last["y"], last["tile"], last["caps"]))
-                with p.expect_file_chooser(timeout=5000) as fc:
+                with p.expect_file_chooser(timeout=CHOOSER_FIRST_MS) as fc:
                     p.mouse.click(last["x"], last["y"])
                 fc.value.set_files(photo)
 
@@ -947,6 +1033,13 @@ class Worker(PrintMixin, threading.Thread):
                         fn()
                     except Exception as e:
                         trace.append("r%d %s: tidak bisa (%s)" % (_round + 1, name, str(e).splitlines()[0][:80]))
+                        try:                             # pemilih file bisa datang terlambat (jaringan lambat): foto bisa saja sudah masuk
+                            if counter() > base:
+                                trace.append("r%d %s: thumbnail ternyata muncul (terlambat)" % (_round + 1, name))
+                                res, performed = True, performed + 1
+                                break
+                        except Exception:
+                            pass
                         continue
                     performed += 1
                     res = new_thumb(15)

@@ -1,8 +1,7 @@
-Perubahan v0.21.0:
-- Toast JMS saat Cari dikenali: "sudah terdaftar" menjadi status SUDAH TERDAFTAR DI JMS (dilewati); "belum ada scan paket bermasalah" menjadi MENUNGGU SCAN BERMASALAH (dicek ulang tiap 15 menit, maksimal 12 jam, lalu PERLU DIPERIKSA MANUAL); "sudah konfirmasi" dan "sudah TTD" menjadi TIDAK DAPAT REGISTRASI RETUR dengan keterangan jelas.
-- Print Resi tidak lagi diblokir saat Full Otomatis menyala: Full Otomatis mengalah saat menganggur. Registrasi Retur lama dan Print memberi pesan jelas bila jalur JMS dipakai bot lain.
-- Lebih cepat: Standby tiap 5 detik, unduh foto mulai setelah 2 resi atau 20 detik, pemeriksaan halaman JMS dipakai ulang.
-- Rentang WhatsApp: kalender dan pemilih jam, tombol Hari Ini / Kemarin / 7 Hari Terakhir (isian ketik tetap bisa).
-- Print Resi: pilihan Urutan Asli / Balik Urutan.
-- Pembacaan WhatsApp tidak berhenti diam-diam di tengah: ada pemulihan bertahap (sekitar 3 menit) dan pesan jelas bila WhatsApp tidak memuat pesan lama.
-- Logo sidebar di tengah, roda mouse di Tentang Pengembang, dan dropdown tertutup sendiri saat klik di luar atau pindah menu.
+
+Perubahan v0.21.1:
+- Jendela "Open" (Explorer) asli yang nyasar di Chrome JMS (karena jaringan lambat) sekarang ditutup otomatis oleh bot, lalu pekerjaan dilanjutkan sendiri tanpa perintah tambahan.
+- Waktu tunggu pemilih file saat unggah foto diperpanjang (15 dan 8 detik) agar tidak kalah oleh jaringan lambat.
+- Bila unggah foto tetap gagal (sebelum Simpan), formulir dikosongkan dan resi dicoba ulang otomatis setelah 2 menit (maksimal 3 kali). Setelah itu PERLU DIPERIKSA MANUAL, tanpa menghentikan seluruh Full Otomatis.
+- Sesi JMS habis: bot mendeteksi halaman login, menjeda dengan aman, mengisi akun tersimpan Chrome dan menekan Login, lalu membunyikan peringatan + kedip taskbar agar Anda menggeser puzzle. Setelah masuk, bot membuka Registrasi Retur lagi dan lanjut sendiri. Bot TIDAK menyelesaikan puzzle dan TIDAK membaca atau menyimpan sandi.
+- Waktu halaman login muncul dicatat di login_log.txt (Folder Data) untuk mengetahui lama sesi JMS.
