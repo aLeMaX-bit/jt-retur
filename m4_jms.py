@@ -107,7 +107,7 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
             res["layak"] += 1
         else:
             kind = jmstoast.classify(note)
-            if kind == jmstoast.SUDAH_REGIS:             # sudah terdaftar di JMS: selesai, jangan didaftarkan lagi
+            if jmstoast.registered(kind):                # 084/120/122: sudah pernah diregistrasi retur: selesai, jangan didaftarkan lagi
                 it["state"], it["note"] = RUN.SUDAH_JMS, jmstoast.note_for(kind, note)
                 RUN.save_row(db, it)
                 db.set(it["awb"], it["urut"], it["reason"] or "", core.SUDAH_JMS, it["note"])

@@ -2,7 +2,7 @@ name: Uji GUI (Windows)
 
 on:
   push:
-    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa", "menu4-v20", "excel-kolom-a", "v0202", "v0210", "v0211", "v0220"]
+    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa", "menu4-v20", "excel-kolom-a", "v0202", "v0210", "v0211", "v0220", "v0221"]
   workflow_dispatch:
 
 jobs:

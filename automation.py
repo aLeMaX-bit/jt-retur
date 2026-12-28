@@ -604,11 +604,11 @@ class Worker(PrintMixin, threading.Thread):
             if not self.form_empty():
                 raise StopRun("Formulir tidak bisa dikosongkan, hentikan dan periksa manual.")
             kind = jmstoast.classify(why)
-            if kind == jmstoast.SUDAH_REGIS:          # JMS sudah mencatat retur resi ini (bukan oleh bot ini): selesai
+            if jmstoast.registered(kind):             # 084/120/122: sudah pernah diregistrasi retur di JMS -> selesai
                 return core.SUDAH_JMS, jmstoast.note_for(kind, why), elapsed
             if kind == jmstoast.NO_SCAN:              # belum ada scan paket bermasalah: tunggu, cek ulang berkala
                 return core.MENUNGGU_SCAN, jmstoast.note_for(kind, why), elapsed
-            if kind:                                  # sudah konfirmasi / TTD: tidak boleh retur
+            if kind:                                  # jenis toast lain yang dikenal
                 return TIDAK_BISA, jmstoast.note_for(kind, why), elapsed
             note = "Informasi paket tidak muncul" + (" (%s)" % why if why else "")
             return TIDAK_BISA, note, elapsed

@@ -419,9 +419,14 @@ check("Toast 093: baris tunggu dibersihkan setelah selesai", not RUN.wait_has(t1
 check("Toast 084: SUDAH_JMS (selesai, bukan BERHASIL), tidak diunduh/didaftarkan, tabel pusat SUDAH TERDAFTAR DI JMS",
       b14[V]["state"] == RUN.SUDAH_JMS and t14["db"].get(V)[0] == core.SUDAH_JMS and all(V not in x for x in t14["env"]["dl_batches"])
       and all(c[0] != V for c in t14["worker"].calls), str((b14[V]["state"], t14["db"].get(V))))
-check("Toast 120/122: TIDAK_BISA dengan keterangan jelas, tidak didaftarkan",
-      b14[X]["state"] == RUN.TIDAK_BISA and "konfirmasi" in b14[X]["note"].lower() and b14[Y]["state"] == RUN.TIDAK_BISA and "TTD" in b14[Y]["note"]
+check("Toast 084/120/122: SATU golongan 'sudah pernah diregistrasi' = SUDAH_JMS (selesai), tidak didaftarkan, keterangan seragam + kode asli",
+      all(b14[k]["state"] == RUN.SUDAH_JMS and t14["db"].get(k)[0] == core.SUDAH_JMS for k in (V, X, Y))
+      and all("Sudah pernah diregistrasi retur di JMS" in b14[k]["note"] for k in (V, X, Y))
+      and "999006120" in b14[X]["note"] and "999006122" in b14[Y]["note"] and "999006084" in b14[V]["note"]
       and all(c[0] not in (X, Y) for c in t14["worker"].calls), str((b14[X]["note"], b14[Y]["note"])))
+check("Toast: registered() hanya untuk 084/120/122 (093 dan tidak dikenal bukan)",
+      all(jmstoast.registered(k) for k in (jmstoast.SUDAH_REGIS, jmstoast.SUDAH_KONFIRMASI, jmstoast.SUDAH_TTD))
+      and not jmstoast.registered(jmstoast.NO_SCAN) and not jmstoast.registered(""))
 check("SUDAH_JMS dianggap selesai (is_done) tapi bukan BERHASIL", core.is_done(core.SUDAH_JMS) and core.SUDAH_JMS != core.BERHASIL)
 t14b = build(photos={V}, rounds=[[V], []])               # dijalankan lagi: V sudah selesai di tabel pusat -> dilewati
 t14b["db"].set(V, 1, TOLAK_R, core.SUDAH_JMS, "x")

@@ -4,9 +4,15 @@ Toast JMS berbentuk "<kode>:<kalimat>". Pengenal UTAMA adalah kalimatnya (kode b
 pengenal cadangan bila kalimatnya tidak terbaca utuh. Toast yang tidak dikenal TIDAK ditebak: jenisnya kosong."""
 
 NO_SCAN = "NO_SCAN"              # 999006093: belum ada scan paket bermasalah -> menunggu, dicek ulang
-SUDAH_REGIS = "SUDAH_REGIS"      # 999006084: sudah didaftarkan retur -> selesai (bukan oleh bot ini)
-SUDAH_KONFIRMASI = "SUDAH_KONFIRMASI"   # 999006120: sudah konfirmasi retur -> tidak boleh retur
-SUDAH_TTD = "SUDAH_TTD"          # 999006122: sudah TTD retur -> tidak boleh retur
+SUDAH_REGIS = "SUDAH_REGIS"      # 999006084: sudah didaftarkan retur
+SUDAH_KONFIRMASI = "SUDAH_KONFIRMASI"   # 999006120: sudah konfirmasi retur (sesudah 084, 1 menit - 24 jam)
+SUDAH_TTD = "SUDAH_TTD"          # 999006122: sudah TTD retur (sesudah 120, paket diterima seller)
+# Keputusan admin 28 Des: ketiganya SATU golongan "sudah pernah diregistrasi retur" -> selesai, tidak masuk daftar proses lagi.
+REGISTERED = (SUDAH_REGIS, SUDAH_KONFIRMASI, SUDAH_TTD)
+
+
+def registered(kind):
+    return kind in REGISTERED
 
 _PHRASES = (
     (NO_SCAN, ("tidak memiliki scan untuk paket bermasalah",)),
@@ -16,10 +22,11 @@ _PHRASES = (
 )
 _CODES = {"999006093": NO_SCAN, "999006084": SUDAH_REGIS, "999006120": SUDAH_KONFIRMASI, "999006122": SUDAH_TTD}
 
+LABEL_REGISTERED = "Sudah pernah diregistrasi retur di JMS"
 LABELS = {
-    SUDAH_KONFIRMASI: "Sudah konfirmasi retur di JMS, tidak boleh retur",
-    SUDAH_TTD: "Sudah TTD retur di JMS, tidak boleh retur",
-    SUDAH_REGIS: "Sudah terdaftar retur di JMS",
+    SUDAH_KONFIRMASI: LABEL_REGISTERED,
+    SUDAH_TTD: LABEL_REGISTERED,
+    SUDAH_REGIS: LABEL_REGISTERED,
     NO_SCAN: "Belum ada scan paket bermasalah di JMS",
 }
 
