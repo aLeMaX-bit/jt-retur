@@ -91,10 +91,10 @@ class WaSection:
         self.v_t1 = tk.StringVar(value=self.st.get("wa_t1", "00:00"))
         self.v_t2 = tk.StringVar(value=self.st.get("wa_t2", "23:59"))
 
-        def combo(vals, idx_key, width):
+        def combo(vals, idx_key, width, default=0):
             def mk(f):
                 cb = widgets_b.ComboB(f, pal, (fam, 10), [t(k) for k in vals], width=width, bg=pal["bg"])
-                cb.current(min(max(int(self.st.get(idx_key, 0)), 0), len(vals) - 1))
+                cb.current(min(max(int(self.st.get(idx_key, default)), 0), len(vals) - 1))
                 cb.pack(side="left")
                 setattr(self, idx_key, cb)
             return mk
@@ -102,10 +102,11 @@ class WaSection:
         def entry(var, w):
             return lambda f: ttk.Entry(f, textvariable=var, width=w).pack(side="left")
 
-        self.group(t("m4a_l_mode"), combo(("m4a_mode_semi", "m4a_mode_full"), "wa_auto", 16))
-        self.wa_auto.bind("<<ComboboxSelected>>", lambda e: self.sync_buttons())
+        self.group(t("m4a_l_mode"), combo(("m4a_mode_semi", "m4a_mode_full"), "wa_auto", 16, default=1))   # Full Otomatis = bawaan
+        self.wa_auto.bind("<<ComboboxSelected>>", lambda e: (self.st.__setitem__("wa_auto", self.wa_auto.current()), self.sync_buttons()))
         self.v_keep = tk.IntVar(value=int(self.st.get("wa_keep_sb", 1)))
-        self.group("", lambda f: ttk.Checkbutton(f, text=t("m4a_keep_standby"), variable=self.v_keep).pack(side="left"))
+        # kotak ini hanya berlaku di Full Otomatis: disembunyikan di Semi (lihat sync_buttons)
+        self.g_keep = self.group("", lambda f: ttk.Checkbutton(f, text=t("m4a_keep_standby"), variable=self.v_keep).pack(side="left"))
         def entry_pick(var, w, kind, on_pick=None):
             """Kotak isian (tetap bisa diketik) + tombol ▾ pembuka kalender / pemilih jam."""
             def mk(f):
@@ -184,6 +185,7 @@ class WaSection:
         try:
             on = self.auto.running
             full = self.full_mode() or on
+            self._r2.show(self.g_keep, full)
             self.b_read.configure(text=t("m4a_start") if full else t("m4w_read"))
             self.b_stop.configure(text=t("m4a_stop") if full else t("m4w_stop"))
             self.b_standby.configure(text=t("m4a_sb_start") if full else (t("m4w_sb_stop") if self.st.get("standby") else t("m4w_sb_start")))

@@ -255,6 +255,7 @@ class Flow(tk.Frame):
     def __init__(self, parent, pal, gap=8):
         super().__init__(parent, bg=pal["bg"], height=30)
         self.items, self.gap, self._size = [], gap, None
+        self.hidden = set()                            # id(widget) yang sedang disembunyikan (tetap ada di daftar)
         self.bind("<Configure>", lambda e: self.layout())
 
     def add(self, w):
@@ -263,12 +264,29 @@ class Flow(tk.Frame):
         w.bind("<Configure>", lambda e: self.after_idle(self.layout), add="+")   # ukuran tombol berubah (teks baru)
         self.after_idle(self.layout)
 
+    def is_shown(self, w):
+        return id(w) not in self.hidden
+
+    def show(self, w, on):
+        """Tampilkan/sembunyikan satu isi baris tanpa menghapusnya; sisanya otomatis merapat."""
+        if on == self.is_shown(w):
+            return
+        if on:
+            self.hidden.discard(id(w))
+            w.place(x=0, y=0)
+        else:
+            self.hidden.add(id(w))
+            w.place_forget()
+        self.after_idle(self.layout)
+
     def layout(self):
         width = self.winfo_width()
         if width < 60 or not self.items:
             return
         x = y = rowh = 0
         for w in self.items:
+            if id(w) in self.hidden:
+                continue
             rw, rh = w.winfo_reqwidth(), w.winfo_reqheight()
             if x > 0 and x + rw > width:
                 x, y, rowh = 0, y + rowh + self.gap, 0

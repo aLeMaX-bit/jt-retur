@@ -1018,13 +1018,13 @@ for _k, _i, _e, _z in [
     ("m4s_wa", "WhatsApp", "WhatsApp", "WhatsApp"),
     ("m4w_hint",
      "Bot MEMBACA grup WhatsApp POD (tidak mengetik, tidak mengirim, tidak menekan pesan) untuk menemukan nomor resi pada rentang waktu yang "
-     "Anda pilih. Buka dulu WhatsApp (tombol di bawah), buka grup POD, lalu tekan Baca Grup. Resi yang ditemukan dimasukkan ke Daftar Resi; "
+     "Anda pilih. Buka dulu WhatsApp (tombol di bawah), buka grup POD, lalu tekan Mulai Full Otomatis (atau Baca Grup di mode Semi). Resi yang ditemukan dimasukkan ke Daftar Resi; "
      "fotonya diunduh dan didaftarkan lewat bagian Proses.",
      "The bot only READS the POD WhatsApp group (it never types, sends or clicks messages) to find resi numbers in the time range you pick. "
-     "Open WhatsApp first (button below), open the POD group, then press Read Group. Found resi go into the Resi List; the photos are "
+     "Open WhatsApp first (button below), open the POD group, then press Start Full Automatic (or Read Group in Semi mode). Found resi go into the Resi List; the photos are "
      "downloaded and registered from the Process section.",
      "机器人只“读取”POD 的 WhatsApp 群（不输入、不发送、不点击消息），查找所选时间范围内的运单号。请先打开 WhatsApp（下方按钮），打开 POD 群，"
-     "再点“读取群”。找到的运单号会加入运单号列表；照片在“处理”部分下载并登记。"),
+     "再点“开始全自动”（半自动模式下点“读取群”）。找到的运单号会加入运单号列表；照片在“处理”部分下载并登记。"),
     ("m4w_open", "Buka WhatsApp", "Open WhatsApp", "打开 WhatsApp"),
     ("m4w_check", "Periksa WhatsApp", "Check WhatsApp", "检查 WhatsApp"),
     ("m4w_read", "Baca Grup", "Read Group", "读取群"),
@@ -1055,9 +1055,9 @@ for _k, _i, _e, _z in [
      "无法识别时间。请按 08:30 的格式填写。"),
     ("m4w_busy", "Bot lain sedang berjalan. Tunggu selesai atau hentikan dulu.",
      "Another bot is running. Wait for it to finish or stop it first.", "另一个机器人正在运行。请等待其完成或先停止。"),
-    ("m4w_opened", "WhatsApp dibuka. Masuk (scan QR bila diminta), buka grup POD, lalu tekan Baca Grup.",
-     "WhatsApp opened. Log in (scan the QR if asked), open the POD group, then press Read Group.",
-     "WhatsApp 已打开。请登录（如需扫描二维码），打开 POD 群，再点“读取群”。"),
+    ("m4w_opened", "WhatsApp dibuka. Masuk (scan QR bila diminta), buka grup POD, lalu tekan Mulai Full Otomatis (atau Baca Grup di mode Semi).",
+     "WhatsApp opened. Log in (scan the QR if asked), open the POD group, then press Start Full Automatic (or Read Group in Semi mode).",
+     "WhatsApp 已打开。请登录（如需扫描二维码），打开 POD 群，再点“开始全自动”（半自动模式下点“读取群”）。"),
     ("m4w_open_fail", "WhatsApp belum bisa dibuka.", "WhatsApp could not be opened.", "无法打开 WhatsApp。"),
     ("m4w_err", "Gagal: %s", "Failed: %s", "失败：%s"),
     ("m4w_checking", "Memeriksa WhatsApp ...", "Checking WhatsApp ...", "正在检查 WhatsApp ..."),

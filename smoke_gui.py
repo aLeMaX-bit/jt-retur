@@ -973,11 +973,16 @@ try:
             check("WhatsApp (%s): waktu, resi, keadaan tidak terpotong" % _lg, len(_wt.get_children()) == 3 and not _bad, str(_bad))
             _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
             check("WhatsApp (%s): tombol tidak terpotong" % _lg, not _clipw, str(_clipw))
-            check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati" % _lg, _wa.b_standby._text == UR5.t("m4w_sb_start"), _wa.b_standby._text)
-            check("WhatsApp (%s): pilihan mode Semi Otomatis (bawaan) dan Full Otomatis" % _lg, _wa.wa_auto.current() == 0 and not _wa.full_mode())
+            check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati (Full Otomatis bawaan)" % _lg, _wa.b_standby._text == UR5.t("m4a_sb_start"), _wa.b_standby._text)
+            check("WhatsApp (%s): Full Otomatis adalah mode bawaan, kotak Lanjut Standby tampil" % _lg,
+                  _wa.wa_auto.current() == 1 and _wa.full_mode() and _wa._r2.is_shown(_wa.g_keep) and _wa.b_read._text == UR5.t("m4a_start"))
+            _wa.wa_auto.current(0); _wa.sync_buttons(); a.update()
+            check("WhatsApp (%s): mode Semi Otomatis tersedia dan kotak Lanjut Standby disembunyikan" % _lg,
+                  _wa.wa_auto.current() == 0 and not _wa.full_mode() and not _wa._r2.is_shown(_wa.g_keep) and not _wa.g_keep.winfo_ismapped())
             check("WhatsApp (%s): tabel punya kolom No dan jumlah resi tampil" % _lg,
                   "n" in _wa.tv["columns"] and _wa.tv.set(_wa.tv.get_children()[1], "n") == "2" and str(_wa.cnt.cget("text")).endswith("3"), str(_wa.cnt.cget("text")))
             _wa.wa_auto.current(1); _wa.sync_buttons(); a.update()
+            check("WhatsApp (%s): kembali ke Full Otomatis, kotak Lanjut Standby tampil lagi" % _lg, _wa._r2.is_shown(_wa.g_keep) and _wa.g_keep.winfo_ismapped())
             check("WhatsApp (%s): mode Full Otomatis mengganti label tombol" % _lg,
                   _wa.full_mode() and _wa.b_read._text == UR5.t("m4a_start") and _wa.b_stop._text == UR5.t("m4a_stop") and
                   _wa.b_standby._text == UR5.t("m4a_sb_start"), str((_wa.b_read._text, _wa.b_stop._text, _wa.b_standby._text)))
