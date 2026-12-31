@@ -505,9 +505,137 @@ def jms_url_dialog(app):
     return dlg
 
 
+# ---------------------------------------------------------------- Riwayat Login JMS
+def login_log_dialog(app):
+    import loginlog
+    pal, fam = app.pal(), app.font_family
+    dlg = app.make_dialog(t("lgl_title"))
+    wrap = tk.Frame(dlg, bg=pal["bg"])
+    wrap.pack(fill="both", expand=True, padx=22, pady=18)
+    tk.Label(wrap, text=t("lgl_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), justify="left", anchor="w",
+             wraplength=620).pack(fill="x", pady=(0, 8))
+    st = tk.Label(wrap, text="", bg=pal["bg"], fg=pal["sub"], font=(fam, 10, "bold"), anchor="w")
+    st.pack(fill="x", pady=(0, 6))
+    fr = tk.Frame(wrap, bg=pal["bg"])
+    fr.pack(fill="both", expand=True)
+    txt = tk.Text(fr, width=84, height=16, bg=pal["field"], fg=pal["fg"], font=("Consolas", 10), wrap="none", relief="flat")
+    sb = tk.Scrollbar(fr, command=txt.yview)
+    txt.config(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    txt.pack(side="left", fill="both", expand=True)
+
+    def fill():
+        lw = getattr(app, "login_watch", None)
+        st.config(text=lw.status_text() if lw else "")
+        lines = loginlog.tail(200)
+        txt.config(state="normal")
+        txt.delete("1.0", "end")
+        txt.insert("end", "\n".join(lines) if lines else t("lgl_empty"))
+        txt.see("end")
+        txt.config(state="disabled")
+
+    def copy():
+        app.clipboard_clear()
+        app.clipboard_append("\n".join(loginlog.tail(200)))
+    bt = tk.Frame(wrap, bg=pal["bg"])
+    bt.pack(fill="x", pady=(12, 0))
+    AnimButton(bt, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right")
+    AnimButton(bt, t("lgl_copy"), copy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right", padx=8)
+    AnimButton(bt, t("reg_refresh"), fill, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+    fill()
+    app.center(dlg)
+    return dlg
+
+
+# ---------------------------------------------------------------- Segarkan JMS Berkala
+def jms_refresh_dialog(app):
+    import jms_refresh as JR
+    ctl = app.jms_refresh
+    pal, fam = app.pal(), app.font_family
+    dlg = app.make_dialog(t("jr_title"))
+    wrap = tk.Frame(dlg, bg=pal["bg"])
+    wrap.pack(fill="both", expand=True, padx=22, pady=18)
+    tk.Label(wrap, text=t("jr_hint"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), justify="left", anchor="w", wraplength=560).pack(fill="x", pady=(0, 10))
+    s = ctl.settings()
+    v_on = tk.BooleanVar(value=s["enabled"])
+    tk.Checkbutton(wrap, text=t("jr_enable"), variable=v_on, bg=pal["bg"], fg=pal["fg"], selectcolor=pal["bg"], activebackground=pal["bg"],
+                   activeforeground=pal["fg"], font=(fam, 10, "bold"), anchor="w").pack(fill="x")
+    r1 = tk.Frame(wrap, bg=pal["bg"])
+    r1.pack(fill="x", pady=(8, 2))
+    tk.Label(r1, text=t("jr_start"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10)).pack(side="left")
+    v_start = tk.StringVar(value=s["start"])
+    b1, _e1 = widgets_b.entry_b(r1, pal, (fam, 10), v_start, width=7)
+    b1.pack(side="left", padx=(6, 18))
+    tk.Label(r1, text=t("jr_interval"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10)).pack(side="left")
+    v_int = tk.StringVar(value=str(s["interval"]))
+    b2, _e2 = widgets_b.entry_b(r1, pal, (fam, 10), v_int, width=5)
+    b2.pack(side="left", padx=(6, 0))
+    tk.Label(wrap, text=t("jr_days"), bg=pal["bg"], fg=pal["fg"], font=(fam, 10), anchor="w").pack(fill="x", pady=(8, 0))
+    r2 = tk.Frame(wrap, bg=pal["bg"])
+    r2.pack(fill="x")
+    v_days = [tk.BooleanVar(value=bool(s["days"][i])) for i in range(7)]
+    for i in range(7):
+        tk.Checkbutton(r2, text=t("jr_day%d" % i), variable=v_days[i], bg=pal["bg"], fg=pal["fg"], selectcolor=pal["bg"],
+                       activebackground=pal["bg"], activeforeground=pal["fg"], font=(fam, 10)).pack(side="left", padx=(0, 6))
+    r3 = tk.Frame(wrap, bg=pal["bg"])
+    r3.pack(fill="x", pady=(4, 0))
+
+    def setdays(vals):
+        for v, x in zip(v_days, vals):
+            v.set(bool(x))
+    AnimButton(r3, t("jr_weekdays"), lambda: setdays([1, 1, 1, 1, 1, 0, 0]), pal, "normal", font=(fam, 9), bg=pal["bg"]).pack(side="left")
+    AnimButton(r3, t("jr_everyday"), lambda: setdays([1] * 7), pal, "normal", font=(fam, 9), bg=pal["bg"]).pack(side="left", padx=8)
+    msg = tk.Label(wrap, text="", bg=pal["bg"], fg=pal["sub"], font=(fam, 10), anchor="w", justify="left", wraplength=560)
+    st = tk.Label(wrap, text="", bg=pal["bg"], fg=pal["fg"], font=(fam, 10, "bold"), anchor="w", justify="left", wraplength=560)
+    st.pack(fill="x", pady=(12, 2))
+    msg.pack(fill="x")
+
+    def save():
+        if JR.parse_hhmm(v_start.get()) is None:
+            msg.config(text=t("jr_bad_time"))
+            return
+        try:
+            n = int(v_int.get().strip())
+            if not JR.MIN_INTERVAL <= n <= JR.MAX_INTERVAL:
+                raise ValueError
+        except ValueError:
+            msg.config(text=t("jr_bad_interval", JR.MIN_INTERVAL, JR.MAX_INTERVAL))
+            return
+        days = [1 if v.get() else 0 for v in v_days]
+        if v_on.get() and not any(days):
+            msg.config(text=t("jr_no_day"))
+            return
+        h = JR.parse_hhmm(v_start.get())
+        ctl.update(enabled=bool(v_on.get()), start="%02d:%02d" % (h // 60, h % 60), interval=n, days=days)
+        msg.config(text=t("jr_saved"))
+        tick()
+
+    def now_test():
+        if not ctl.settings()["enabled"] and not messagebox.askyesno(t("jr_title"), t("jr_now_ask"), parent=dlg):
+            return
+        ok = ctl.start_refresh(manual=True)
+        msg.config(text=t("jr_now_started") if ok else t("jr_now_busy"))
+
+    def tick():
+        try:
+            st.config(text=t("jr_status", ctl.status_text()))
+            dlg.after(1000, tick)
+        except Exception:
+            pass
+    bt = tk.Frame(wrap, bg=pal["bg"])
+    bt.pack(fill="x", pady=(12, 0))
+    AnimButton(bt, t("jr_save"), save, pal, "accent", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+    AnimButton(bt, t("jr_now"), now_test, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left", padx=8)
+    AnimButton(bt, t("lgl_menu").rstrip("."), lambda: login_log_dialog(app), pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left")
+    AnimButton(bt, t("rs_close"), dlg.destroy, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="right")
+    tick()
+    app.center(dlg)
+    return dlg
+
+
 # ---------------------------------------------------------------- Status Sinkronisasi (registry bersama)
 _REG_ERR = {"config": "reg_err_config", "kode": "reg_err_kode", "key": "reg_err_key", "net": "reg_err_net",
-            "auth": "reg_err_auth"}
+            "auth": "reg_err_auth", "sandi": "reg_err_sandi", "sandi_lock": "reg_err_sandi_lock"}
 
 
 def reg_error_text(kind, extra=""):
@@ -633,6 +761,24 @@ def registry_dialog(app):
         box, _en = widgets_b.entry_b(row, pal, (fam, 10), days, width=8)
         box.pack(side="left")
 
+        def with_sandi(action):
+            """Server memakai sandi admin? Bila ya, minta sandi (tidak disimpan di aplikasi, hanya dikirim sekali)."""
+            def asked(need, e):
+                if e is not None:
+                    say(reg_error_text(getattr(e, "kind", "other"), str(e)))
+                    return
+                if not need:
+                    action(None)
+                    return
+                pw = simpledialog.askstring(t("reg_title"), t("reg_sandi_ask"), parent=dlg, show="*")
+                if pw is None:
+                    return
+                if not pw.strip():
+                    say(t("reg_err_sandi"))
+                    return
+                action(pw)
+            bg(reg.sandi_required, asked)
+
         def save_auto():
             try:
                 d = int(days.get().strip())
@@ -641,7 +787,11 @@ def registry_dialog(app):
             except ValueError:
                 say(t("reg_days_bad"))
                 return
-            bg(lambda: reg.set_auto(auto.get(), d), lambda r, e: say(t("reg_auto_saved") if e is None else reg_error_text(getattr(e, "kind", "other"), str(e))))
+            en_, dd_ = auto.get(), d
+
+            def do(sandi):
+                bg(lambda: reg.set_auto(en_, dd_, sandi), lambda r, e: say(t("reg_auto_saved") if e is None else reg_error_text(getattr(e, "kind", "other"), str(e))))
+            with_sandi(do)
         AnimButton(row, t("reg_auto_save"), save_auto, pal, "normal", font=(fam, 10), bg=pal["bg"]).pack(side="left", padx=8)
 
         def delete_old():
@@ -659,8 +809,10 @@ def registry_dialog(app):
                     say(t("reg_del_none"))
                     return
                 if messagebox.askyesno(t("reg_title"), t("reg_del_ask", d, n), parent=dlg):
-                    bg(lambda: reg.delete_old(d), lambda r, e2: (say(t("reg_deleted", r)) if e2 is None
-                                                              else say(reg_error_text(getattr(e2, "kind", "other"), str(e2)))) or refresh())
+                    def do(sandi):
+                        bg(lambda: reg.delete_old(d, sandi), lambda r, e2: (say(t("reg_deleted", r)) if e2 is None
+                                                                         else say(reg_error_text(getattr(e2, "kind", "other"), str(e2)))) or refresh())
+                    with_sandi(do)
             bg(lambda: reg.count_old(d), counted)
 
         def push_old():

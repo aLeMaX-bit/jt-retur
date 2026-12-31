@@ -18,6 +18,11 @@ from anim import AnimButton
 from dlg_b import messagebox
 from i18n import t
 
+try:                      # Pusat Belajar POD: tampilan opsional; bila gagal dimuat, Daftar Periksa tetap bekerja seperti biasa
+    import ui_pod_learn as UPL
+except Exception:         # noqa: BLE001
+    UPL = None
+
 KEY = "podretur"
 SPEEDS = ("m4_w_1", "m4_w_2", "m4_w_3")
 
@@ -220,10 +225,10 @@ class RunSection:
         self.btn(t("m4r_start"), self.start_all, "accent")
         self.btn(t("m4r_pause"), self.pause)
         self.btn(t("m4r_resume"), self.resume)
-        self.btn(t("m4r_stop"), self.stop)
-        self.btn(t("kill_bot"), self.app.kill_bots)
+        self.btn(t("m4r_stop"), self.stop, "gray")
+        self.btn(t("kill_bot"), self.app.kill_bots, "gray")
         self.btn(t("m4r_retry"), self.retry_failed)
-        self.btn(t("open_site"), self.app.open_site)
+        self.btn(t("open_site"), self.app.open_site, "red")
         self.btn(t("m4r_export"), self.export)
         self.btn(t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.say))
         self.btn(t("open_data"), self.app.open_data)
@@ -573,6 +578,8 @@ class CheckSection:
         ttk.Label(rr, text=t("m4r_ck_reason")).pack(side="left", padx=(0, 8))
         self.cbr = widgets_b.ComboB(rr, pal, (fam, 10), RUN.reason_options(), width=46, bg=pal["bg"], favs=reasons.Favs())
         self.cbr.pack(side="left")
+        if UPL is not None:
+            ttk.Label(pg, text=t("pl_keys_ck"), style="Hint.TLabel", wraplength=700, justify="left", padding=(12, 2, 12, 0)).pack(fill="x")
         self.sum = ttk.Label(pg, text="", justify="left", wraplength=700, padding=(12, 4, 12, 4))
         self.sum.pack(fill="x")
         self.sum.bind("<Configure>", lambda e, w=self.sum: w.configure(wraplength=max(300, e.width - 28)))
@@ -593,11 +600,25 @@ class CheckSection:
         for c, k, w in zip(CCOLS, CCOL_KEYS, fit_cols(self.tv, CCOLS, CCOL_W, need, {"dec": 190, "sug": 280, "why": 300})):
             self.tv.heading(c, text=t(k), anchor="w")
             self.tv.column(c, width=w, minwidth=CSTRETCH.get(c, 40), anchor="w", stretch=(c in CSTRETCH))
+        self.panel = self.why = None
+        if UPL is not None:                                  # pratinjau foto di dalam aplikasi + kotak alasan opsional
+            try:
+                self.panel = UPL.PhotoPanel(fr, pal, fam, open_full=open_file)
+                self.panel.pack(side="right", fill="y", padx=(8, 0))
+                self.why = UPL.WhyBar(pg, pal, fam)
+            except Exception as e:                           # noqa: BLE001
+                CTL.log_error(e, "Pratinjau foto")
+                self.panel = self.why = None
         self.tv.pack(side="left", fill="both", expand=True)
         sb.pack(side="right", fill="y")
         for tag, col in tag_colors(pal).items():
             self.tv.tag_configure(tag, foreground=col)
         self.tv.bind("<Double-1>", self._dbl)
+        if self.panel is not None:
+            self.tv.bind("<<TreeviewSelect>>", self._on_sel)
+            self.tv.bind("1", lambda e: self._key(RUN.DD_TOLAK))
+            self.tv.bind("2", lambda e: self._key(RUN.DD_TIDAK))
+            self.tv.bind("<Return>", lambda e: self._key(self.cbr.get()))
         self.cc = retry_ui.attach_copy(self.app, self.tv, self.say, sync_rows=True)
 
     # ------------------------------------------------------------------ data
@@ -700,8 +721,51 @@ class CheckSection:
         if not dd:
             self.say(t("m4r_ck_need_reason"))
             return
+        self._pick(sel, dd)
+
+    # ------------------------------------------------------------------ pratinjau dan pintasan (Pusat Belajar POD)
+    def _photo_of(self, awb):
+        it = next((x for x in self.ctl.items if x["awb"] == awb), None)
+        return (it or {}).get("photo") or ""
+
+    def _on_sel(self, _e=None):
+        sel = self.sel_awbs()
+        if not sel or self.panel is None:
+            return
+        self.panel.show(self._photo_of(sel[0]), sel[0])
+        kids = list(self.tv.get_children())
+        if sel[-1] in kids and kids.index(sel[-1]) + 1 < len(kids):
+            self.panel.preload(self._photo_of(kids[kids.index(sel[-1]) + 1]))
+
+    def _next_awb(self, awb):
+        kids = list(self.tv.get_children())
+        return kids[kids.index(awb) + 1] if awb in kids and kids.index(awb) + 1 < len(kids) else None
+
+    def _pick(self, sel, dd):
+        """Terapkan alasan, lalu pindah ke baris berikutnya (selesai tanpa mouse). Kotak alasan admin hanya muncul bila
+        pilihan berbeda dari tebakan mesin dan boleh dilewati."""
+        nxt = self._next_awb(sel[-1])
         n = self.ctl.apply_reason(sel, dd)
         self.say(t("m4r_ck_applied", n, dd))
+        try:
+            r = RUN.LEARN_LAST.get(sel[-1])
+            if self.why is not None:
+                if r and r[1]:
+                    self.why.show(r[0])
+                else:
+                    self.why.hide()
+            if nxt and self.tv.exists(nxt):
+                self.tv.selection_set(nxt)
+                self.tv.focus(nxt)
+                self.tv.see(nxt)
+        except Exception as e:                               # noqa: BLE001
+            CTL.log_error(e, "Pintasan Daftar Periksa")
+
+    def _key(self, dd):
+        sel = self.sel_awbs()
+        if dd and sel and self._can_edit():
+            self._pick(sel, dd)
+        return "break"
 
     def accept(self):
         if not self._can_edit():

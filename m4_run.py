@@ -375,6 +375,7 @@ def analyse_items(items, db, workers, stop, out, analyse=None):
         _fill(it, r)
         it["size"], it["mtime"] = st.st_size, st.st_mtime
         save_row(db, it)
+        _learn_analysed(it)
         out.put(("item", it))
 
     def guarded(it):
@@ -409,6 +410,30 @@ def pending(db):
     return sorted(rows, key=lambda r: (r["urut"] or 0, r["awb"]))
 
 
+LEARN_LAST = {}          # awb -> (id_belajar, tak_cocok) dari pilihan admin terakhir (dibaca tampilan untuk kotak alasan opsional)
+
+
+def _learn_analysed(it):
+    """Pusat Belajar POD: simpan salinan foto + tebakan mesin. Gagal apa pun TIDAK mengganggu registrasi."""
+    try:
+        import pod_learn
+        pod_learn.on_analysed(it)
+    except Exception:
+        pass
+
+
+def _learn_admin(it, dropdown):
+    try:
+        import pod_learn
+        r = pod_learn.on_admin(it["awb"], it.get("photo"), dropdown)
+        if r:
+            LEARN_LAST[it["awb"]] = r
+        else:
+            LEARN_LAST.pop(it["awb"], None)
+    except Exception:
+        pass
+
+
 def admin_set_reason(db, awb, dropdown):
     """Admin memilih alasan untuk resi di Daftar Periksa. Dicatat sebagai bukti akurasi bila bot mengusulkan TIDAK
     (alasan sama dengan usulan = bot benar, lain = bot salah). Hanya untuk keadaan PERIKSA atau ALASAN."""
@@ -421,6 +446,7 @@ def admin_set_reason(db, awb, dropdown):
     sug = suggestion(it["decision"])
     it["agree"] = (1 if dropdown == sug else 0) if sug else None
     save_row(db, it)
+    _learn_admin(it, dropdown)
     return True
 
 
@@ -505,6 +531,12 @@ def register_batch(items, db, env, stop, pause, on_update=None, on_progress=None
         if stop.is_set():
             res["stopped"] = "stop"
             log(tr("stop_done"))
+            break
+        sp = getattr(env, "safe_point", None)
+        blk = sp(stop.is_set) if sp else None                 # penyegaran JMS berkala (bila diminta) di antara dua resi
+        if blk:
+            res["stopped"] = "popup"
+            log(blk)
             break
         if it["state"] not in RUNNABLE or not it["reason"]:
             continue

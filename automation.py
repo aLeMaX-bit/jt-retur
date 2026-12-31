@@ -85,9 +85,10 @@ class PopupBlocked(StopRun):
 
 
 from printbot import PrintMixin
+from jms_refresh import RefreshMixin
 
 
-class Worker(PrintMixin, threading.Thread):
+class Worker(RefreshMixin, PrintMixin, threading.Thread):
     """Playwright sync harus dipakai di satu thread; semua perintah lewat antrean."""
 
     def __init__(self):
@@ -97,6 +98,8 @@ class Worker(PrintMixin, threading.Thread):
         self.popups_closed = 0
         self._handled = None
         self.print_page = None
+        self.refresh_req = threading.Event()   # penyegaran JMS berkala diminta (jms_refresh.py); dijalankan di titik aman
+        self.refresh_cb = None
         self.notify = None  # fungsi(teks) untuk memberi tahu aplikasi bila popup ditutup
         self.busy = False   # True selama worker mengerjakan perintah (dipakai penjaga jendela pemilih file)
         self.dlg_watch = winutil.start_dialog_watch(lambda: self.busy, on_close=self._native_closed,

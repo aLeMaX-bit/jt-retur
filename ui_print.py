@@ -56,13 +56,13 @@ class PrintTab:
         self.btn(r1, t("pod_pick_excel"), self.pick_excel)
         self.btn(r1, t("man_btn"), self.manual_input)
         self.btn(r1, t("pod_check_excel"), self.load_plan)
-        self.btn(r1, t("prt_open_site"), self.open_site)
+        self.btn(r1, t("prt_open_site"), self.open_site, "red")
         self.btn(r1, t("prt_open_page"), self.open_page)
         r2 = r1
         self.btn(r2, t("prt_calib"), self.calibrate)
         self.btn(r2, t("prt_start"), lambda: self.start(False), "accent")
-        self.btn(r2, t("pod_stop"), self.stop)
-        self.btn(r2, t("kill_bot"), self.app.kill_bots)
+        self.btn(r2, t("pod_stop"), self.stop, "gray")
+        self.btn(r2, t("kill_bot"), self.app.kill_bots, "gray")
         self.btn(r2, t("reset_chrome"), self.app.reset_chrome)
         self.btn(r2, t("retry_btn"), self.retry_failed)
         self.btn(r2, t("pod_export"), self.export)
@@ -316,6 +316,11 @@ class PrintTab:
             try:
                 for it in todo:
                     if stop.is_set():
+                        break
+                    _sp = getattr(w, "safe_point", None)
+                    blk = _sp(stop.is_set) if _sp else None        # penyegaran JMS berkala (bila diminta) di antara dua resi
+                    if blk:
+                        self.log(blk)
                         break
                     if not w.online() and not w.wait_online(self.log):
                         break

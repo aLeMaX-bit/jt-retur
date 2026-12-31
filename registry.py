@@ -154,6 +154,10 @@ def rpc(cfg, fn, payload, timeout=TIMEOUT):
             msg = str(json.loads(e.read().decode("utf-8", "replace")).get("message", ""))
         except Exception:
             msg = ""
+        if "SANDI_TERKUNCI" in msg:
+            raise RegError("sandi_lock", msg)
+        if "SANDI" in msg:
+            raise RegError("sandi", msg)
         if "AUTH" in msg:
             raise RegError("auth", msg)
         if "KODE" in msg:
@@ -474,11 +478,34 @@ class Registry:
     def count_old(self, days):
         return int((self._call("dadju_hitung_hapus", {"p_days": int(days)}, timeout=6.0) or {}).get("would_delete", 0))
 
-    def delete_old(self, days):
-        return int((self._call("dadju_hapus", {"p_days": int(days)}, timeout=15.0) or {}).get("deleted", 0))
+    def sandi_required(self):
+        """True bila server memakai sandi admin. Server yang belum memakai skrip sandi (fungsi tidak ada) = False (perilaku lama)."""
+        try:
+            return bool((self._call("dadju_sandi_status", {}, timeout=6.0) or {}).get("required"))
+        except RegError as e:
+            if e.kind == "key":                      # fungsi tidak ada di server (skrip sandi belum dijalankan)
+                return False
+            raise
 
-    def set_auto(self, enabled, days):
-        self._call("dadju_set_auto", {"p_enabled": bool(enabled), "p_days": int(days)}, timeout=6.0)
+    @staticmethod
+    def _sandi_result(r):
+        """Server menjawab {'error': 'SANDI_SALAH'|'SANDI_TERKUNCI'} (bukan galat HTTP) agar hitungan salah-sandi tersimpan."""
+        if isinstance(r, dict) and r.get("error"):
+            e = str(r["error"])
+            raise RegError("sandi_lock" if "TERKUNCI" in e else "sandi", e)
+        return r or {}
+
+    def delete_old(self, days, sandi=None):
+        if sandi is None:
+            return int((self._call("dadju_hapus", {"p_days": int(days)}, timeout=15.0) or {}).get("deleted", 0))
+        return int(self._sandi_result(self._call("dadju_hapus", {"p_days": int(days), "p_sandi": sandi}, timeout=15.0)).get("deleted", 0))
+
+    def set_auto(self, enabled, days, sandi=None):
+        """sandi=None: panggilan lama (server tanpa sandi). Sandi tidak pernah disimpan di aplikasi."""
+        if sandi is None:
+            self._call("dadju_set_auto", {"p_enabled": bool(enabled), "p_days": int(days)}, timeout=6.0)
+        else:
+            self._sandi_result(self._call("dadju_set_auto", {"p_enabled": bool(enabled), "p_days": int(days), "p_sandi": sandi}, timeout=6.0))
 
     def register(self, url, key, code, name):
         """Daftarkan komputer ini memakai kode sekali pakai. Mengembalikan None bila berhasil, atau RegError.kind."""
@@ -525,3 +552,90 @@ def enqueue_tx(conn, awb, status):
             r.enqueue_tx(conn, awb, status)
         except Exception:
             pass
+
+
+# ------------------------------------------------------------------ pintu pemeriksaan bersama (dipakai bot LAMA: Excel dan input manual)
+class Gate:
+    """Menanyakan registry bersama SEBELUM sebuah resi dikerjakan di JMS (satu aturan yang sama dengan bot WhatsApp / Daftar Resi).
+    verdict(): 'DONE' (sudah didaftarkan komputer lain), 'CLAIMED' (sedang dikerjakan komputer lain), 'FREE' (boleh, klaim diambil)
+    atau '' (registry mati / server tidak terjangkau: lanjut seperti biasa, JMS sendiri menolak resi ganda). Jaringan per kelompok
+    kecil (CHUNK), hasilnya diingat selama satu putaran."""
+
+    def __init__(self, claim=True):
+        self.claim = claim
+        self.seen = {}
+
+    @staticmethod
+    def on():
+        r = ACTIVE
+        return r is not None and r.active()
+
+    def verdict(self, awb, upcoming=()):
+        r = ACTIVE
+        if r is None or not r.active():
+            return ""
+        if awb not in self.seen:
+            grp = [awb] + [a for a in upcoming if a != awb and a not in self.seen][:CHUNK - 1]
+            try:
+                got = r.check(grp, claim=self.claim)
+            except Exception:
+                got = {}
+            for a in grp:
+                self.seen[a] = got.get(a, "")
+        return self.seen.get(awb, "")
+
+    def forget(self, awb):
+        self.seen.pop(awb, None)
+
+    def screen(self, it, rest, db, tr):
+        """Keputusan untuk SATU item bot lama (kunci: awb, urut, reason) sebelum menyentuh JMS. Mengembalikan None (kerjakan) atau
+        (status, catatan, kunci_log) bila dilewati; keadaan sudah ditulis ke database. tr(kunci, *arg) = fungsi terjemah."""
+        h = db.get(it["awb"])
+        if h and core.is_done(h[0]):                       # menu lain sudah menyelesaikannya selagi antre
+            note = "Sudah berhasil sebelumnya, dilewati" if h[0] == core.BERHASIL else "Sudah terdaftar di JMS, dilewati"
+            it["status"], it["note"] = h[0], note
+            return h[0], note, ""
+        rv = self.verdict(it["awb"], [x["awb"] for x in rest])
+        if rv == "DONE":
+            note = tr("reg_note_done")
+            it["status"], it["note"] = core.SUDAH_JMS, note
+            db.set(it["awb"], it["urut"], it["reason"], core.SUDAH_JMS, note, sync=False)
+            return core.SUDAH_JMS, note, "reg_skip_done"
+        if rv == "CLAIMED":                                # komputer lain sedang mengerjakan: jangan disentuh
+            self.forget(it["awb"])
+            note = tr("reg_note_claimed2")
+            it["status"], it["note"] = core.BELUM, note
+            db.set(it["awb"], it["urut"], it["reason"], core.BELUM, note)
+            return core.BELUM, note, "reg_skip_claimed"
+        return None
+
+    def release_unused(self, db):
+        """Lepas klaim sementara untuk resi yang diklaim tetapi tidak jadi dikerjakan (berhenti di tengah, dsb.)."""
+        r = ACTIVE
+        if r is None or not self.seen:
+            return 0
+        rel = []
+        for a, v in self.seen.items():
+            if v == "FREE":
+                h = db.get(a)
+                if not (h and core.is_done(h[0])):
+                    rel.append(a)
+        if rel:
+            r.release(rel)
+        return len(rel)
+
+
+def precheck_items(items, db, note=""):
+    """Langkah 'Validasi' bot lama: resi berstatus BELUM yang SUDAH didaftarkan komputer lain ditandai SUDAH TERDAFTAR DI JMS
+    (tanpa klaim, tanpa membuka JMS). Mengembalikan jumlah yang ditandai. Server mati / tidak aktif: tidak melakukan apa pun."""
+    g = Gate(claim=False)
+    if not g.on():
+        return 0
+    todo = [i for i in items if i.get("status") == core.BELUM]
+    n = 0
+    for k, it in enumerate(todo):
+        if g.verdict(it["awb"], [x["awb"] for x in todo[k + 1:]]) == "DONE":
+            it["status"], it["note"] = core.SUDAH_JMS, note
+            db.set(it["awb"], it["urut"], it["reason"], core.SUDAH_JMS, note, sync=False)
+            n += 1
+    return n

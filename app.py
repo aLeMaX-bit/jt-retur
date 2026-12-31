@@ -19,12 +19,16 @@ import widgets_b
 from dlg_b import messagebox
 import core
 import registry
+import loginlog
+import jms_refresh
 import i18n
 import uitools
 import retry_ui
 import updater
 import keepalive
 import ui_extra
+import ui_pod_learn
+import pod_learn
 import ui_resi
 import ui_pod
 import ui_print
@@ -39,7 +43,7 @@ except Exception as e:  # playwright belum terpasang
     automation = None
     AUTO_ERR = str(e)
 
-VERSION = "v0.23.2"
+VERSION = "v0.24.0"
 DEFAULT_REPO = "aLeMaX-bit/jt-retur"
 BAD = {core.RESI_BURUK, core.PERIKSA, core.ALASAN_KOSONG, core.ALASAN_ASING, core.FOTO_HILANG, core.TIDAK_BISA, GAGAL, core.DUPLIKAT}
 
@@ -112,9 +116,9 @@ class App(tk.Tk):
         self.view_groups, self.view_btns = {}, []
         self.speed_key = self.speed_default
         self.update_repo = self.cfg.get("update_repo", "") or DEFAULT_REPO
-        self.update_auto = bool(self.cfg.get("update_auto", True))
+        self.update_auto = True                          # cek update otomatis selalu aktif (menu Pengaturan Update dihapus v0.24.0)
         self.update_info = None
-        self.keep_bg = bool(self.cfg.get("keep_bg", True))
+        self.keep_bg = True                               # Tahan di latar belakang: selalu aktif (menunya dihapus v0.24.0)
         keepalive.VISIBLE_ON = self.keep_bg
         self.guard = keepalive.BgGuard((core.PROFILE_DIR, os.path.join(core.DATA_DIR, "chrome-wa")))
         self.items = []
@@ -126,6 +130,11 @@ class App(tk.Tk):
             self.worker.notify = self.log
             _o = self.cfg.get("print_btn_off")
             self.worker.print_btn_off = tuple(_o) if _o else None  # beri tahu di status bila popup website ditutup otomatis
+        self.login_watch = loginlog.Watch(self._login_probe, self._login_idle)   # catat kapan halaman login JMS muncul (juga saat bot menganggur)
+        self.login_watch.start()
+        self.jms_refresh = jms_refresh.Ctl(lambda: self.cfg, self.save_cfg, lambda: self.worker)   # Segarkan JMS berkala (bawaan MATI)
+        self.jms_refresh.start()
+        threading.Thread(target=self._pod_learn_backup, daemon=True).start()   # cadangan harian/mingguan Pusat Belajar (diam-diam, aman)
         self.pause = threading.Event()
         self.stop = threading.Event()
         self.running = False
@@ -302,10 +311,11 @@ class App(tk.Tk):
         s.add_command(label=t("rf_menu"), command=lambda: ui_resi.resi_dialog(self))
         s.add_command(label=t("jmsu_menu"), command=lambda: ui_extra.jms_url_dialog(self))
         s.add_command(label=t("reg_menu"), command=lambda: ui_extra.registry_dialog(self))
+        s.add_command(label=t("lgl_menu"), command=lambda: ui_extra.login_log_dialog(self))
+        s.add_command(label=t("jr_menu"), command=lambda: ui_extra.jms_refresh_dialog(self))
+        s.add_command(label=t("pl_menu"), command=lambda: ui_pod_learn.pod_learn_dialog(self))
         s.add_command(label=t("speed_menu"), command=self.speed_dialog)
-        self.v_keep = tk.BooleanVar(value=self.keep_bg)
-        s.add_checkbutton(label=t("keep_bg_menu"), variable=self.v_keep, command=self.toggle_keep)
-        s.add_command(label=t("update_settings"), command=self.update_settings_dialog)
+        self.v_keep = tk.BooleanVar(value=True)           # tidak ditampilkan; Tahan di latar belakang selalu aktif
         self.menu_items.append((t("m_settings"), s))
         self.settings_menu = s
         # Bantuan
@@ -489,7 +499,8 @@ class App(tk.Tk):
         pal = self.pal("retur")
 
         def btn(text, cmd, style=None):
-            b = AnimButton(top, text, cmd, pal, "accent" if style else "normal", font=(self.font_family, 10))
+            kind = style if style in ("red", "green", "gray") else ("accent" if style else "normal")
+            b = AnimButton(top, text, cmd, pal, kind, font=(self.font_family, 10))
             top.add(b)
             return b
 
@@ -500,13 +511,13 @@ class App(tk.Tk):
         btn(t("pick_folder_short"), self.pick_folder)
         btn(t("validate"), self.do_validate)
         sep()
-        btn(t("open_site"), self.open_site)
+        btn(t("open_site"), self.open_site, "red")
         sep()
         btn(t("start"), self.start, "Accent.TButton")
         btn(t("pause"), self.do_pause)
         btn(t("resume"), self.do_resume)
-        btn(t("stop"), self.do_stop)
-        btn(t("kill_bot"), self.kill_bots)
+        btn(t("stop"), self.do_stop, "gray")
+        btn(t("kill_bot"), self.kill_bots, "gray")
         btn(t("reset_chrome"), self.reset_chrome)
         btn(t("retry_btn"), self.retry_failed)
         sep()
@@ -1046,6 +1057,12 @@ class App(tk.Tk):
             return messagebox.showwarning(t("excel_title"), t("warn_no_rows"))
         try:
             self.items = core.validate(rows, self.folder, self.db)
+            try:                                              # registry bersama: sudah didaftarkan komputer lain? (tanpa klaim)
+                nreg = registry.precheck_items(self.items, self.db, t("reg_note_done"))
+            except Exception:
+                nreg = 0
+            if nreg:
+                self.log(t("reg_validate_done", nreg))
             self.sel.clear()
             self.refresh_table()
         except Exception as e:
@@ -1138,6 +1155,36 @@ class App(tk.Tk):
         """Mode Full Otomatis (Menu 4) sedang berjalan? Memakai Chrome JMS dan Chrome WhatsApp sekaligus."""
         a = self.m4_state.get("actl")
         return bool(a is not None and a.running)
+
+    def _pod_learn_backup(self):
+        try:
+            s = pod_learn.get()
+            if s is not None and s.enabled():
+                s.backup_if_due()
+        except Exception:
+            pass
+
+    def _login_idle(self):
+        w = self.worker
+        try:
+            return bool(w and getattr(w, "ctx", None) and not self.any_busy() and w.q.empty() and not w.busy)
+        except Exception:
+            return False
+
+    def _login_probe(self):
+        """Dijalankan di utas pekerja Chrome JMS (Playwright harus dipakai dari utas itu). Hanya membaca keadaan halaman."""
+        w = self.worker
+        box, ev = {}, threading.Event()
+
+        def job():
+            try:
+                box["r"] = w.login_state() if w.browser_alive() else "none"
+            except Exception:
+                box["r"] = "none"
+            ev.set()
+        w.submit(job)
+        ev.wait(20)
+        return box.get("r", "none")
 
     def any_busy(self):
         pod = self.pod_state.get("thread")
@@ -1280,6 +1327,7 @@ class App(tk.Tk):
 
     def run_batch(self, todo):
         factor = SPEED_FACTOR.get(self.speed_key, 1.0)
+        gate = registry.Gate(claim=True)
         try:
             try:
                 n0 = self.worker.settle_popups(3.0)
@@ -1293,6 +1341,18 @@ class App(tk.Tk):
                 if self.stop.is_set():
                     self.log(t("stop_done"))
                     break
+                _sp = getattr(self.worker, "safe_point", None)
+                blk = _sp(self.stop.is_set) if _sp else None        # penyegaran JMS berkala (bila diminta) di antara dua resi
+                if blk:
+                    self.log(blk)
+                    break
+                sk = gate.screen(it, todo[k:], self.db, t)           # registry bersama + status lokal, SEBELUM menyentuh JMS
+                if sk is not None:
+                    self.after(0, lambda i=it: self.refresh_row(i))
+                    if sk[2]:
+                        self.log(t(sk[2], it["awb"]))
+                    self.after(0, lambda v=k: self.bar.config(value=v))
+                    continue
                 self.log(t("processing", it["awb"], k, len(todo)))
                 if not self.worker.online() and not self.worker.wait_online(self.log):
                     self.log(t("offline_stop"))
@@ -1324,6 +1384,10 @@ class App(tk.Tk):
                     self.log(t("needs_check", it["awb"], note))
                     break
         finally:
+            try:
+                gate.release_unused(self.db)                # lepas klaim resi yang tidak jadi dikerjakan
+            except Exception:
+                pass
             self.running = False
             self.log(t("batch_done"))
 

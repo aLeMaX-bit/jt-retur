@@ -135,11 +135,22 @@ class Srv:
                 if p["p_days"] < 3:
                     raise ValueError("UMUR_MINIMAL_3_HARI")
                 return {"would_delete": 7}
-            if fn == "dadju_hapus":
+            if fn == "dadju_sandi_status":
+                return {"required": bool(getattr(self, "sandi", None))}
+            if fn in ("dadju_hapus", "dadju_set_auto"):          # meniru skrip sandi: tanpa/ salah sandi -> {'error'}, versi lama ditutup
+                pw = getattr(self, "sandi", None)
+                if pw:
+                    if "p_sandi" not in p:
+                        raise ValueError("SANDI_SALAH")
+                    if getattr(self, "bad", 0) >= 5:
+                        return {"error": "SANDI_TERKUNCI"}
+                    if p["p_sandi"] != pw:
+                        self.bad = getattr(self, "bad", 0) + 1
+                        return {"error": "SANDI_SALAH"}
                 if p["p_days"] < 3:
                     raise ValueError("UMUR_MINIMAL_3_HARI")
-                return {"deleted": 7}
-            if fn == "dadju_set_auto":
+                if fn == "dadju_hapus":
+                    return {"deleted": 7}
                 self.auto = (p["p_enabled"], p["p_days"])
                 return {}
             if fn == "dadju_bersih_jika_perlu":
@@ -433,6 +444,100 @@ rX2 = R.Registry(mkdb())
 check("Dimatikan pengguna: tetap mati setelah aplikasi dibuka ulang", rX2.configured() and not rX2.active() and not rX2.auto_pending())
 embedded_cfg.URL = embedded_cfg.KEY = embedded_cfg.CODE = ""
 R.ACTIVE = None
+
+
+# ------------------------------------------------------------------ 10. bot LAMA (Excel + input manual) memakai pintu registry yang sama
+import i18n
+TR = lambda k, *a: i18n.t(k, *a)
+dbX = mkdb()
+rXa = mkreg(dbX)
+S.codes["KODE10"] = True
+rXa.register(HTTP, KEY, "KODE10", "Kantor 10")
+R.ACTIVE = rXa
+P1, P2, P3, P4 = "JY1000000101", "JY1000000102", "JY1000000103", "JY1000000104"
+S.awb[P1] = dict(status="DONE", source="bot", machine="midZ", claim_until=0)
+S.awb[P2] = dict(status="CLAIM", source="", machine="midZ", claim_until=time.time() + 600)
+
+
+def mkitems(awbs):
+    return [{"urut": n, "awb": a, "reason": "Menolak pembayaran DFOD / COD", "status": core.BELUM, "note": ""} for n, a in enumerate(awbs, 1)]
+
+
+# Validasi: yang sudah didaftarkan komputer lain ditandai (tanpa klaim, tanpa JMS)
+its = mkitems([P1, P2, P3])
+n = R.precheck_items(its, dbX, "Sudah didaftarkan di komputer lain")
+check("Excel/manual Validasi: resi DONE di server ditandai SUDAH TERDAFTAR (1 resi), lainnya tetap BELUM",
+      n == 1 and its[0]["status"] == core.SUDAH_JMS and its[1]["status"] == core.BELUM and its[2]["status"] == core.BELUM and dbX.get(P1)[0] == core.SUDAH_JMS, str((n, [i["status"] for i in its])))
+check("Excel/manual Validasi: tanpa klaim baru di server dan tanda dari registry tidak diantrekan kembali", P3 not in S.awb and outbox(dbX) == [])
+# Jalankan: pintu per item
+g = R.Gate(claim=True)
+its = mkitems([P2, P3, P4])
+r_claim = g.screen(its[0], its[1:], dbX, TR)
+check("Excel/manual Jalankan: resi diklaim komputer lain dilewati, tetap BELUM dengan catatan, tidak menyentuh JMS",
+      r_claim is not None and r_claim[0] == core.BELUM and "komputer lain" in r_claim[1] and r_claim[2] == "reg_skip_claimed" and dbX.get(P2)[0] == core.BELUM, str(r_claim))
+r_free = g.screen(its[1], its[2:], dbX, TR)
+check("Excel/manual Jalankan: resi bebas -> dikerjakan (None) dan klaim diambil di server", r_free is None and S.awb.get(P3, {}).get("status") == "CLAIM", str(S.awb.get(P3)))
+S.awb["JY1000000105"] = dict(status="DONE", source="bot", machine="midZ", claim_until=0)
+its2 = mkitems(["JY1000000105"])
+r_done = g.screen(its2[0], [], dbX, TR)
+check("Excel/manual Jalankan: resi DONE di komputer lain dilewati sebagai SUDAH TERDAFTAR (tanpa diantrekan)",
+      r_done is not None and r_done[0] == core.SUDAH_JMS and r_done[2] == "reg_skip_done" and outbox(dbX) == [], str(r_done))
+dbX.set("JY1000000199", 9, "x", core.BERHASIL, "ok")
+r_loc = g.screen(mkitems(["JY1000000199"])[0], [], dbX, TR)
+check("Excel/manual Jalankan: sudah BERHASIL di menu lain -> dilewati tanpa bertanya ke server", r_loc is not None and r_loc[0] == core.BERHASIL and r_loc[2] == "")
+# Berhenti di tengah: klaim yang tidak jadi dikerjakan dilepas (P3 diklaim, tidak diproses; P4 diklaim sebagai tetangga)
+g.release_unused(dbX)
+check("Excel/manual: klaim resi yang tidak jadi dikerjakan dilepas", P3 not in S.awb and P4 not in S.awb, str((S.awb.get(P3), S.awb.get(P4))))
+# Server mati: lanjut seperti biasa (offline-first)
+dbY = mkdb()
+rY2 = mkreg(dbY, url="http://127.0.0.1:1")
+R.ACTIVE = rY2
+rY2.cfg["token"] = "x"
+itz = mkitems([P3, P4])
+t0 = time.time()
+rz = R.Gate(claim=True).screen(itz[0], itz[1:], dbY, TR)
+check("Excel/manual: server mati -> dikerjakan seperti biasa (offline-first), cepat", rz is None and time.time() - t0 < 5, "%.1f dtk" % (time.time() - t0))
+check("Excel/manual Validasi: server mati -> tidak ada yang ditandai, tidak melempar galat", R.precheck_items(mkitems([P3]), dbY, "x") == 0)
+R.ACTIVE = None
+check("Registry mati: pintu diam (tidak mengubah apa pun)", R.Gate().verdict(P1) == "" and R.precheck_items(mkitems([P1]), dbX, "x") == 0)
+check("i18n pintu bot lama lengkap id/en/zh", all(k in i18n.STR[l] for l in ("id", "en", "zh") for k in ("reg_validate_done", "reg_skip_done", "reg_skip_claimed", "reg_note_claimed2")))
+src_app = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.py"), encoding="utf-8").read()
+check("app.py: Validasi dan Jalankan memanggil pintu registry", "registry.precheck_items(" in src_app and "gate.screen(" in src_app and "gate.release_unused(" in src_app)
+src_m4 = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "m4_run.py"), encoding="utf-8").read()
+check("Peta pintu: Daftar Resi/Full Otomatis (m4_run), cek kelayakan (m4_jms), Excel+manual (app) semuanya bertanya ke registry",
+      "rg.check(grp, claim=True)" in src_m4 and "rg.check(grp, claim=False)" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "m4_jms.py"), encoding="utf-8").read())
+
+
+# ------------------------------------------------------------------ 11. sandi admin untuk pengaturan sinkronisasi
+dbW = mkdb()
+rW = mkreg(dbW)
+S.codes["KODE11"] = True
+rW.register(HTTP, KEY, "KODE11", "Kantor 11")
+check("Sandi: server belum memakai sandi -> tidak wajib, panggilan lama jalan", rW.sandi_required() is False and rW.set_auto(False, 20) is None and S.auto == (False, 20))
+S.sandi = "SANDI_UJI_1"
+check("Sandi: server memakai sandi -> wajib", rW.sandi_required() is True)
+def kind(fn):
+    try:
+        fn()
+        return None
+    except R.RegError as e:
+        return e.kind
+check("Sandi: panggilan lama (tanpa sandi) ditutup server", kind(lambda: rW.set_auto(True, 30)) == "sandi" and S.auto == (False, 20))
+check("Sandi: sandi salah ditolak, pengaturan tidak berubah", kind(lambda: rW.set_auto(True, 30, sandi="salah")) == "sandi" and S.auto == (False, 20))
+check("Sandi: hapus dengan sandi salah ditolak", kind(lambda: rW.delete_old(30, sandi="salah")) == "sandi")
+check("Sandi: sandi benar -> berubah", rW.set_auto(True, 30, sandi="SANDI_UJI_1") is None and S.auto == (True, 30))
+check("Sandi: hapus dengan sandi benar", rW.delete_old(30, sandi="SANDI_UJI_1") == 7)
+S.bad = 5
+check("Sandi: terkunci terdeteksi", kind(lambda: rW.set_auto(True, 30, sandi="SANDI_UJI_1")) == "sandi_lock")
+S.bad = 0
+check("Sandi: salah sandi tidak membuka pemutus sirkuit (bot tetap jalan)", not rW.breaker_open() and rW.check(["JY1100000001"]) != {})
+check("Sandi: sandi TIDAK tertulis di registry.json/log/antrean", all("SANDI_UJI_1" not in open(os.path.join(R.DATA_DIR, f), encoding="utf-8", errors="ignore").read()
+      for f in os.listdir(R.DATA_DIR) if os.path.isfile(os.path.join(R.DATA_DIR, f)) and f.endswith((".json", ".txt", ".log"))))
+check("Sandi: teks i18n lengkap dan dialog memakai kolom tertutup", all(k in i18n.STR[l] for l in ("id", "en", "zh") for k in ("reg_sandi_ask", "reg_err_sandi", "reg_err_sandi_lock"))
+      and 'show="*"' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui_extra.py"), encoding="utf-8").read()
+      and 'kw.get("show")' in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dlg_b.py"), encoding="utf-8").read())
+rW.last_error = ""
+S.sandi = None
 
 print("\nGAGAL:" if FAILS else "\nSEMUA OK", FAILS if FAILS else "")
 sys.exit(1 if FAILS else 0)

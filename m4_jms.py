@@ -72,6 +72,12 @@ def check_batch(items, db, env, stop, pause, on_update=None, on_progress=None, f
         if stop.is_set():
             res["stopped"] = "stop"
             break
+        sp = getattr(env, "safe_point", None)
+        blk = sp(stop.is_set) if sp else None                 # penyegaran JMS berkala (bila diminta) di antara dua resi
+        if blk:
+            res["stopped"] = "popup"
+            log(blk)
+            break
         h = db.get(it["awb"])
         if h and core.is_done(h[0]):
             if h[0] == core.SUDAH_JMS:

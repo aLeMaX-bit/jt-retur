@@ -279,6 +279,25 @@ try:
 
     # tombol Atur Ulang Chrome ada
     from i18n import t as _t
+    _sm = a.settings_menu
+    _sl = [str(_sm.entrycget(i, "label")) for i in range(_sm.index("end") + 1) if _sm.type(i) in ("command", "checkbutton", "cascade")]
+    check("menu Pengaturan: tanpa 'Tahan di latar belakang' dan 'Pengaturan Update'",
+          _t("keep_bg_menu") not in _sl and _t("update_settings") not in _sl and _t("reg_menu") in _sl, str(_sl))
+    check("menu Pengaturan: ada Riwayat Login JMS; pencatat login terpasang", _t("lgl_menu") in _sl and hasattr(a, "login_watch"), str(_sl))
+    import ui_extra as _ue
+    _ue.login_log_dialog(a); a.update(); _dl = tops()[-1]; shot(_dl, "riwayat_login")
+    check("dialog Riwayat Login terbuka", _dl.winfo_exists()); _dl.destroy()
+    _ue.jms_refresh_dialog(a); a.update(); _jr = tops()[-1]; shot(_jr, "segarkan_jms")
+    check("menu Pengaturan: ada Segarkan JMS Berkala (bawaan mati); dialog terbuka", _t("jr_menu") in _sl and _jr.winfo_exists() and a.jms_refresh.settings()["enabled"] is False
+          and a.jms_refresh.status_text() == "Nonaktif", a.jms_refresh.status_text()); _jr.destroy()
+    import ui_pod_learn as _upl
+    _pl = _upl.pod_learn_dialog(a); a.update(); shot(_pl, "pusat_belajar")
+    check("menu Pengaturan: ada Pusat Belajar POD; dialognya terbuka", _t("pl_menu") in _sl and _pl.winfo_exists(), str(_sl)); _pl.destroy()
+    _pr = _upl.pod_review_window(a); a.update(); shot(_pr, "peninjauan_pod")
+    check("layar Peninjauan Foto POD terbuka", _pr.winfo_exists()); _pr.destroy()
+    check("Tahan di latar belakang dan cek update otomatis selalu aktif", a.keep_bg is True and a.update_auto is True)
+    check("tombol Buka Website J&T merah, Matikan Bot abu-abu (tab Registrasi)",
+          any(getattr(w, "kind", "") == "red" for w in a._hide_btns[0].items) and any(getattr(w, "kind", "") == "gray" for w in a._hide_btns[0].items))
     check("tombol Atur Ulang Chrome (menu Proses)", any(str(a.menu_items[2][1].entrycget(i, "label")) == _t("reset_chrome")
           for i in range(a.menu_items[2][1].index("end") + 1) if a.menu_items[2][1].type(i) == "command"))
     check("tombol Atur Ulang Chrome (Print)", hasattr(a, "reset_chrome"))
@@ -816,6 +835,9 @@ try:
               not _not_fit(chk.tv, "dec", [UR5.dec_text(d) for d in ("TOLAK", "TIDAK", "PERIKSA")]) and not _not_fit(chk.tv, "sug", [RUN5.DD_TIDAK]) and
               not _not_fit(chk.tv, "resi", ["JY2345678901"]), str({c: chk.tv.column(c, "width") for c in UR5.CCOLS}))
         check("Daftar Periksa: 11 pilihan alasan seperti dropdown JMS", len(chk.cbr._values) == 11, str(len(chk.cbr._values)))
+        check("Daftar Periksa: panel pratinjau foto dan kotak alasan ada", chk.panel is not None and chk.why is not None)
+        chk.tv.selection_set(RS[2]); a.update()
+        check("Daftar Periksa: pratinjau menampilkan foto resi yang dipilih (di dalam aplikasi)", chk.panel._want == os.path.join(_pf, RS[2] + ".jpg"), str(chk.panel._want))
         shot(a, "m4_periksa_awal")
         # tanpa memilih baris atau alasan: pesan
         chk.apply_reason(); a.update()
@@ -971,7 +993,7 @@ try:
             _bad = (_not_fit(_wt, "state", [UR5.t(k) for k in ("m4w_s_baru", "m4w_s_berhasil", "m4w_s_ada")]) +
                     _not_fit(_wt, "resi", ["JY2345678901"]) + _not_fit(_wt, "when", ["23-12-2026 14:30"]))
             check("WhatsApp (%s): waktu, resi, keadaan tidak terpotong" % _lg, len(_wt.get_children()) == 3 and not _bad, str(_bad))
-            _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
+            _clipw = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if id(w) not in _wa._r1.hidden and w.winfo_width() < w.winfo_reqwidth()]
             check("WhatsApp (%s): tombol tidak terpotong" % _lg, not _clipw, str(_clipw))
             check("WhatsApp (%s): tombol Standby berlabel Mulai saat mati (Full Otomatis bawaan)" % _lg, _wa.b_standby._text == UR5.t("m4a_sb_start"), _wa.b_standby._text)
             check("WhatsApp (%s): Full Otomatis adalah mode bawaan, kotak Lanjut Standby tampil" % _lg,
@@ -979,14 +1001,18 @@ try:
             _wa.wa_auto.current(0); _wa.sync_buttons(); a.update()
             check("WhatsApp (%s): mode Semi Otomatis tersedia dan kotak Lanjut Standby disembunyikan" % _lg,
                   _wa.wa_auto.current() == 0 and not _wa.full_mode() and not _wa._r2.is_shown(_wa.g_keep) and not _wa.g_keep.winfo_ismapped())
+            check("WhatsApp (%s): tombol Mulai Standby disembunyikan di Semi, Buka WhatsApp hijau, Hentikan abu-abu" % _lg,
+                  not _wa._r1.is_shown(_wa.b_standby) and not _wa.b_standby.winfo_ismapped() and _wa.b_stop.kind == "gray" and
+                  any(w.kind == "green" for w in _wa._r1.items if hasattr(w, "kind")), str([getattr(w, "kind", "") for w in _wa._r1.items]))
             check("WhatsApp (%s): tabel punya kolom No dan jumlah resi tampil" % _lg,
                   "n" in _wa.tv["columns"] and _wa.tv.set(_wa.tv.get_children()[1], "n") == "2" and str(_wa.cnt.cget("text")).endswith("3"), str(_wa.cnt.cget("text")))
             _wa.wa_auto.current(1); _wa.sync_buttons(); a.update()
             check("WhatsApp (%s): kembali ke Full Otomatis, kotak Lanjut Standby tampil lagi" % _lg, _wa._r2.is_shown(_wa.g_keep) and _wa.g_keep.winfo_ismapped())
+            check("WhatsApp (%s): tombol Standby tampil lagi di Full Otomatis" % _lg, _wa._r1.is_shown(_wa.b_standby) and _wa.b_standby.winfo_ismapped())
             check("WhatsApp (%s): mode Full Otomatis mengganti label tombol" % _lg,
                   _wa.full_mode() and _wa.b_read._text == UR5.t("m4a_start") and _wa.b_stop._text == UR5.t("m4a_stop") and
                   _wa.b_standby._text == UR5.t("m4a_sb_start"), str((_wa.b_read._text, _wa.b_stop._text, _wa.b_standby._text)))
-            _clipw2 = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if w.winfo_width() < w.winfo_reqwidth()]
+            _clipw2 = [(w.cget("text"), w.winfo_width(), w.winfo_reqwidth()) for w in _wa._r1.items if id(w) not in _wa._r1.hidden and w.winfo_width() < w.winfo_reqwidth()]
             check("WhatsApp (%s): tombol Full Otomatis tidak terpotong" % _lg, not _clipw2, str(_clipw2))
             if _lg != "id":
                 shot(a, "m4_wa_full_" + _lg)

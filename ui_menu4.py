@@ -252,8 +252,8 @@ class Menu4Tab:
         self._r1 = r1
         self.btn(r1, t("m4_pick"), self.pick_folder)
         self.btn(r1, t("m4_start"), self.start, "accent")
-        self.btn(r1, t("m4_stop"), self.stop)
-        self.btn(r1, t("kill_bot"), self.app.kill_bots)
+        self.btn(r1, t("m4_stop"), self.stop, "gray")
+        self.btn(r1, t("kill_bot"), self.app.kill_bots, "gray")
         self.btn(r1, t("m4_clear"), self.clear)
         self.btn(r1, t("m4_export"), self.export)
         self.btn(r1, t("copy_all_btn"), lambda: retry_ui.copy_table(self.app, self.tv, False, self.log))

@@ -10,6 +10,7 @@ Cara kerja: pesan WhatsApp Web = `#main div[data-id]`; jam pesan dibaca dari atr
 meragukan (hari lebih dari 12) dan dari bahasa browser. Bila jam pesan tidak bisa dibaca, TIDAK ADA resi yang diambil.
 """
 import datetime as dt
+import os
 import re
 import time
 
@@ -25,6 +26,7 @@ PROBLEMS = (NO_MAIN, NO_MSG, NO_STAMP)
 
 # keadaan baris hasil
 S_NEW, S_DONE, S_IN_LIST = "baru", "berhasil", "ada"
+S_CHECK = "periksa"       # foto tanpa resi di caption (atau caption gagal terbaca): Perlu Pemeriksaan, tidak ditebak
 
 STAMP_RE = re.compile(
     r"\[\s*(\d{1,2})\s*[:.]\s*(\d{2})(?:\s*([AaPp])\.?\s*[Mm]\.?)?\s*,\s*"
@@ -374,6 +376,24 @@ class _Seen:
         return sum(1 for r in self.m.values() if not (r["stamp"] and self.rd.parse(r["stamp"]) is not None) and self.exact(r) is not None)
 
 
+def _trace(msg):
+    """Jejak pembacaan grup (TANPA isi chat: hanya jam, posisi gulir, jumlah pesan, tahap tunggu) ke wa_read_trace.txt di folder
+    data, supaya penyebab bacaan berhenti bisa dibuktikan. Dipangkas bila lebih dari 1 MB. Tidak pernah menimbulkan galat."""
+    try:
+        import core
+        path = os.path.join(core.DATA_DIR, "wa_read_trace.txt")
+        if os.path.exists(path) and os.path.getsize(path) > 1000000:
+            with open(path, "rb") as f:
+                f.seek(-300000, 2)
+                tail = f.read()
+            with open(path, "wb") as f:
+                f.write(tail)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("%s %s\n" % (dt.datetime.now().strftime("%d/%m %H:%M:%S"), msg))
+    except Exception:
+        pass
+
+
 def _sleep(sec, stop):
     end = time.time() + sec
     while time.time() < end:
@@ -391,7 +411,7 @@ def _lang(page):
 
 def entries_from(seen, rng):
     """Resi dari pesan FOTO di dalam rentang. Satu resi satu kali (yang muncul lebih dulu menurut arah baca)."""
-    rows, in_range, photos, text_only, unknown = [], 0, 0, 0, 0
+    rows, in_range, photos, text_only, unknown, checks = [], 0, 0, 0, 0, []
     for mid, rec in seen.m.items():
         d = seen.when(rec)
         if d is None:
@@ -404,8 +424,11 @@ def entries_from(seen, rng):
             photos += 1
             for r in rec["resis"]:
                 rows.append((d, r, mid))
+            if not rec["resis"]:                      # foto tanpa resi di caption: ditandai, JANGAN menebak
+                checks.append({"resi": "", "when": d, "id": mid, "check": True})
         elif rec["resis"]:
             text_only += 1
+    checks.sort(key=lambda x: x["when"], reverse=rng.newest_first)
     rows.sort(key=lambda x: (x[0], x[1]), reverse=rng.newest_first)
     out, got = [], set()
     for d, r, mid in rows:
@@ -413,10 +436,10 @@ def entries_from(seen, rng):
             continue
         got.add(r)
         out.append({"resi": r, "when": d, "id": mid})
-    return out, dict(in_range=in_range, photos=photos, text_only=text_only, unknown=unknown)
+    return out, dict(in_range=in_range, photos=photos, text_only=text_only, unknown=unknown, checks=checks, no_resi=len(checks))
 
 
-def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1, hint=None, recover_waits=None, today=None):
+def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1, hint=None, recover_waits=None, today=None, on_wait=None):
     """Baca chat dari pesan terbaru ke atas sampai jam awal terlewati (atau semua pesan muat di layar). Memakai Scanner,
     jadi aturannya sama dengan Full Otomatis: 'complete' HANYA bila ada bukti (pesan lebih lama dari awal rentang terlihat,
     atau semua pesan muat di layar) dan tidak ada celah antar gulir yang belum tersambung. Bila WhatsApp berhenti memuat
@@ -425,6 +448,7 @@ def scan(page, rng, stop=None, log=None, tick=None, max_seconds=900, settle=1.1,
     log = log or (lambda m: None)
     sc = Scanner(page, rng, stop=stop, log=log, hint=hint, max_seconds=max_seconds, settle=settle,
                  recover_waits=recover_waits, today=today)
+    sc.on_wait = on_wait
     sc.start()
     while not sc.finished:
         sc.step()
@@ -527,7 +551,7 @@ def save_rows(db, rows):
     with db.lock:
         db.c.execute("DELETE FROM m4_wa_hasil")
         db.c.executemany("INSERT OR REPLACE INTO m4_wa_hasil(resi,kapan,state) VALUES(?,?,?)",
-                         [(e["resi"], e["when"].strftime("%Y-%m-%d %H:%M"), e["state"]) for e in rows])
+                         [(e["resi"], e["when"].strftime("%Y-%m-%d %H:%M"), e["state"]) for e in rows if e.get("resi")])
         db.c.commit()
 
 
@@ -572,6 +596,11 @@ class Watcher:
         self.seen = _Seen(self.rd)
         self.known = set()
         self.ready = False
+        self.check_new = []              # pesan foto baru tanpa resi di caption (ditandai Perlu Pemeriksaan)
+
+    def take_check(self):
+        out, self.check_new = self.check_new, []
+        return out
 
     def _rows(self):
         try:
@@ -602,6 +631,9 @@ class Watcher:
             if rec["photo"] and rec["resis"]:
                 d = self.seen.when(rec) or dt.datetime.now()
                 out.extend({"resi": r, "when": d, "id": mid} for r in rec["resis"])
+            elif rec["photo"]:
+                d = self.seen.when(rec) or dt.datetime.now()
+                self.check_new.append({"resi": "", "when": d, "id": mid, "check": True})
         return out
 
 
@@ -612,14 +644,14 @@ def _attach_page(p, log):
     return browser, page
 
 
-def scan_job(rng, stop, log=None, tick=None):
+def scan_job(rng, stop, log=None, tick=None, on_wait=None):
     """Dijalankan di utas sendiri: sambung ke Chrome WhatsApp (CDP), baca grup yang terbuka, putuskan sambungan."""
     from playwright.sync_api import sync_playwright
     log = log or (lambda m: None)
     with sync_playwright() as p:
         browser, page = _attach_page(p, log)
         try:
-            return scan(page, rng, stop, log, tick)
+            return scan(page, rng, stop, log, tick, on_wait=on_wait)
         finally:
             try:
                 browser.close()                 # hanya memutus sambungan; Chrome tetap terbuka
@@ -663,7 +695,7 @@ class Scanner:
     (supaya gambar sempat dimuat). Arah "lama dulu": seluruh rentang dibaca sampai selesai, baru resi diberikan
     berurutan dari yang paling lama. Resi yang sama hanya diberikan satu kali."""
 
-    RECOVER_WAITS = (5, 10, 20, 30, 45, 60)      # detik; pemulihan bertahap bila WhatsApp berhenti memuat pesan lama (total ~3 menit)
+    RECOVER_WAITS = (5, 10, 20, 30, 45, 60, 60, 70)      # detik; pemulihan bertahap bila WhatsApp berhenti memuat pesan lama (total 5 menit)
 
     def __init__(self, page, rng, stop=None, log=None, hint=None, max_seconds=6 * 3600, settle=1.1, min_reads=3,
                  recover_waits=None, today=None):
@@ -677,6 +709,8 @@ class Scanner:
         self.gaps = 0                   # celah antar gulir yang terdeteksi (layar baru tidak menyambung dengan layar sebelumnya)
         self.unlinked = 0               # celah yang TIDAK berhasil disambung lagi
         self.proof = ""                 # bukti selesai: batas (awal rentang terlewati) / semua_muat / atas (WhatsApp berhenti memuat) / ''
+        self.on_wait = None             # fungsi(tahap, jumlah_tahap, sisa_detik, tertua) dipanggil tiap detik saat menunggu WhatsApp memuat
+        self.nocap_done = set()         # pesan foto tanpa resi yang sudah dilaporkan
         self.reads = {}                 # data-id -> berapa kali terbaca
         self.done_ids = set()           # pesan yang sudah diberikan atau di luar rentang
         self.got = set()                # resi yang sudah diberikan
@@ -727,6 +761,7 @@ class Scanner:
             return
         if time.time() - self.t0 > self.max_seconds:
             self.finished, self.reason = True, TIMEOUT
+            _trace("BERHENTI: batas waktu %d detik, tertua=%s" % (self.max_seconds, self.seen.oldest()))
             return
         if self._add(self.page.evaluate(JS_HARVEST)) is None:
             self.finished, self.reason = True, NO_MAIN
@@ -740,17 +775,25 @@ class Scanner:
         old = self.seen.oldest()
         if old is not None and old <= self.rng.start:
             self.finished, self.complete, self.proof = True, self.unlinked == 0, "batas"
+            _trace("SELESAI: pesan tertua %s sudah melewati awal rentang %s (celah belum tersambung=%d)" % (old, self.rng.start, self.unlinked))
             return
         before = set(getattr(self, "last_ids", ()))
         pos = self.page.evaluate(JS_SCROLL, "up")
         if pos is None:                                       # semua pesan sudah muat di layar
             self.finished, self.complete, self.proof = True, self.unlinked == 0, "semua_muat"
+            _trace("SELESAI: semua pesan sudah muat di layar")
             return
         self.steps += 1
         n0 = len(self.seen.m)
         _sleep(0.12, self.stop)
         self._add(self.page.evaluate(JS_HARVEST) or [])
         self._link_check(before)
+        try:
+            _trace("putaran %d: gulir=%s tinggi=%s layar=%s pesan=%d tertua=%s tanpa_tambah=%d tahap=%d" % (
+                self.steps, pos.get("top"), pos.get("h"), pos.get("c"), len(self.seen.m),
+                self.seen.oldest().strftime("%d-%m %H:%M") if self.seen.oldest() else "-", self.no_growth, self.stage))
+        except Exception:
+            pass
         if pos["top"] <= 2:                                   # di puncak: WhatsApp sedang memuat pesan lebih lama
             end = time.time() + self.settle
             while len(self.seen.m) == n0 and time.time() < end and not (self.stop is not None and self.stop.is_set()):
@@ -764,6 +807,7 @@ class Scanner:
                         self.no_growth, self.stage = 0, 0
                     elif g is None:                           # semua tahap pemulihan habis: jangan berpura-pura lengkap
                         self.finished, self.complete, self.reason, self.proof = True, False, TOP, "atas"
+                        _trace("BERHENTI (belum sampai awal rentang %s): WhatsApp tidak memuat pesan lama; tertua=%s" % (self.rng.start, self.seen.oldest()))
                         return
             else:
                 self.no_growth, self.stage = 0, 0
@@ -793,29 +837,79 @@ class Scanner:
                     gaps=self.gaps, unlinked=self.unlinked, bad_order=len(s.bad_order), proof=self.proof,
                     complete=self.complete, reason=self.reason)
 
+    def _nudge(self, strong=False):
+        """Memancing WhatsApp memuat pesan lama seperti pengguna sungguhan: gulir RODA MOUSE di atas daftar pesan (tidak
+        mengklik dan tidak mengetik apa pun). Bila `strong`, jendela WhatsApp dibawa ke depan dulu (tab yang tertutup/terlindung
+        jendela lain bisa membuat WhatsApp berhenti memuat)."""
+        try:
+            if strong:
+                self.page.bring_to_front()
+            box = self.page.locator("#main").first.bounding_box(timeout=1500)
+            if box:
+                self.page.mouse.move(box["x"] + box["width"] * 0.55, box["y"] + box["height"] * 0.5)
+                self.page.mouse.wheel(0, -700)
+        except Exception:
+            pass
+
     def _recover_stage(self):
         """Satu tahap pemulihan (satu panggilan step = satu tahap, jadi unduhan dan tombol Hentikan tetap berjalan):
-        geser sedikit ke bawah lalu ke atas (memancing WhatsApp memuat), lalu tunggu `recover_waits[stage]` detik.
+        geser sedikit ke bawah lalu ke atas, gulir roda mouse (tahap 3 dan 6 juga membawa WhatsApp ke depan), lalu tunggu
+        `recover_waits[stage]` detik sambil melaporkan sisa waktu tiap detik (`on_wait`) supaya layar tidak terlihat beku.
         True = pesan bertambah; False = belum, tahap berikutnya menyusul; None = tahap habis. Hanya MEMBACA dan
-        menggulir; tidak pernah mengetik atau mengklik."""
+        menggulir; tidak pernah mengetik atau mengklik di kolom pesan."""
         if self.stage >= len(self.recover_waits):
+            _trace("PEMULIHAN HABIS: WhatsApp tidak memuat pesan lama, tertua=%s" % self.seen.oldest())
             return None
         wait = self.recover_waits[self.stage]
         self.stage += 1
         n0 = len(self.seen.m)
+        total = len(self.recover_waits)
+        _trace("tunggu tahap %d/%d selama %d detik (pesan=%d, tertua=%s)" % (self.stage, total, wait, n0, self.seen.oldest()))
         try:
             self.page.evaluate(JS_SCROLL, "down")
             _sleep(min(0.4, wait), self.stop)
             self.page.evaluate(JS_SCROLL, "up")
         except Exception:
             pass
+        self._nudge(strong=self.stage in (3, 6))
         end = time.time() + wait
+        last_cb = 0.0
         while time.time() < end and not (self.stop is not None and self.stop.is_set()):
             time.sleep(min(0.3, max(0.01, wait / 5)))
-            self._add(self.page.evaluate(JS_HARVEST) or [])
+            try:
+                self._add(self.page.evaluate(JS_HARVEST) or [])
+            except Exception:
+                pass
             if len(self.seen.m) > n0:
+                _trace("tahap %d: pesan bertambah (%d -> %d)" % (self.stage, n0, len(self.seen.m)))
                 return True
+            now = time.time()
+            if self.on_wait is not None and now - last_cb >= 1.0:
+                last_cb = now
+                try:
+                    o = self.seen.oldest()
+                    self.on_wait(self.stage, total, max(0, int(end - now)), o.strftime("%d-%m %H:%M") if o else "-")
+                except Exception:
+                    pass
+        _trace("tahap %d selesai: pesan tidak bertambah" % self.stage)
         return False
+
+    def take_check(self):
+        """Pesan FOTO di dalam rentang yang TIDAK punya resi di caption (atau caption gagal terbaca): satu kali per pesan,
+        ditandai Perlu Pemeriksaan. Resi tidak pernah ditebak."""
+        out = []
+        for mid, rec in self.seen.m.items():
+            if mid in self.nocap_done or not rec["photo"] or rec["resis"]:
+                continue
+            d = self.seen.when(rec)
+            if d is None or not self.rng.has(d):
+                continue
+            if not self.finished and self.reads.get(mid, 0) < self.min_reads:
+                continue
+            self.nocap_done.add(mid)
+            out.append({"resi": "", "when": d, "id": mid, "check": True})
+        out.sort(key=lambda x: x["when"], reverse=self.rng.newest_first)
+        return out
 
     def recovering(self):
         """(tahap sekarang, jumlah tahap) bila sedang memulihkan, kalau tidak None. Dipakai untuk teks status."""

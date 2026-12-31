@@ -54,6 +54,10 @@ class _Env:
     def settle_popups(self, secs):
         return self.w.settle_popups(secs)
 
+    def safe_point(self, stop):
+        sp = getattr(self.w, "safe_point", None)         # bot JMS tiruan (uji) tidak punya titik aman
+        return sp(stop) if sp else None
+
     def process(self, job, factor, log):
         return self.w.process_awb(job, factor, log)
 

@@ -104,6 +104,9 @@ class AutoCtl:
         self.dl_min, self.dl_wait = DL_BATCH_MIN, DL_MAX_WAIT
         self.running = False
         self.run_id = 0
+        # penghubung ke layar: dipasang oleh tampilan SEBELUM start(); TIDAK boleh dihapus oleh _reset() tiap putaran
+        self.on_found = None
+        self.on_check = None             # fungsi(entri) untuk foto tanpa resi (Perlu Pemeriksaan)
         self._reset()
 
     # ------------------------------------------------------------------ keadaan
@@ -123,6 +126,7 @@ class AutoCtl:
         self.wa_text = self.jms_text = ""
         self.jms_alive = self.wa_alive = self.an_alive = False
         self.found = self.skip_done = self.skip_list = 0
+        self.nocap = 0
         self.range_text = ""
         self.last_say = 0.0
         self.refresh_due = False
@@ -130,7 +134,7 @@ class AutoCtl:
         self.last_wait = 0.0
         self.cur_scanner = None
         self.on_list_changed = None
-        self.on_found = None
+        self.nocap = 0                   # jumlah foto tanpa resi yang ditandai pada pembacaan ini
         self._pumping = False
 
     def busy(self):
@@ -303,10 +307,14 @@ class AutoCtl:
             scanner = port.scanner(self.rng)
             scanner.start()
         self.cur_scanner = scanner
+        self._hook_wait(scanner)
         scanner.step()
         new = scanner.take_new()
         if new:
             self.q.put(("found", new))
+        chk = scanner.take_check() if hasattr(scanner, "take_check") else []
+        if chk:
+            self.q.put(("found_check", chk))
         if scanner.finished:
             r = scanner.reason
             if r == W.STOP:
@@ -318,6 +326,7 @@ class AutoCtl:
                 if not self._wait(self.retry_wait, rid):
                     return scanner
                 nxt = port.scanner(self.rng)
+                self._hook_wait(nxt)
                 nxt.got, nxt.done_ids = prev.got, prev.done_ids
                 nxt.start()
                 return nxt
@@ -341,6 +350,9 @@ class AutoCtl:
             raise RuntimeError(t("m4a_group_closed"))
         if entries:
             self.q.put(("found", entries))
+        chk = watcher.take_check() if hasattr(watcher, "take_check") else []
+        if chk:
+            self.q.put(("found_check", chk))
         self.scan_done = True
         self.q.put(("wa_text", t("m4a_standby_on")))
         end = time.time() + self.standby_every
@@ -552,6 +564,12 @@ class AutoCtl:
                 self.q.put(("alert", t("m4a_login_wait" if r == "clicked" else "m4a_login_manual")))
         self._login_log("login berhasil setelah %d detik" % int(time.time() - t0))
         self.session_t = time.time()
+        try:                                                   # pencatat latar tahu sesi baru mulai (tidak mencatat ganda)
+            lw = getattr(self.app, "login_watch", None)
+            if lw is not None:
+                lw.state, lw.since = "ok", self.session_t
+        except Exception:
+            pass
         self.q.put(("log", t("m4a_login_done")))
         try:
             if hasattr(w, "goto_register"):
@@ -570,11 +588,8 @@ class AutoCtl:
         return "%d menit" % int((time.time() - s) / 60) if s else "tidak diketahui"
 
     def _login_log(self, msg):
-        try:
-            with open(os.path.join(core.DATA_DIR, "login_log.txt"), "a", encoding="utf-8") as fh:
-                fh.write("%s | %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), msg))
-        except Exception:
-            pass
+        import loginlog
+        loginlog.write(msg)
 
     def _others_waiting(self):
         """Ada pekerjaan lain menunggu di antrean Chrome JMS? (dipanggil hanya saat Full Otomatis menganggur)"""
@@ -641,6 +656,8 @@ class AutoCtl:
         kind = msg[0]
         if kind == "found":
             self._on_found(msg[1])
+        elif kind == "found_check":
+            self._on_check(msg[1])
         elif kind == "dl":
             self._on_dl(msg[1], msg[2], msg[3])
         elif kind == "an":
@@ -684,6 +701,8 @@ class AutoCtl:
                 CTL.log_error(e, "Full Otomatis (titik bacaan)")
             if not tail and not msg[2]:
                 tail = " " + (t("m4a_scan_stalled", old) if (msg[1] == W.TOP and old) else t("m4w_incomplete"))
+            if self.nocap:
+                tail += " " + t("m4w_nocap", self.nocap)
             self.ctl.say(t("m4a_scan_end", self.found) + tail)
         elif kind == "fatal":
             if not self.fatal:
@@ -695,6 +714,21 @@ class AutoCtl:
         if it["state"] in TERMINAL:
             self.inflight.discard(it["awb"])
             self.queued.discard(it["awb"])
+
+    def _hook_wait(self, scanner):
+        """Sambungkan status hidup 'menunggu WhatsApp memuat' (sisa detik tiap detik) ke layar Full Otomatis."""
+        if getattr(scanner, "on_wait", None) is None:
+            scanner.on_wait = lambda stage, total, remaining, old: self.q.put(
+                ("wa_text", t("m4w_waiting", stage, total, remaining, old)))
+
+    def _on_check(self, entries):
+        """Foto tanpa resi di caption: ditandai Perlu Pemeriksaan (tidak ditebak, tidak diproses)."""
+        self.nocap += len(entries)
+        if self.on_check:
+            try:
+                self.on_check(entries)
+            except Exception as e:
+                CTL.log_error(e, "Full Otomatis (foto tanpa resi)")
 
     def _on_found(self, entries):
         db, ctl = self.app.db, self.ctl
@@ -929,6 +963,8 @@ class AutoCtl:
             msg = t("m4a_end_done", self.found, c["ok"], c["tidak"], c["periksa"] + c["cek"], c["foto"])
         else:
             msg = t("m4a_end_stop", self.found, c["ok"], c["tidak"], c["periksa"] + c["cek"], c["foto"])
+        if self.nocap:
+            msg += " " + t("m4w_nocap", self.nocap)
         ctl.say(msg)
         ctl.finish()
         if self.fatal:

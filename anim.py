@@ -11,8 +11,17 @@ def round_rect(c, x1, y1, x2, y2, r, **kw):
     return c.create_polygon(pts, smooth=True, **kw)
 
 
+# Warna tetap untuk tombol bermakna: (dasar, sorot, tekan, tulisan). Sama di semua tema.
+KIND_COLORS = {
+    "red": ("#c62828", "#e53935", "#8e1b1b", "#ffffff"),        # buka Chrome JMS
+    "green": ("#2e7d32", "#43a047", "#1b5e20", "#ffffff"),      # buka Chrome WhatsApp
+    "gray": ("#6b7280", "#868d9b", "#4b5260", "#ffffff"),       # Hentikan / matikan bot
+}
+
+
 class AnimButton(tk.Canvas):
-    """Tombol bulat. kind: 'normal' (abu gelap) atau 'accent' (warna tab). Warna memudar saat disorot."""
+    """Tombol bulat. kind: 'normal' (abu gelap), 'accent' (warna tab), atau 'red' / 'green' / 'gray' (warna tetap).
+    Warna memudar saat disorot."""
 
     def __init__(self, parent, text, command, palette, kind="normal", font=None, bg=None):
         import tkinter.font as tkfont
@@ -41,15 +50,23 @@ class AnimButton(tk.Canvas):
 
     # --- warna
     def _base(self):
+        if self.kind in KIND_COLORS:
+            return KIND_COLORS[self.kind][0]
         return self.p["accent"] if self.kind == "accent" else self.p["btn"]
 
     def _hover(self):
+        if self.kind in KIND_COLORS:
+            return KIND_COLORS[self.kind][1]
         return self.p["accent_hi"] if self.kind == "accent" else self.p["btn_active"]
 
     def _press(self):
+        if self.kind in KIND_COLORS:
+            return KIND_COLORS[self.kind][2]
         return self.p["glow"] if self.kind == "accent" else self.p["accent_hi"]
 
     def _fg(self):
+        if self.kind in KIND_COLORS:
+            return KIND_COLORS[self.kind][3]
         return "#ffffff" if self.kind == "accent" else self.p["fg"]
 
     def configure(self, cnf=None, **kw):

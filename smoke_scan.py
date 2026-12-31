@@ -83,7 +83,7 @@ pg = FakePage(38, None)
 sc, out = run(pg, rng, recover_waits=(0.05, 0.05, 0.05))
 check("Macet terus: berhenti dengan alasan TOP tetapi TIDAK lengkap", sc.finished and sc.reason == W.TOP and not sc.complete, str((sc.reason, sc.complete)))
 check("Macet terus: resi yang sudah terbaca tetap diberikan (jam ada di rentang)", len(out) == 10 and sc.seen.oldest() > rng.start, str((len(out), sc.seen.oldest())))
-check("Macet terus: semua tahap pemulihan dijalani (6 tahap bawaan ~3 menit)", len(W.Scanner.RECOVER_WAITS) == 6 and sum(W.Scanner.RECOVER_WAITS) <= 180)
+check("Macet terus: semua tahap pemulihan dijalani (8 tahap bawaan, total 5 menit)", len(W.Scanner.RECOVER_WAITS) == 8 and sum(W.Scanner.RECOVER_WAITS) == 300)
 
 # 4. tombol Hentikan memotong pemulihan
 import threading

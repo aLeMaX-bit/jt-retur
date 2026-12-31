@@ -169,6 +169,11 @@ class simpledialog:
         var = tk.StringVar(value=kw.get("initialvalue") or "")
         box, en = widgets_b.entry_b(outer, pal, (fam, 11), var, width=44)
         box.pack(fill="x", pady=(12, 0))
+        if kw.get("show"):                              # kolom sandi: isi tertutup (bintang)
+            try:
+                en.config(show=kw["show"])
+            except Exception:
+                pass
         bt = tk.Frame(outer, bg=pal["bg"])
         bt.pack(fill="x", pady=(20, 0))
 

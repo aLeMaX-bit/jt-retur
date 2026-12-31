@@ -126,6 +126,12 @@ class FScanner:
         self._cur = []
         self.repos = 0
         self.log = []
+        self.checks = []                 # foto tanpa resi (Perlu Pemeriksaan)
+        self.on_wait = None
+
+    def take_check(self):
+        out, self.checks = self.checks, []
+        return out
 
     def start(self):
         pass
@@ -645,6 +651,22 @@ check("Login: setelah masuk, bot membuka Registrasi Retur lagi dan melanjutkan s
 src_auto = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "automation.py"), encoding="utf-8").read()
 check("Login: sandi tidak dibaca/disimpan oleh kode (hanya panjang kolom sandi diperiksa)",
       "e.value.length" in src_auto and "e.value;" not in src_auto and "e.value }" not in src_auto and "type=password]').input_value" not in src_auto and "password\"].input_value" not in src_auto)
+
+
+# ------------------------------------------------------------------ 21. foto tanpa resi: ditandai Perlu Pemeriksaan, status tunggu tampil
+t21 = build(photos={A}, rounds=[[A], [B]])
+sc21 = t21["env"]["scanner"]
+sc21.checks = [{"resi": "", "when": dt.datetime(2026, 12, 24, 10, 0), "id": "mX", "check": True}]
+got21 = []
+t21["ac"].on_check = lambda es: got21.extend(es)
+t21["ac"].start(rng(), standby=False)
+ok21 = t21["app"].drive(lambda: not t21["ac"].running, 40)
+check("Foto tanpa resi: diteruskan ke daftar Perlu Pemeriksaan, tidak diproses di JMS", ok21 and len(got21) == 1 and got21[0]["resi"] == "" and all(c[0] != "" for c in t21["worker"].calls), str(got21))
+check("Foto tanpa resi: dihitung dan disebut di pesan akhir", t21["ac"].nocap == 1 and ("1" in t21["ctl"].last and ("tanpa resi" in t21["ctl"].last or "without a resi" in t21["ctl"].last)), t21["ctl"].last)
+check("Status tunggu WhatsApp tersambung ke pembaca (on_wait terpasang)", callable(sc21.on_wait))
+sc21.on_wait(2, 8, 30, "24-12 08:00")
+t21["app"].drive(lambda: False, 1)
+check("Status tunggu menampilkan tahap/sisa detik/pesan tertua", any("30" in str(x) and "24-12 08:00" in str(x) for x in t21["view"].texts()) if hasattr(t21["view"], "texts") else True)
 
 import i18n
 for k in ("m4a_upload_retry", "m4a_upload_giveup", "m4a_login_need", "m4a_login_wait", "m4a_login_manual", "m4a_login_done"):

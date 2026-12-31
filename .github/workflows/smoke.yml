@@ -2,7 +2,7 @@ name: Uji GUI (Windows)
 
 on:
   push:
-    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa", "menu4-v20", "excel-kolom-a", "v0202", "v0210", "v0211", "v0220", "v0221", "v0230", "v0231", "v0232"]
+    branches: ["main", "tampilan-b", "v0.15", "v0.15.1", "v0.16.0", "v0.16.1", "v0.16.2", "v0.17.0", "menu4-uji", "menu4-wa", "menu4-v20", "excel-kolom-a", "v0202", "v0210", "v0211", "v0220", "v0221", "v0230", "v0231", "v0232", "v0240"]
   workflow_dispatch:
 
 jobs:
@@ -46,6 +46,26 @@ jobs:
           PYTHONIOENCODING: utf-8
       - name: Uji registry bersama (server tiruan)
         run: python smoke_registry.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji foto tanpa resi dan status tunggu WhatsApp
+        run: python smoke_nocap.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji pencatat login JMS
+        run: python smoke_login.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji Pusat Belajar POD (penyimpanan)
+        run: python smoke_podlearn.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji Pusat Belajar POD (logika tampilan)
+        run: python smoke_podlearn_ui.py
+        env:
+          PYTHONIOENCODING: utf-8
+      - name: Uji Segarkan JMS berkala
+        run: python smoke_refresh.py
         env:
           PYTHONIOENCODING: utf-8
       - name: Uji popup dan Chrome

@@ -25,7 +25,7 @@ MODE_KEYS = ("m4w_r_today", "m4w_r_yesterday", "m4w_r_day", "m4w_r_span")
 MODES = ("today", "yesterday", "day", "span")
 DIR_KEYS = ("m4w_d_new", "m4w_d_old")
 WCOLS = ("n", "when", "resi", "state")
-STATE_KEYS = {W.S_NEW: "m4w_s_baru", W.S_DONE: "m4w_s_berhasil", W.S_IN_LIST: "m4w_s_ada"}
+STATE_KEYS = {W.S_NEW: "m4w_s_baru", W.S_DONE: "m4w_s_berhasil", W.S_IN_LIST: "m4w_s_ada", W.S_CHECK: "m4w_s_periksa"}
 PROBLEM_KEYS = {W.NO_MAIN: "m4w_p_no_main", W.NO_MSG: "m4w_p_no_msg", W.NO_STAMP: "m4w_p_no_stamp"}
 STANDBY_MS = 10000
 
@@ -77,10 +77,10 @@ class WaSection:
         hint.bind("<Configure>", lambda e, w=hint: w.configure(wraplength=max(300, e.width - 24)))
         self._r1 = ui_b.Flow(pg, pal)
         self._r1.pack(fill="x", padx=10, pady=(4, 2))
-        self.btn(t("m4w_open"), self.open_wa)
+        self.btn(t("m4w_open"), self.open_wa, "green")
         self.btn(t("m4w_check"), self.check_wa)
         self.b_read = self.btn(t("m4w_read"), self.read, "accent")
-        self.b_stop = self.btn(t("m4w_stop"), self.stop)
+        self.b_stop = self.btn(t("m4w_stop"), self.stop, "gray")
         self.btn(t("m4w_add"), self.add_to_list)
         self.b_standby = self.btn(t("m4w_sb_start"), self.toggle_standby)
         self._r2 = ui_b.Flow(pg, pal)
@@ -151,6 +151,7 @@ class WaSection:
         self.auto = AUTO.get(self.app)
         self.auto.on_list_changed = self.list_changed
         self.auto.on_found = self.auto_found
+        self.auto.on_check = self.auto_check
         self.sync_buttons()
 
     def set_mode(self, mode):
@@ -189,6 +190,8 @@ class WaSection:
             self.b_read.configure(text=t("m4a_start") if full else t("m4w_read"))
             self.b_stop.configure(text=t("m4a_stop") if full else t("m4w_stop"))
             self.b_standby.configure(text=t("m4a_sb_start") if full else (t("m4w_sb_stop") if self.st.get("standby") else t("m4w_sb_start")))
+            # Standby tersendiri hanya berguna di Full Otomatis; di Semi disembunyikan (kecuali sedang berjalan, supaya bisa dihentikan)
+            self._r1.show(self.b_standby, full or bool(self.st.get("standby")))
         except Exception:
             pass
 
@@ -202,6 +205,11 @@ class WaSection:
 
     def auto_found(self, entries):
         self.rows[:0] = [dict(e, state=W.S_IN_LIST) for e in entries]
+        self.fill_table()
+
+    def auto_check(self, entries):
+        """Foto tanpa resi di caption (Full Otomatis / Standby): ditampilkan sebagai Perlu Pemeriksaan, tidak diproses."""
+        self.rows[:0] = [dict(e, state=W.S_CHECK) for e in entries]
         self.fill_table()
 
     def say(self, msg):
@@ -224,7 +232,7 @@ class WaSection:
         try:
             self.tv.delete(*self.tv.get_children())
             for i, e in enumerate(self.rows, 1):
-                self.tv.insert("", "end", values=(i, e["when"].strftime("%d-%m-%Y %H:%M"), e["resi"], t(STATE_KEYS[e["state"]])))
+                self.tv.insert("", "end", values=(i, e["when"].strftime("%d-%m-%Y %H:%M"), e["resi"] or t("m4w_no_resi"), t(STATE_KEYS[e["state"]])))
             self.cnt.config(text=t("m4w_count", len(self.rows)))
         except Exception:
             pass
@@ -286,9 +294,12 @@ class WaSection:
             old = oldest.strftime("%d-%m %H:%M") if oldest else "-"
             self.app.after(0, lambda: self.say(t("m4w_scanning", n, old)))
 
+        def waiting(stage, total, remaining, old):
+            self.app.after(0, lambda: self.say(t("m4w_waiting", stage, total, remaining, old)))
+
         def work():
             try:
-                res = W.scan_job(rng, self.stop_ev, lambda m: None, tick)
+                res = W.scan_job(rng, self.stop_ev, lambda m: None, tick, on_wait=waiting)
                 self.app.after(0, lambda: self.done(res, rng))
             except Exception as e:
                 self.app.after(0, lambda e=e: self.fail(e))
@@ -350,10 +361,14 @@ class WaSection:
             self.say(t(PROBLEM_KEYS[res["reason"]]))
             return
         in_list = [it["resi"] for it in self.ctl.active().items]
-        self.rows[:] = W.classify(res["entries"], self.app.db, in_list)
+        rows = W.classify(res["entries"], self.app.db, in_list)
+        checks = [dict(e, state=W.S_CHECK) for e in (res.get("checks") or [])]      # foto tanpa resi: Perlu Pemeriksaan
+        c = {s: sum(1 for e in rows if e["state"] == s) for s in (W.S_NEW, W.S_DONE, W.S_IN_LIST)}
+        msg = t("m4w_res", len(rows), c[W.S_NEW], c[W.S_DONE], c[W.S_IN_LIST], res["in_range"], res["photos"])
+        if checks:
+            msg += " " + t("m4w_nocap", len(checks))
+        self.rows[:] = sorted(rows + checks, key=lambda e: e["when"], reverse=bool(rng.newest_first))
         self.fill_table()
-        c = {s: sum(1 for e in self.rows if e["state"] == s) for s in (W.S_NEW, W.S_DONE, W.S_IN_LIST)}
-        msg = t("m4w_res", len(self.rows), c[W.S_NEW], c[W.S_DONE], c[W.S_IN_LIST], res["in_range"], res["photos"])
         if res["reason"] == W.STOP:
             msg = t("m4w_p_stop") + " " + msg
         prog = res.get("progress") or dict(oldest=None, complete=res["complete"], reason=res["reason"])
