@@ -840,6 +840,7 @@ try:
         check("Daftar Periksa: pratinjau menampilkan foto resi yang dipilih (di dalam aplikasi)", chk.panel._want == os.path.join(_pf, RS[2] + ".jpg"), str(chk.panel._want))
         shot(a, "m4_periksa_awal")
         # tanpa memilih baris atau alasan: pesan
+        chk.tv.selection_set(()); a.update()
         chk.apply_reason(); a.update()
         check("Daftar Periksa: tanpa pilihan baris -> pesan", "Pilih resi" in str(chk.status.cget("text")), str(chk.status.cget("text")))
         chk.tv.selection_set(RS[3]); chk.apply_reason(); a.update()
